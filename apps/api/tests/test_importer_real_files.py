@@ -1,0 +1,77 @@
+"""Pruebas contra los Excel REALES del cliente (tests/fixtures/real/, fuera de git).
+
+Si los archivos no están, las pruebas se omiten. Antes de subir fixtures a un repo
+compartido, anonimizarlas (nombres de responsables).
+"""
+
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from app.domain.condition import Status
+from app.importers.excel_plan import ColumnProfile, parse_file
+
+FIX = Path(__file__).parent / "fixtures" / "real"
+RH, SSO = FIX / "RH.xlsx", FIX / "SSO.xlsx"
+AS_OF = date(2026, 10, 11)
+
+pytestmark = [
+    pytest.mark.skipif(not (RH.exists() and SSO.exists()), reason="sin fixtures reales"),
+    pytest.mark.filterwarnings("ignore:Data Validation extension"),
+]
+
+
+def test_rh_structure():
+    p = parse_file(RH, as_of=AS_OF)
+    assert p.department_name == "RECURSOS HUMANOS"
+    assert len(p.actions) == 20
+    assert [a.seq for a in p.actions] == list(range(1, 21))
+    assert p.plan_start == date(2026, 9, 17)
+    assert p.plan_end == date(2026, 12, 31)
+    # RH escribe el hallazgo en "Actividades" y la acción en "Evidencia esperada".
+    assert p.profile == ColumnProfile.HALLAZGO_ACCION and p.profile_auto_detected
+    first = p.actions[0]
+    assert first.finding.startswith("Existe la política")
+    assert first.action_text.startswith("Socializar y publicar")
+    assert first.expected_evidence is None
+    assert all(a.start_date == date(2026, 9, 17) for a in p.actions)  # =$J$4 resuelto
+    assert p.unresolved_responsibles == ["Leonardo"]  # 'Leonardo ' con espacio, normalizado
+
+
+def test_rh_detects_stale_status():
+    p = parse_file(RH, as_of=AS_OF)
+    a17 = next(a for a in p.actions if a.seq == 17)
+    assert a17.status == Status.EN_PROGRESO and a17.due_date == date(2026, 9, 30)
+    assert a17.condition == "vencida" and a17.days_remaining == -11
+    assert p.summary["por_condicion"] == {"al_dia": 19, "vencida": 1}
+
+
+def test_sso_structure_and_overdue():
+    p = parse_file(SSO, as_of=AS_OF)
+    assert p.department_name == "SSO"
+    assert len(p.actions) == 23
+    assert p.profile == ColumnProfile.ACCION_EVIDENCIA
+    assert p.actions[0].action_text.startswith("Capacitación en trabajo en altura")
+    assert p.actions[0].expected_evidence.startswith("Certificado")
+    vencidas = sorted(a.seq for a in p.actions if a.condition == "vencida")
+    assert vencidas == [1, 5, 6, 7, 15, 18, 19, 20, 23]
+    assert all(a.status_raw == "Sin Empezar" for a in p.actions)
+    assert any("9 actividad(es) vencidas" in w for w in p.warnings)
+    assert p.summary["proximo_vencimiento"] == "2026-10-15"
+
+
+def test_alias_resolution():
+    p = parse_file(SSO, as_of=AS_OF, responsible_aliases={"fredy": 7})
+    assert p.unresolved_responsibles == []
+    assert {a.responsible_user_id for a in p.actions} == {7}
+
+
+def test_profile_override():
+    p = parse_file(SSO, as_of=AS_OF, profile=ColumnProfile.HALLAZGO_ACCION)
+    assert p.actions[0].finding.startswith("Capacitación") and p.actions[0].expected_evidence is None
+
+
+def test_header_text_date_bug_reported():
+    p = parse_file(RH, as_of=AS_OF)
+    assert any("FECHA FIN" in w for w in p.warnings)

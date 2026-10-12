@@ -1,0 +1,52 @@
+# Plataforma de Planes de Acción (RSPO y otros)
+
+Plataforma web que reemplaza los Excel "CRONOGRAMA DE ACTIVIDADES" de cada departamento de una planta
+extractora con certificación RSPO. Cada fila de esos Excel es un **hallazgo de auditoría con su acción
+correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de tocar dominio, permisos o importador.
+
+## Stack
+- `apps/api`: Python 3.12+, FastAPI, SQLAlchemy 2.0, Alembic, MySQL 8, openpyxl, pytest.
+- `apps/web`: React + Vite + TypeScript, TanStack Query, React Router, Mantine, FullCalendar (núcleo MIT).
+  Gantt propio con CSS grid (planes de ~20-25 filas). NO usar plugins premium de FullCalendar ni dhtmlx < v10.
+- `infra/`: docker-compose (mysql, mailpit). Job diario de alertas como proceso aparte (cron), no dentro de uvicorn.
+
+## Comandos
+- `make test`: pytest del backend (incluye pruebas con los Excel reales si existen en `tests/fixtures/real/`)
+- `make lint`: ruff check + ruff format --check
+- `make import-check FILE=ruta.xlsx DATE=2026-10-11`: vista previa del importador por consola
+- `make up` / `make down`: servicios locales (MySQL, Mailpit)
+- `make schema`: regenera `apps/api/sql/schema_mysql.sql` desde los modelos
+
+## Reglas de dominio que NO se negocian
+1. **Estado ≠ condición.** `actions.status` (pendiente, en_progreso, en_revision, completada, cancelada) lo cambia
+   una persona. La condición (al_dia, por_vencer, vencida, en_revision, cumplida, cumplida_tarde, cancelada) se
+   calcula en `app/domain/condition.py` con `today` inyectado. Nunca guardar la condición en BD.
+2. **Completada = evidencia aprobada.** El responsable sube evidencia → `en_revision`; el coordinador aprueba →
+   `completada`. Nadie aprueba su propia acción. Rechazo y cancelación exigen comentario (`app/domain/workflow.py`).
+3. **Fechas como `DATE`** (sin hora), en la zona horaria de la planta. Nunca usar `date.today()` dentro de la
+   lógica de dominio: recibir `today` como parámetro.
+4. **Toda escritura pasa por un servicio que registra en `audit_log`** (quién, cuándo, diff). Sin excepciones.
+5. **El importador nunca escribe directo:** vista previa → confirmación humana → commit transaccional.
+   Debe tolerar los dos perfiles de columnas reales (`hallazgo_accion` de RH, `accion_evidencia` de SSO).
+6. `due_date` cambia solo con motivo; `original_due_date` no cambia nunca (mide reprogramaciones).
+7. Indicadores: `cumplimiento_a_la_fecha` (completadas exigibles / exigibles) es el KPI principal.
+   `avance_plan` y `oportunidad` son secundarios. Canceladas no cuentan.
+
+## Convenciones
+- Routers delgados; lógica en `app/domain/` (puro, sin BD) y `app/services/` (con BD).
+- Todo texto visible al usuario en español. Código, nombres de variables y commits en inglés o español,
+  pero consistentes dentro de cada archivo.
+- Tests primero para reglas de fechas y transiciones. Usar fechas fijas (`AS_OF = date(2026, 10, 11)`).
+- Migraciones con Alembic; nunca editar una migración ya aplicada en otro entorno.
+- Evidencias: nombre en disco = UUID, validar MIME y tamaño, servir solo por endpoint autorizado.
+- Datos personales (salud, maternidad): mínimo necesario, nunca en logs ni en correos.
+
+## Definición de terminado
+Tests nuevos en verde · `make lint` limpio · migración incluida si cambió el modelo · `audit_log` cubierto ·
+textos en español · si cambió una regla, actualizado `docs/reglas-negocio.md`.
+
+## Cómo trabajamos con Claude Code
+- Historias que tocan modelo, permisos o importador: empezar en **plan mode** y aprobar el plan antes de editar.
+- `/feature <historia>`, `/import-check <archivo>`, `/sprint-demo` en `.claude/commands/`.
+- Antes de cada PR, pedir revisión al subagente `domain-reviewer` (`.claude/agents/`).
+- Ramas `feat/<sprint>-<slug>`, PRs pequeños, squash merge.

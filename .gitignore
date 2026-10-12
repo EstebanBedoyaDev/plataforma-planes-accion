@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.env
+.env.*
+node_modules/
+dist/
+storage/
+# Excel reales del cliente: NO versionar (datos personales). Anonimizar antes de compartir.
+apps/api/tests/fixtures/real/

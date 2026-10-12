@@ -1,0 +1,34 @@
+from datetime import date
+
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+
+from app.config import plant_today
+from app.importers.excel_plan import ColumnProfile, ImportError_, parse_workbook
+
+MAX_UPLOAD = 10 * 1024 * 1024
+
+app = FastAPI(title="Plataforma de Planes de Acción", version="0.1.0")
+
+
+@app.get("/api/v1/health")
+def health() -> dict:
+    return {"status": "ok"}
+
+
+@app.post("/api/v1/imports/preview")
+async def import_preview(
+    file: UploadFile = File(...),
+    as_of: date | None = Query(None, description="Fecha de corte (por defecto hoy)"),
+    profile: ColumnProfile | None = Query(None, description="Forzar perfil de columnas"),
+) -> dict:
+    """Analiza un Excel de cronograma y devuelve lo que se importaría. No escribe en BD."""
+    if not (file.filename or "").lower().endswith((".xlsx", ".xlsm")):
+        raise HTTPException(415, "Solo se aceptan archivos .xlsx / .xlsm")
+    data = await file.read(MAX_UPLOAD + 1)
+    if len(data) > MAX_UPLOAD:
+        raise HTTPException(413, "Archivo demasiado grande (máx. 10 MB)")
+    try:
+        prev = parse_workbook(data, file.filename, as_of=as_of or plant_today(), profile=profile)
+    except ImportError_ as e:
+        raise HTTPException(422, str(e)) from e
+    return prev.to_dict()

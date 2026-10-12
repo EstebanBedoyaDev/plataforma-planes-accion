@@ -1,0 +1,18 @@
+[project]
+name = "planes-api"
+version = "0.1.0"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+filterwarnings = ["ignore:Data Validation extension:UserWarning", "ignore::DeprecationWarning:starlette"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "DTZ", "C4"]
+# B008: patrón estándar de FastAPI. DTZ007: fechas de Excel son DATE sin zona.
+ignore = ["B008", "DTZ007"]

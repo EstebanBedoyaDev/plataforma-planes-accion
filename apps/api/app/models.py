@@ -1,0 +1,248 @@
+"""Modelo de datos (SQLAlchemy 2.0, MySQL 8).
+
+Decisiones (docs/reglas-negocio.md):
+- `actions.status` es el estado de flujo. La condición (vencida, por vencer…) NO se guarda.
+- Hallazgo, acción y evidencia esperada son campos separados (en Excel se mezclaban).
+- Norma/cláusula versionadas: RSPO P&C 2018 y 2024 numeran distinto.
+- Campos de recurrencia presentes pero opcionales (fase 2), para no migrar después.
+- `audit_log` desde el MVP: la trazabilidad es lo que pide el auditor.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Date,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+from app.domain.condition import Status
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class TimestampMixin:
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+# ---------- Organización y usuarios ----------
+
+
+class Department(TimestampMixin, Base):
+    __tablename__ = "departments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(20), unique=True)  # RH, SSO, CAL…
+    name: Mapped[str] = mapped_column(String(120))
+    site: Mapped[str | None] = mapped_column(String(120))  # planta / sede (multi-sede a futuro)
+    warn_days: Mapped[int] = mapped_column(Integer, default=7)  # umbral "por vencer" propio
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class User(TimestampMixin, Base):
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str | None] = mapped_column(String(190), unique=True)  # None = pendiente de invitación
+    full_name: Mapped[str] = mapped_column(String(160))
+    password_hash: Mapped[str | None] = mapped_column(String(255))
+    global_role: Mapped[str] = mapped_column(
+        Enum("admin", "gerencia", "usuario", name="global_role"), default="usuario"
+    )
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    memberships: Mapped[list[UserDepartment]] = relationship(back_populates="user")
+
+
+class UserDepartment(Base):
+    """Rol POR departamento: una persona puede ser coordinadora en SSO y responsable en Calidad."""
+
+    __tablename__ = "user_departments"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    department_id: Mapped[int] = mapped_column(ForeignKey("departments.id"), primary_key=True)
+    role: Mapped[str] = mapped_column(Enum("coordinador", "responsable", "consulta", name="dept_role"))
+    user: Mapped[User] = relationship(back_populates="memberships")
+
+
+class ResponsibleAlias(Base):
+    """Nombres libres de los Excel ('Fredy', 'Leonardo ') -> usuario. Lo usa el importador."""
+
+    __tablename__ = "responsible_aliases"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    alias_normalized: Mapped[str] = mapped_column(String(160), unique=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+
+
+# ---------- Normas y auditorías ----------
+
+
+class Standard(Base):
+    __tablename__ = "standards"
+    __table_args__ = (UniqueConstraint("code", "version"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(40))  # "RSPO P&C", "ISO 9001", "AG 229-2014"
+    version: Mapped[str] = mapped_column(String(20))  # "2018", "2024"
+
+
+class Clause(Base):
+    __tablename__ = "clauses"
+    __table_args__ = (UniqueConstraint("standard_id", "code"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    standard_id: Mapped[int] = mapped_column(ForeignKey("standards.id"))
+    code: Mapped[str] = mapped_column(String(20))  # "6.2.2"
+    title: Mapped[str | None] = mapped_column(String(255))
+    is_critical: Mapped[bool] = mapped_column(Boolean, default=False)  # indicador (C) en RSPO
+
+
+class Audit(TimestampMixin, Base):
+    """Origen de los hallazgos: auditoría externa (inicial/ASA/recertificación), interna u otra fuente."""
+
+    __tablename__ = "audits"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(
+        Enum("inicial", "anual", "recertificacion", "interna", "inspeccion", "otra", name="audit_kind")
+    )
+    standard_id: Mapped[int | None] = mapped_column(ForeignKey("standards.id"))
+    certifier: Mapped[str | None] = mapped_column(String(160))  # organismo certificador
+    closing_meeting_date: Mapped[date | None] = mapped_column(Date)  # base para plazos de NC
+    notes: Mapped[str | None] = mapped_column(Text)
+
+
+# ---------- Planes y acciones ----------
+
+
+class Plan(TimestampMixin, Base):
+    """Equivale a un archivo 'CRONOGRAMA DE ACTIVIDADES' de un departamento."""
+
+    __tablename__ = "plans"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    department_id: Mapped[int] = mapped_column(ForeignKey("departments.id"), index=True)
+    audit_id: Mapped[int | None] = mapped_column(ForeignKey("audits.id"))
+    title: Mapped[str] = mapped_column(String(255))
+    start_date: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(Enum("borrador", "activo", "cerrado", name="plan_status"), default="activo")
+    actions: Mapped[list[Action]] = relationship(back_populates="plan", order_by="Action.seq")
+
+
+class Action(TimestampMixin, Base):
+    __tablename__ = "actions"
+    __table_args__ = (
+        UniqueConstraint("plan_id", "seq"),
+        Index("ix_actions_due_status", "due_date", "status"),  # para el job diario de alertas
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    plan_id: Mapped[int] = mapped_column(ForeignKey("plans.id"))
+    seq: Mapped[int] = mapped_column(Integer)  # el "#" del Excel
+
+    finding: Mapped[str | None] = mapped_column(Text)  # hallazgo / no conformidad
+    action_text: Mapped[str] = mapped_column(Text)  # qué se va a hacer
+    expected_evidence: Mapped[str | None] = mapped_column(Text)  # qué demuestra que se hizo
+    finding_type: Mapped[str | None] = mapped_column(
+        Enum("nc_mayor", "nc_menor", "observacion", "nc_interna", "mejora", name="finding_type")
+    )
+    clause_id: Mapped[int | None] = mapped_column(ForeignKey("clauses.id"))
+
+    responsible_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)
+    priority: Mapped[str] = mapped_column(Enum("alta", "media", "baja", name="priority"), default="media")
+    start_date: Mapped[date | None] = mapped_column(Date)
+    due_date: Mapped[date] = mapped_column(Date)
+    original_due_date: Mapped[date] = mapped_column(Date)  # para medir reprogramaciones
+
+    status: Mapped[Status] = mapped_column(
+        Enum(Status, values_callable=lambda e: [m.value for m in e], name="action_status"),
+        default=Status.PENDIENTE,
+    )
+    progress_pct: Mapped[int | None] = mapped_column(Integer)
+    submitted_at: Mapped[date | None] = mapped_column(Date)
+    completed_at: Mapped[date | None] = mapped_column(Date)
+
+    # Recurrencia (fase 2). RRULE iCal, p. ej. "FREQ=MONTHLY;BYMONTHDAY=5".
+    recurrence_rule: Mapped[str | None] = mapped_column(String(255))
+    parent_action_id: Mapped[int | None] = mapped_column(ForeignKey("actions.id"))
+
+    plan: Mapped[Plan] = relationship(back_populates="actions")
+    evidences: Mapped[list[Evidence]] = relationship(back_populates="action")
+
+
+class Evidence(Base):
+    __tablename__ = "evidences"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    action_id: Mapped[int] = mapped_column(ForeignKey("actions.id"), index=True)
+    file_name: Mapped[str] = mapped_column(String(255))
+    storage_key: Mapped[str] = mapped_column(String(255), unique=True)  # UUID, nunca el nombre original
+    mime_type: Mapped[str] = mapped_column(String(120))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))
+    uploaded_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    review_status: Mapped[str] = mapped_column(
+        Enum("pendiente", "aprobada", "rechazada", name="review_status"), default="pendiente"
+    )
+    reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    review_comment: Mapped[str | None] = mapped_column(Text)
+    action: Mapped[Action] = relationship(back_populates="evidences")
+
+
+class Comment(Base):
+    """Observaciones / bitácora de la acción."""
+
+    __tablename__ = "comments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    action_id: Mapped[int] = mapped_column(ForeignKey("actions.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    body: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+# ---------- Trazabilidad, alertas, importaciones ----------
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_log"
+    __table_args__ = (Index("ix_audit_entity", "entity", "entity_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    entity: Mapped[str] = mapped_column(String(40))  # "action", "plan", "evidence"…
+    entity_id: Mapped[int] = mapped_column(Integer)
+    event: Mapped[str] = mapped_column(String(40))  # create, update, transition, import, login…
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    diff: Mapped[dict | None] = mapped_column(JSON)  # {"campo": [antes, después]}
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    action_id: Mapped[int | None] = mapped_column(ForeignKey("actions.id"))
+    kind: Mapped[str] = mapped_column(String(40))  # asignada, por_vencer, vencida, fecha_cambiada, completada…
+    channel: Mapped[str] = mapped_column(Enum("app", "email", name="channel"))
+    dedupe_key: Mapped[str] = mapped_column(String(190), unique=True)  # evita duplicados del job diario
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class ImportBatch(Base):
+    __tablename__ = "import_batches"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    file_name: Mapped[str] = mapped_column(String(255))
+    sha256: Mapped[str] = mapped_column(String(64), index=True)
+    department_id: Mapped[int | None] = mapped_column(ForeignKey("departments.id"))
+    plan_id: Mapped[int | None] = mapped_column(ForeignKey("plans.id"))
+    status: Mapped[str] = mapped_column(Enum("preview", "confirmado", "descartado", name="import_status"))
+    report: Mapped[dict] = mapped_column(JSON)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "deny": ["Read(./.env)", "Read(./.env.*)", "Edit(./apps/api/tests/fixtures/real/**)"]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          { "type": "command", "command": "cd \"$CLAUDE_PROJECT_DIR\" && (command -v ruff >/dev/null && ruff format -q apps/api && ruff check -q --fix apps/api) || true" }
+        ]
+      }
+    ]
+  }
+}

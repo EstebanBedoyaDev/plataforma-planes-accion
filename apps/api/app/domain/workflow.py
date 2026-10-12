@@ -1,0 +1,59 @@
+"""Máquina de estados del flujo de una acción.
+
+responsable: pendiente -> en_progreso -> en_revision (al subir evidencia)
+coordinador: en_revision -> completada (aprueba) | en_progreso (rechaza)
+coordinador/admin: cualquier estado abierto -> cancelada (con motivo)
+"""
+
+from __future__ import annotations
+
+from .condition import Status
+
+ALLOWED: dict[Status, set[Status]] = {
+    Status.PENDIENTE: {Status.EN_PROGRESO, Status.EN_REVISION, Status.CANCELADA},
+    Status.EN_PROGRESO: {Status.EN_REVISION, Status.PENDIENTE, Status.CANCELADA},
+    Status.EN_REVISION: {Status.COMPLETADA, Status.EN_PROGRESO, Status.CANCELADA},
+    Status.COMPLETADA: {Status.EN_PROGRESO},  # reapertura (solo coordinador/admin, con motivo)
+    Status.CANCELADA: {Status.PENDIENTE},  # reactivación (solo coordinador/admin)
+}
+
+# Transiciones que exigen rol de coordinador o admin.
+COORDINATOR_ONLY: set[tuple[Status, Status]] = {
+    (Status.EN_REVISION, Status.COMPLETADA),
+    (Status.EN_REVISION, Status.EN_PROGRESO),
+    (Status.COMPLETADA, Status.EN_PROGRESO),
+    (Status.CANCELADA, Status.PENDIENTE),
+    *((s, Status.CANCELADA) for s in (Status.PENDIENTE, Status.EN_PROGRESO, Status.EN_REVISION)),
+}
+
+# Transiciones que exigen un comentario (queda en el historial).
+REQUIRES_COMMENT: set[tuple[Status, Status]] = {
+    (Status.EN_REVISION, Status.EN_PROGRESO),  # rechazo de evidencia
+    (Status.COMPLETADA, Status.EN_PROGRESO),
+    *((s, Status.CANCELADA) for s in (Status.PENDIENTE, Status.EN_PROGRESO, Status.EN_REVISION)),
+}
+
+
+class TransitionError(ValueError):
+    pass
+
+
+def check_transition(
+    current: Status,
+    target: Status,
+    *,
+    is_coordinator: bool,
+    has_pending_evidence: bool,
+    comment: str | None,
+    actor_is_responsible: bool = False,
+) -> None:
+    if target not in ALLOWED[current]:
+        raise TransitionError(f"Transición no permitida: {current} -> {target}")
+    if (current, target) in COORDINATOR_ONLY and not is_coordinator:
+        raise TransitionError("Solo un coordinador o administrador puede hacer esta transición")
+    if target == Status.EN_REVISION and not has_pending_evidence:
+        raise TransitionError("Para enviar a revisión hay que adjuntar al menos una evidencia")
+    if target == Status.COMPLETADA and actor_is_responsible:
+        raise TransitionError("Quien ejecuta la acción no puede aprobar su propia evidencia")
+    if (current, target) in REQUIRES_COMMENT and not (comment and comment.strip()):
+        raise TransitionError("Esta transición requiere un comentario")
