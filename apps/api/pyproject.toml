@@ -6,7 +6,11 @@ requires-python = ">=3.12"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-filterwarnings = ["ignore:Data Validation extension:UserWarning", "ignore::DeprecationWarning:starlette"]
+filterwarnings = [
+    "ignore:Data Validation extension:UserWarning",
+    # StarletteDeprecationWarning hereda de UserWarning. Quitar al migrar a httpx2.
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated:UserWarning",
+]
 
 [tool.ruff]
 line-length = 120
