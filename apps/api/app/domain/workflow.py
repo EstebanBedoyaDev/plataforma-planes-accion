@@ -14,7 +14,7 @@ ALLOWED: dict[Status, set[Status]] = {
     Status.EN_PROGRESO: {Status.EN_REVISION, Status.PENDIENTE, Status.CANCELADA},
     Status.EN_REVISION: {Status.COMPLETADA, Status.EN_PROGRESO, Status.CANCELADA},
     Status.COMPLETADA: {Status.EN_PROGRESO},  # reapertura (solo coordinador/admin, con motivo)
-    Status.CANCELADA: {Status.PENDIENTE},  # reactivación (solo coordinador/admin)
+    Status.CANCELADA: {Status.PENDIENTE},  # reactivación (solo coordinador/admin, con motivo)
 }
 
 # Transiciones que exigen rol de coordinador o admin.
@@ -29,6 +29,7 @@ COORDINATOR_ONLY: set[tuple[Status, Status]] = {
 # Transiciones que exigen un comentario (queda en el historial).
 REQUIRES_COMMENT: set[tuple[Status, Status]] = {
     (Status.EN_REVISION, Status.EN_PROGRESO),  # rechazo de evidencia
+    (Status.CANCELADA, Status.PENDIENTE),  # reactivación
     (Status.COMPLETADA, Status.EN_PROGRESO),
     *((s, Status.CANCELADA) for s in (Status.PENDIENTE, Status.EN_PROGRESO, Status.EN_REVISION)),
 }
@@ -45,7 +46,7 @@ def check_transition(
     is_coordinator: bool,
     has_pending_evidence: bool,
     comment: str | None,
-    actor_is_responsible: bool = False,
+    actor_is_responsible: bool,  # obligatorio: nadie aprueba su propia acción
 ) -> None:
     if target not in ALLOWED[current]:
         raise TransitionError(f"Transición no permitida: {current} -> {target}")

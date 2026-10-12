@@ -79,3 +79,8 @@ def test_compliance_indicators():
 def test_compliance_empty_is_none_not_zero_division():
     c = compute_compliance([], TODAY)
     assert c.avance_plan is None and c.cumplimiento_a_la_fecha is None
+
+
+def test_imported_completed_without_date_not_counted_as_on_time():
+    c = compute_compliance([a(Status.COMPLETADA, completed_at=None)], TODAY)
+    assert c.completadas == 1 and c.completadas_a_tiempo == 0

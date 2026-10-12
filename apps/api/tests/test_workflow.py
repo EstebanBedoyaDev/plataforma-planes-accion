@@ -5,7 +5,12 @@ from app.domain.workflow import TransitionError, check_transition
 
 
 def ok(cur, tgt, **kw):
-    params = {"is_coordinator": False, "has_pending_evidence": False, "comment": None} | kw
+    params = {
+        "is_coordinator": False,
+        "has_pending_evidence": False,
+        "comment": None,
+        "actor_is_responsible": False,
+    } | kw
     check_transition(cur, tgt, **params)
 
 
@@ -39,3 +44,13 @@ def test_rejection_requires_comment():
 def test_cannot_jump_to_completed():
     with pytest.raises(TransitionError, match="no permitida"):
         ok(S.PENDIENTE, S.COMPLETADA, is_coordinator=True)
+
+
+def test_actor_flag_is_mandatory():
+    with pytest.raises(TypeError):
+        check_transition(S.EN_REVISION, S.COMPLETADA, is_coordinator=True, has_pending_evidence=True, comment=None)
+
+
+def test_reactivation_requires_comment():
+    with pytest.raises(TransitionError, match="comentario"):
+        ok(S.CANCELADA, S.PENDIENTE, is_coordinator=True)

@@ -33,6 +33,8 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
    `avance_plan` y `oportunidad` son secundarios. Canceladas no cuentan.
 
 ## Convenciones
+- Estado actual del repo: dominio puro, importador y modelos. `app/services/`, Alembic, auth y frontend se crean
+  en los sprints 0-1 (ver `docs/plan-trabajo.md`); `sql/schema_mysql.sql` es solo referencia hasta entonces.
 - Routers delgados; lógica en `app/domain/` (puro, sin BD) y `app/services/` (con BD).
 - Todo texto visible al usuario en español. Código, nombres de variables y commits en inglés o español,
   pero consistentes dentro de cada archivo.

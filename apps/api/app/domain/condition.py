@@ -131,7 +131,8 @@ def compute_compliance(actions: Iterable[ActionDates], today: date, warn_days: i
         done = cond in (Condition.CUMPLIDA, Condition.CUMPLIDA_TARDE)
         if done:
             completadas += 1
-            if cond == Condition.CUMPLIDA:
+            # Sin fecha de cierre (p. ej. importada) no se puede afirmar que fue a tiempo.
+            if cond == Condition.CUMPLIDA and a.completed_at is not None:
                 a_tiempo += 1
         if a.due_date <= today:
             exigibles += 1

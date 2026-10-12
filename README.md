@@ -5,7 +5,7 @@ plataforma con condición automática, evidencias con aprobación, alertas y con
 
 ## Empezar
     cd apps/api && pip install -r requirements.txt
-    make test                                   # 36 tests (dominio, flujo, importador, API, esquema)
+    make test                                   # 39 tests (dominio, flujo, importador, API, esquema)
     make import-check FILE=apps/api/tests/fixtures/real/SSO.xlsx DATE=2026-10-11
     cd apps/api && uvicorn app.main:app --reload   # http://localhost:8000/docs → POST /api/v1/imports/preview
 

@@ -44,6 +44,15 @@ STATUS_MAP: dict[str, Status] = {
     "completada": Status.COMPLETADA,
     # "Atrasado" es una CONDICIÓN, no un estado: se importa como en_progreso y se recalcula.
     "atrasado": Status.EN_PROGRESO,
+    # Variantes vistas en otras plantillas.
+    "pendiente": Status.PENDIENTE,
+    "no iniciado": Status.PENDIENTE,
+    "en progreso": Status.EN_PROGRESO,
+    "en curso": Status.EN_PROGRESO,
+    "terminado": Status.COMPLETADA,
+    "completo": Status.COMPLETADA,
+    "finalizado": Status.COMPLETADA,
+    "cerrado": Status.COMPLETADA,
 }
 
 HEADER_ALIASES: dict[str, tuple[str, ...]] = {
@@ -205,6 +214,9 @@ def parse_workbook(
     missing = [k for k in ("col_a", "due") if k not in cols]
     if missing:
         raise ImportError_(f"Faltan columnas obligatorias: {missing}")
+    for key, label in (("status", "Status"), ("responsible", "Responsable")):
+        if key not in cols:
+            warnings.append(f"No se encontró la columna '{label}'; todas las filas quedan sin ese dato.")
 
     # Título y fechas del encabezado.
     title = None
@@ -246,6 +258,13 @@ def parse_workbook(
         if a is None:
             if isinstance(seq_v, str) and _norm(seq_v).startswith("departamento"):
                 department_name = department_name or _clean(re.sub(r"(?i)^departamento", "", seq_v))
+            elif any(value(r, cols[k]) not in (None, "") for k in ("col_b", "responsible", "status") if k in cols) or (
+                isinstance(seq_v, (int, float))
+            ):
+                warnings.append(
+                    f"Fila {r}: tiene datos pero la columna 'Actividades' está vacía (¿celda combinada?); "
+                    "no se importó. Revisar manualmente."
+                )
             continue
         rows.append({"row": r, "seq": seq_v, "a": a, "b": _clean(value(r, cols["col_b"])) if "col_b" in cols else None})
 
@@ -278,7 +297,10 @@ def parse_workbook(
             code = _clean(ws_f.cell(r, c).value)
             if code and code.upper() in DAY_CODES:
                 marks[d.isoformat()] = DAY_CODES[code.upper()]
-        seq = int(x["seq"]) if isinstance(x["seq"], (int, float)) else None
+        seq_raw = x["seq"]
+        if isinstance(seq_raw, str) and seq_raw.strip().isdigit():
+            seq_raw = int(seq_raw.strip())
+        seq = int(seq_raw) if isinstance(seq_raw, (int, float)) else None
         if profile == ColumnProfile.HALLAZGO_ACCION:
             finding, action_text, evidence = x["a"], x["b"], None
         else:

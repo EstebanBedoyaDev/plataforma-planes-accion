@@ -19,13 +19,14 @@ Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora
 - Pasar a `en_revision` exige al menos una evidencia adjunta.
 - Solo coordinador/admin aprueba (→ `completada`) o rechaza (→ `en_progreso`, con comentario).
 - Nadie aprueba su propia acción.
-- Reabrir una completada o cancelar exige comentario.
+- Reabrir una completada, cancelar o reactivar una cancelada exige comentario.
+- El responsable puede devolver una acción de `en_progreso` a `pendiente`.
 
 ## 3. Condición (la calcula el sistema, no se guarda)
 | Condición | Regla |
 |---|---|
 | `cancelada` | estado cancelada |
-| `cumplida` | completada y `completed_at` ≤ `due_date` (o importada sin fecha) |
+| `cumplida` | completada y `completed_at` ≤ `due_date`, o importada sin fecha (esta última no suma en "oportunidad") |
 | `cumplida_tarde` | completada y `completed_at` > `due_date` |
 | `en_revision` | en revisión enviada a tiempo; si se envió tarde y ya venció → `vencida` |
 | `vencida` | no cerrada y hoy > `due_date` |

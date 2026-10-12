@@ -19,7 +19,7 @@
 | 6 | Alertas por correo (job diario) + notificaciones en la app | correr el job 2 veces no duplica correos |
 | 7 | Exportar a Excel/PDF, despliegue, backups, piloto con RH y SSO | restauración de backup probada |
 
-Ya hecho (sprint −1): análisis de los Excel, reglas de negocio, modelo de datos, importador con 36 tests.
+Ya hecho (sprint −1): análisis de los Excel, reglas de negocio, modelo de datos, importador con 39 tests.
 
 ## Definición de MVP para el piloto
 RH y SSO usando la plataforma 4 semanas en paralelo al Excel; al final, el Excel se congela.
