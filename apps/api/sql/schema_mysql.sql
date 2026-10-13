@@ -10,8 +10,8 @@ CREATE TABLE departments (
 	active BOOL NOT NULL, 
 	created_at DATETIME NOT NULL DEFAULT (now()), 
 	updated_at DATETIME NOT NULL DEFAULT (now()), 
-	PRIMARY KEY (id), 
-	UNIQUE (code)
+	CONSTRAINT pk_departments PRIMARY KEY (id), 
+	CONSTRAINT uq_departments_code UNIQUE (code)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 
@@ -19,8 +19,8 @@ CREATE TABLE standards (
 	id INTEGER NOT NULL AUTO_INCREMENT, 
 	code VARCHAR(40) NOT NULL, 
 	version VARCHAR(20) NOT NULL, 
-	PRIMARY KEY (id), 
-	UNIQUE (code, version)
+	CONSTRAINT pk_standards PRIMARY KEY (id), 
+	CONSTRAINT uq_standards_code_version UNIQUE (code, version)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 
@@ -33,8 +33,8 @@ CREATE TABLE users (
 	active BOOL NOT NULL, 
 	created_at DATETIME NOT NULL DEFAULT (now()), 
 	updated_at DATETIME NOT NULL DEFAULT (now()), 
-	PRIMARY KEY (id), 
-	UNIQUE (email)
+	CONSTRAINT pk_users PRIMARY KEY (id), 
+	CONSTRAINT uq_users_email UNIQUE (email)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 
@@ -46,8 +46,8 @@ CREATE TABLE audit_log (
 	user_id INTEGER, 
 	at DATETIME NOT NULL DEFAULT (now()), 
 	diff JSON, 
-	PRIMARY KEY (id), 
-	FOREIGN KEY(user_id) REFERENCES users (id)
+	CONSTRAINT pk_audit_log PRIMARY KEY (id), 
+	CONSTRAINT fk_audit_log_user_id_users FOREIGN KEY(user_id) REFERENCES users (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE INDEX ix_audit_entity ON audit_log (entity, entity_id);
@@ -61,8 +61,8 @@ CREATE TABLE audits (
 	notes TEXT, 
 	created_at DATETIME NOT NULL DEFAULT (now()), 
 	updated_at DATETIME NOT NULL DEFAULT (now()), 
-	PRIMARY KEY (id), 
-	FOREIGN KEY(standard_id) REFERENCES standards (id)
+	CONSTRAINT pk_audits PRIMARY KEY (id), 
+	CONSTRAINT fk_audits_standard_id_standards FOREIGN KEY(standard_id) REFERENCES standards (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 
@@ -72,9 +72,9 @@ CREATE TABLE clauses (
 	code VARCHAR(20) NOT NULL, 
 	title VARCHAR(255), 
 	is_critical BOOL NOT NULL, 
-	PRIMARY KEY (id), 
-	UNIQUE (standard_id, code), 
-	FOREIGN KEY(standard_id) REFERENCES standards (id)
+	CONSTRAINT pk_clauses PRIMARY KEY (id), 
+	CONSTRAINT uq_clauses_standard_id_code UNIQUE (standard_id, code), 
+	CONSTRAINT fk_clauses_standard_id_standards FOREIGN KEY(standard_id) REFERENCES standards (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 
@@ -82,9 +82,9 @@ CREATE TABLE responsible_aliases (
 	id INTEGER NOT NULL AUTO_INCREMENT, 
 	alias_normalized VARCHAR(160) NOT NULL, 
 	user_id INTEGER NOT NULL, 
-	PRIMARY KEY (id), 
-	UNIQUE (alias_normalized), 
-	FOREIGN KEY(user_id) REFERENCES users (id)
+	CONSTRAINT pk_responsible_aliases PRIMARY KEY (id), 
+	CONSTRAINT uq_responsible_aliases_alias_normalized UNIQUE (alias_normalized), 
+	CONSTRAINT fk_responsible_aliases_user_id_users FOREIGN KEY(user_id) REFERENCES users (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 
@@ -92,9 +92,9 @@ CREATE TABLE user_departments (
 	user_id INTEGER NOT NULL, 
 	department_id INTEGER NOT NULL, 
 	`role` ENUM('coordinador','responsable','consulta') NOT NULL, 
-	PRIMARY KEY (user_id, department_id), 
-	FOREIGN KEY(user_id) REFERENCES users (id), 
-	FOREIGN KEY(department_id) REFERENCES departments (id)
+	CONSTRAINT pk_user_departments PRIMARY KEY (user_id, department_id), 
+	CONSTRAINT fk_user_departments_user_id_users FOREIGN KEY(user_id) REFERENCES users (id), 
+	CONSTRAINT fk_user_departments_department_id_departments FOREIGN KEY(department_id) REFERENCES departments (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 
@@ -107,9 +107,9 @@ CREATE TABLE plans (
 	status ENUM('borrador','activo','cerrado') NOT NULL, 
 	created_at DATETIME NOT NULL DEFAULT (now()), 
 	updated_at DATETIME NOT NULL DEFAULT (now()), 
-	PRIMARY KEY (id), 
-	FOREIGN KEY(department_id) REFERENCES departments (id), 
-	FOREIGN KEY(audit_id) REFERENCES audits (id)
+	CONSTRAINT pk_plans PRIMARY KEY (id), 
+	CONSTRAINT fk_plans_department_id_departments FOREIGN KEY(department_id) REFERENCES departments (id), 
+	CONSTRAINT fk_plans_audit_id_audits FOREIGN KEY(audit_id) REFERENCES audits (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE INDEX ix_plans_department_id ON plans (department_id);
@@ -136,12 +136,12 @@ CREATE TABLE actions (
 	parent_action_id INTEGER, 
 	created_at DATETIME NOT NULL DEFAULT (now()), 
 	updated_at DATETIME NOT NULL DEFAULT (now()), 
-	PRIMARY KEY (id), 
-	UNIQUE (plan_id, seq), 
-	FOREIGN KEY(plan_id) REFERENCES plans (id), 
-	FOREIGN KEY(clause_id) REFERENCES clauses (id), 
-	FOREIGN KEY(responsible_id) REFERENCES users (id), 
-	FOREIGN KEY(parent_action_id) REFERENCES actions (id)
+	CONSTRAINT pk_actions PRIMARY KEY (id), 
+	CONSTRAINT uq_actions_plan_id_seq UNIQUE (plan_id, seq), 
+	CONSTRAINT fk_actions_plan_id_plans FOREIGN KEY(plan_id) REFERENCES plans (id), 
+	CONSTRAINT fk_actions_clause_id_clauses FOREIGN KEY(clause_id) REFERENCES clauses (id), 
+	CONSTRAINT fk_actions_responsible_id_users FOREIGN KEY(responsible_id) REFERENCES users (id), 
+	CONSTRAINT fk_actions_parent_action_id_actions FOREIGN KEY(parent_action_id) REFERENCES actions (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE INDEX ix_actions_due_status ON actions (due_date, status);
@@ -157,10 +157,10 @@ CREATE TABLE import_batches (
 	report JSON NOT NULL, 
 	created_by INTEGER, 
 	created_at DATETIME NOT NULL DEFAULT (now()), 
-	PRIMARY KEY (id), 
-	FOREIGN KEY(department_id) REFERENCES departments (id), 
-	FOREIGN KEY(plan_id) REFERENCES plans (id), 
-	FOREIGN KEY(created_by) REFERENCES users (id)
+	CONSTRAINT pk_import_batches PRIMARY KEY (id), 
+	CONSTRAINT fk_import_batches_department_id_departments FOREIGN KEY(department_id) REFERENCES departments (id), 
+	CONSTRAINT fk_import_batches_plan_id_plans FOREIGN KEY(plan_id) REFERENCES plans (id), 
+	CONSTRAINT fk_import_batches_created_by_users FOREIGN KEY(created_by) REFERENCES users (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE INDEX ix_import_batches_sha256 ON import_batches (sha256);
@@ -171,9 +171,9 @@ CREATE TABLE comments (
 	user_id INTEGER NOT NULL, 
 	body TEXT NOT NULL, 
 	created_at DATETIME NOT NULL DEFAULT (now()), 
-	PRIMARY KEY (id), 
-	FOREIGN KEY(action_id) REFERENCES actions (id), 
-	FOREIGN KEY(user_id) REFERENCES users (id)
+	CONSTRAINT pk_comments PRIMARY KEY (id), 
+	CONSTRAINT fk_comments_action_id_actions FOREIGN KEY(action_id) REFERENCES actions (id), 
+	CONSTRAINT fk_comments_user_id_users FOREIGN KEY(user_id) REFERENCES users (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE INDEX ix_comments_action_id ON comments (action_id);
@@ -192,11 +192,11 @@ CREATE TABLE evidences (
 	reviewed_by INTEGER, 
 	reviewed_at DATETIME, 
 	review_comment TEXT, 
-	PRIMARY KEY (id), 
-	FOREIGN KEY(action_id) REFERENCES actions (id), 
-	UNIQUE (storage_key), 
-	FOREIGN KEY(uploaded_by) REFERENCES users (id), 
-	FOREIGN KEY(reviewed_by) REFERENCES users (id)
+	CONSTRAINT pk_evidences PRIMARY KEY (id), 
+	CONSTRAINT fk_evidences_action_id_actions FOREIGN KEY(action_id) REFERENCES actions (id), 
+	CONSTRAINT uq_evidences_storage_key UNIQUE (storage_key), 
+	CONSTRAINT fk_evidences_uploaded_by_users FOREIGN KEY(uploaded_by) REFERENCES users (id), 
+	CONSTRAINT fk_evidences_reviewed_by_users FOREIGN KEY(reviewed_by) REFERENCES users (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE INDEX ix_evidences_action_id ON evidences (action_id);
@@ -211,10 +211,10 @@ CREATE TABLE notifications (
 	created_at DATETIME NOT NULL DEFAULT (now()), 
 	sent_at DATETIME, 
 	read_at DATETIME, 
-	PRIMARY KEY (id), 
-	FOREIGN KEY(user_id) REFERENCES users (id), 
-	FOREIGN KEY(action_id) REFERENCES actions (id), 
-	UNIQUE (dedupe_key)
+	CONSTRAINT pk_notifications PRIMARY KEY (id), 
+	CONSTRAINT fk_notifications_user_id_users FOREIGN KEY(user_id) REFERENCES users (id), 
+	CONSTRAINT fk_notifications_action_id_actions FOREIGN KEY(action_id) REFERENCES actions (id), 
+	CONSTRAINT uq_notifications_dedupe_key UNIQUE (dedupe_key)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE INDEX ix_notifications_user_id ON notifications (user_id);

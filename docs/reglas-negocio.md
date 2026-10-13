@@ -35,6 +35,11 @@ Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora
 
 `completed_at` = fecha de envío de la evidencia que fue aprobada (la demora del revisor no penaliza) ❓.
 
+**Fechas vs. marcas de tiempo.** Plazos y fechas de negocio (`due_date`, `completed_at`…) son `DATE` en la zona de
+la planta (`PLANT_TZ`); "hoy" = `plant_today()`. Las marcas de tiempo técnicas (`created_at`, `updated_at`,
+`audit_log.at`, `uploaded_at`…) se guardan en **UTC** (en código: `utcnow()`, nunca `datetime.now()` sin zona) y se convierten a `PLANT_TZ`
+solo para mostrar.
+
 ## 4. Indicadores
 - **Cumplimiento a la fecha** (KPI principal) = completadas con vencimiento ≤ hoy / acciones con vencimiento ≤ hoy.
 - **Avance del plan** = completadas / total.
