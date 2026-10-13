@@ -15,6 +15,9 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
 - `make lint`: ruff check + ruff format --check
 - `make import-check FILE=ruta.xlsx DATE=2026-10-11`: vista previa del importador por consola
 - `make up` / `make down`: servicios locales (MySQL, Mailpit)
+- `make migrate`: `alembic upgrade head` · `make revision MSG="..."`: autogenera migración · `make db-shell`: consola MySQL
+- Tests marcados `mysql` (`tests/integration/`) usan `TEST_DATABASE_URL` (`planes_test`); se saltan sin MySQL,
+  en CI son obligatorios (`REQUIRE_MYSQL=1`)
 - `make schema`: regenera `apps/api/sql/schema_mysql.sql` desde los modelos
 
 ## Reglas de dominio que NO se negocian
@@ -24,7 +27,10 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
 2. **Completada = evidencia aprobada.** El responsable sube evidencia → `en_revision`; el coordinador aprueba →
    `completada`. Nadie aprueba su propia acción. Rechazo y cancelación exigen comentario (`app/domain/workflow.py`).
 3. **Fechas como `DATE`** (sin hora), en la zona horaria de la planta. Nunca usar `date.today()` dentro de la
-   lógica de dominio: recibir `today` como parámetro.
+   lógica de dominio: recibir `today` como parámetro. **Marcas de tiempo (`DateTime`: created_at, updated_at,
+   audit_log.at…) siempre en UTC** (`app/db.py` fija `time_zone='+00:00'` por conexión; en Python usar `app.config.utcnow()`, nunca
+   `datetime.now()` sin zona); `PLANT_TZ` solo para
+   calcular "hoy" (`plant_today()`) y para mostrar.
 4. **Toda escritura pasa por un servicio que registra en `audit_log`** (quién, cuándo, diff). Sin excepciones.
 5. **El importador nunca escribe directo:** vista previa → confirmación humana → commit transaccional.
    Debe tolerar los dos perfiles de columnas reales (`hallazgo_accion` de RH, `accion_evidencia` de SSO).
@@ -33,13 +39,16 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
    `avance_plan` y `oportunidad` son secundarios. Canceladas no cuentan.
 
 ## Convenciones
-- Estado actual del repo: dominio puro, importador y modelos. `app/services/`, Alembic, auth y frontend se crean
-  en los sprints 0-1 (ver `docs/plan-trabajo.md`); `sql/schema_mysql.sql` es solo referencia hasta entonces.
+- Estado actual del repo: dominio puro, importador, modelos, configuración (`app/config.py`, pydantic-settings,
+  `apps/api/.env`), sesión (`app/db.py`) y Alembic (`apps/api/migrations/`). `app/services/`, auth y frontend se
+  crean en los sprints 0-1 (ver `docs/plan-trabajo.md`); `sql/schema_mysql.sql` es solo referencia.
+- `ENV=production` exige `DATABASE_URL` y `SECRET_KEY`; el default de `DATABASE_URL` es solo para desarrollo.
 - Routers delgados; lógica en `app/domain/` (puro, sin BD) y `app/services/` (con BD).
 - Todo texto visible al usuario en español. Código, nombres de variables y commits en inglés o español,
   pero consistentes dentro de cada archivo.
 - Tests primero para reglas de fechas y transiciones. Usar fechas fijas (`AS_OF = date(2026, 10, 11)`).
-- Migraciones con Alembic; nunca editar una migración ya aplicada en otro entorno.
+- Migraciones con Alembic; nunca editar una migración ya aplicada en otro entorno. Revisar siempre la autogenerada:
+  en MySQL el `downgrade` no debe hacer `drop_index` de índices que sostienen FKs (error 1553).
 - Evidencias: nombre en disco = UUID, validar MIME y tamaño, servir solo por endpoint autorizado.
 - Datos personales (salud, maternidad): mínimo necesario, nunca en logs ni en correos.
 

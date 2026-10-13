@@ -6,6 +6,9 @@ requires-python = ">=3.12"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = [
+    "mysql: integración contra MySQL real (se salta si no hay MySQL; REQUIRE_MYSQL=1 la vuelve obligatoria)",
+]
 filterwarnings = [
     "ignore:Data Validation extension:UserWarning",
     # StarletteDeprecationWarning hereda de UserWarning. Quitar al migrar a httpx2.

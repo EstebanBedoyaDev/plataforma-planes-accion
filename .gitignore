@@ -9,3 +9,4 @@ dist/
 storage/
 # Excel reales del cliente: NO versionar (datos personales). Anonimizar antes de compartir.
 apps/api/tests/fixtures/real/
+!.env.example
