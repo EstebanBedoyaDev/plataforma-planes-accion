@@ -19,8 +19,8 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
   `make create-admin`: alta de administrador por consola (getpass, mín. 12 caracteres)
 - Frontend (`apps/web`): `npm run lint` (oxlint), `npm run typecheck`, `npm run build`; CI los corre en el job `web`
 - `make migrate`: `alembic upgrade head` · `make revision MSG="..."`: autogenera migración · `make db-shell`: consola MySQL
-- Tests marcados `mysql` (`tests/integration/`) usan `TEST_DATABASE_URL` (`planes_test`); se saltan sin MySQL,
-  en CI son obligatorios (`REQUIRE_MYSQL=1`)
+- Tests marcados `mysql` (`tests/integration/`, fixtures en su `conftest.py`) usan `TEST_DATABASE_URL`
+  (`planes_test`); se saltan sin MySQL, en CI son obligatorios (`REQUIRE_MYSQL=1`)
 - `make schema`: regenera `apps/api/sql/schema_mysql.sql` desde los modelos
 
 ## Reglas de dominio que NO se negocian
@@ -44,12 +44,17 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
 ## Convenciones
 - Estado actual del repo: dominio puro, importador, modelos, configuración (`app/config.py`, pydantic-settings,
   `apps/api/.env`), sesión (`app/db.py`), Alembic (`apps/api/migrations/`), auth (`app/security.py`,
-  `app/deps.py`, `app/services/auth.py`, `app/routers/auth.py`), `app/services/audit.py` y el esqueleto de
-  `apps/web` (login, ruta protegida, inicio). `sql/schema_mysql.sql` es solo referencia.
+  `app/deps.py`, `app/services/auth.py`, `app/services/sessions.py`, `app/client_ip.py`, `app/routers/auth.py`),
+  `app/services/audit.py` y el esqueleto de `apps/web` (login, ruta protegida, inicio). `sql/schema_mysql.sql`
+  es solo referencia.
 - `SECRET_KEY` es obligatoria en TODO entorno (mín. 32): nunca una clave fija de respaldo (`ENV` vale
   `development` por defecto). Tests: `tests/conftest.py`; CI: variable del job. `ENV=production` exige además
   `DATABASE_URL`; el default de `DATABASE_URL` es solo para desarrollo.
 - Rutas protegidas: `user: User = Depends(current_user)` (`app/deps.py`); 401 "Sesión no válida o expirada".
+  La sesión vive en `user_sessions` (`jti` del JWT): todo cambio que deba cerrar sesiones (desactivar, cambiar
+  contraseña, cambios de permisos futuros) llama a `sessions.revoke_all_sessions` en la misma transacción.
+- Login: `authenticate` toma primero el cerrojo de `login_locks` y luego lee; no meter lecturas antes (rompe la
+  atomicidad del bloqueo en REPEATABLE READ). `TRUSTED_PROXIES` y `LOGIN_TRUSTED_NETWORKS` son requisito del despliegue.
 - Escrituras en `audit_log` solo vía `app/services/audit.record(...)` (sin commit; va en la transacción del cambio).
   Nunca contraseñas, hashes ni tokens en `diff`.
 - Tests de API con BD: SQLite en memoria (`StaticPool`) + `app.dependency_overrides[get_db]` (ver `tests/test_auth.py`).

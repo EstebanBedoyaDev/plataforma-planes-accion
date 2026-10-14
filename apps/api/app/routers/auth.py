@@ -2,11 +2,14 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.client_ip import resolve_client_ip
+from app.config import get_settings
 from app.db import get_db
-from app.deps import current_user, optional_user
-from app.models import User
+from app.deps import current_user, optional_session
+from app.models import User, UserSession
 from app.security import clear_session_cookie, create_token, set_session_cookie
 from app.services import auth as auth_service
+from app.services.sessions import revoke_session
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
@@ -48,26 +51,30 @@ class MeOut(BaseModel):
 
 
 def _client_ip(request: Request) -> str:
-    # Detrás de un proxy inverso habrá que confiar en X-Forwarded-For (pendiente del sprint de despliegue).
-    return request.client.host if request.client else "desconocida"
+    """IP de la conexión, o la de X-Forwarded-For si la conexión viene de un proxy de TRUSTED_PROXIES."""
+    peer = request.client.host if request.client else None
+    return resolve_client_ip(peer, request.headers.get("x-forwarded-for"), get_settings().trusted_proxies)
 
 
 @router.post("/login")
 def login(body: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)) -> MeOut:
     try:
-        user = auth_service.authenticate(db, body.email, body.password, _client_ip(request))
+        user, session = auth_service.authenticate(db, body.email, body.password, _client_ip(request))
     except auth_service.TooManyAttempts as e:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, TOO_MANY_ATTEMPTS) from e
     except auth_service.InvalidCredentials as e:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, INVALID_CREDENTIALS) from e
-    set_session_cookie(response, create_token(user.id))
+    set_session_cookie(response, create_token(user.id, session.id, session.expires_at))
     return MeOut.of(user)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
-def logout(response: Response, user: User | None = Depends(optional_user), db: Session = Depends(get_db)) -> None:
-    if user is not None:
-        auth_service.record_logout(db, user)
+def logout(
+    response: Response, session: UserSession | None = Depends(optional_session), db: Session = Depends(get_db)
+) -> None:
+    """Revoca solo la sesión de este dispositivo; las demás del usuario siguen activas."""
+    if session is not None:
+        revoke_session(db, session)
     clear_session_cookie(response)
 
 

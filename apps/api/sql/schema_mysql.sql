@@ -25,6 +25,14 @@ CREATE TABLE login_attempts (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE INDEX ix_login_attempts_email_ip_at ON login_attempts (email, ip, at);
+CREATE INDEX ix_login_attempts_ip_at ON login_attempts (ip, at);
+
+CREATE TABLE login_locks (
+	`key` VARCHAR(64) NOT NULL, 
+	at DATETIME NOT NULL, 
+	CONSTRAINT pk_login_locks PRIMARY KEY (`key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
 
 CREATE TABLE standards (
 	id INTEGER NOT NULL AUTO_INCREMENT, 
@@ -108,6 +116,18 @@ CREATE TABLE user_departments (
 	CONSTRAINT fk_user_departments_department_id_departments FOREIGN KEY(department_id) REFERENCES departments (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+
+CREATE TABLE user_sessions (
+	id VARCHAR(36) NOT NULL, 
+	user_id INTEGER NOT NULL, 
+	created_at DATETIME NOT NULL, 
+	expires_at DATETIME NOT NULL, 
+	revoked_at DATETIME, 
+	CONSTRAINT pk_user_sessions PRIMARY KEY (id), 
+	CONSTRAINT fk_user_sessions_user_id_users FOREIGN KEY(user_id) REFERENCES users (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE INDEX ix_user_sessions_user_id ON user_sessions (user_id);
 
 CREATE TABLE plans (
 	id INTEGER NOT NULL AUTO_INCREMENT, 

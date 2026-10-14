@@ -4,7 +4,7 @@ Nunca registrar contraseñas, hashes ni tokens en logs ni en audit_log.
 """
 
 import secrets
-from datetime import UTC, timedelta
+from datetime import UTC, datetime
 from functools import lru_cache
 
 import jwt
@@ -35,20 +35,30 @@ def burn_password_check(password: str) -> None:
     _hasher.verify(password, _dummy_hash())
 
 
-def create_token(user_id: int) -> str:
-    s = get_settings()
-    now = utcnow().replace(tzinfo=UTC)  # JWT necesita datetime con zona
-    payload = {"sub": str(user_id), "iat": now, "exp": now + timedelta(hours=s.session_hours)}
-    return jwt.encode(payload, s.jwt_key, algorithm=ALGORITHM)
+def create_token(user_id: int, session_id: str, expires_at: datetime) -> str:
+    """JWT de la sesión `session_id` (jti). `expires_at` en UTC sin zona, como user_sessions.expires_at."""
+    payload = {
+        "sub": str(user_id),
+        "jti": session_id,
+        "iat": utcnow().replace(tzinfo=UTC),  # JWT necesita datetime con zona
+        "exp": expires_at.replace(tzinfo=UTC),
+    }
+    return jwt.encode(payload, get_settings().jwt_key, algorithm=ALGORITHM)
 
 
-def decode_token(token: str) -> int | None:
-    """Id del usuario si el token es válido y no ha expirado; None en cualquier otro caso."""
+def decode_token(token: str) -> tuple[int, str] | None:
+    """(id del usuario, id de sesión) si la firma es válida y no ha expirado; None en cualquier otro caso.
+
+    Que la sesión exista y no esté revocada lo comprueba `app.deps` contra user_sessions.
+    """
     try:
         payload = jwt.decode(
-            token, get_settings().jwt_key, algorithms=[ALGORITHM], options={"require": ["exp", "iat", "sub"]}
+            token, get_settings().jwt_key, algorithms=[ALGORITHM], options={"require": ["exp", "iat", "sub", "jti"]}
         )
-        return int(payload["sub"])
+        session_id = payload["jti"]
+        if not isinstance(session_id, str):
+            return None
+        return int(payload["sub"]), session_id
     except (jwt.InvalidTokenError, ValueError):
         return None
 

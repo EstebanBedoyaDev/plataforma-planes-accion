@@ -1,14 +1,24 @@
+import logging
 from datetime import date
 
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 
-from app.config import get_settings, plant_today
+from app.config import deployment_warnings, get_settings, plant_today
 from app.importers.excel_plan import ColumnProfile, ImportError_, parse_workbook
 from app.routers import auth
 
 MAX_UPLOAD = 10 * 1024 * 1024
 
+logger = logging.getLogger("app")
+
+
+def log_deployment_warnings() -> None:
+    for warning in deployment_warnings(get_settings()):
+        logger.warning(warning)
+
+
 get_settings()  # valida la configuración al arrancar (SECRET_KEY siempre; ENV=production exige DATABASE_URL)
+log_deployment_warnings()
 
 app = FastAPI(title="Plataforma de Planes de Acción", version="0.1.0")
 app.include_router(auth.router)

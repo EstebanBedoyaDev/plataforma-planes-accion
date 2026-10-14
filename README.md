@@ -19,10 +19,15 @@ plataforma con condición automática, evidencias con aprobación, alertas y con
 ## Autenticación
 - `POST /api/v1/auth/login` (`{email, password}`) deja la sesión en una cookie httpOnly `planes_session`
   (JWT, SameSite=Lax, `Secure` con `ENV=production`, dura `SESSION_HOURS`, 8 h por defecto).
-  `POST /api/v1/auth/logout` la borra. `GET /api/v1/auth/me` devuelve el usuario y sus roles por departamento.
+  Cada login crea una sesión en `user_sessions` (su id va en el JWT como `jti`). `POST /api/v1/auth/logout`
+  revoca solo esa sesión en el servidor y borra la cookie; desactivar un usuario o cambiar su contraseña revoca
+  todas (`app/services/sessions.py`). `GET /api/v1/auth/me` devuelve el usuario y sus roles por departamento.
 - Error de login siempre genérico ("Correo o contraseña incorrectos"). 5 fallos en 15 min para el mismo
-  correo + IP bloquean ese par (429) hasta que salen de la ventana. Cada intento queda en `login_attempts`
-  y en `audit_log` (nunca la contraseña).
+  correo + IP, o 30 desde una misma IP con cualquier correo (`LOGIN_MAX_ATTEMPTS_PER_IP`), dan 429 hasta que
+  salen de la ventana. El conteo es atómico (cerrojo de fila en `login_locks`). Cada intento queda en
+  `login_attempts` y en `audit_log` (nunca la contraseña).
+- Despliegue: define `TRUSTED_PROXIES` (de qué proxy aceptar `X-Forwarded-For`) y `LOGIN_TRUSTED_NETWORKS`
+  (redes/NAT de la planta, sin tope por IP). Ver `docs/reglas-negocio.md` §8.
 - Rutas protegidas: `Depends(current_user)` de `app/deps.py`.
 - `SECRET_KEY` es obligatoria en todos los entornos (mín. 32 caracteres); sin ella la API, Alembic y
   `make create-admin` no arrancan. Los tests usan su propia clave (`tests/conftest.py`).
@@ -41,8 +46,8 @@ plataforma con condición automática, evidencias con aprobación, alertas y con
 - Marcas de tiempo (`created_at`, `audit_log.at`…) en **UTC**: cada conexión fija `time_zone='+00:00'`.
   `PLANT_TZ` solo se usa para calcular "hoy" y para mostrar.
 - `SECRET_KEY` es obligatoria siempre; `ENV=production` exige además `DATABASE_URL`. Sin ellas la API no arranca.
-- El test `tests/integration/test_migrations.py` (marca `mysql`) corre contra la BD aislada `planes_test`
-  (`TEST_DATABASE_URL`) y la deja vacía. Si no hay MySQL se salta; en CI (`REQUIRE_MYSQL=1`) es obligatorio.
+- Los tests de `tests/integration/` (marca `mysql`: migraciones y login concurrente) corren contra la BD aislada
+  `planes_test` (`TEST_DATABASE_URL`) y la dejan vacía. Si no hay MySQL se salta; en CI (`REQUIRE_MYSQL=1`) es obligatorio.
   `infra/mysql-init/` crea `planes_test` solo al crear el volumen; si ya tenías uno, recréalo con
   `docker compose -f infra/docker-compose.yml down -v && make up` (borra los datos locales) o crea la BD como root.
 
@@ -56,4 +61,4 @@ como `RH.xlsx` y `SSO.xlsx` (esa carpeta está fuera de git).
 - `docs/plan-trabajo.md`: sprints, roles y preguntas para el cliente.
 - `apps/web/`: frontend (Vite + React + TypeScript + Mantine), ver `apps/web/README.md`.
 - `apps/api/migrations/`: migraciones Alembic (fuente de verdad del esquema en BD).
-- `apps/api/sql/schema_mysql.sql`: DDL de referencia (15 tablas), regenerado con `make schema`.
+- `apps/api/sql/schema_mysql.sql`: DDL de referencia (17 tablas), regenerado con `make schema`.

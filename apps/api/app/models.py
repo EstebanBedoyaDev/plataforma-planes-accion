@@ -242,12 +242,43 @@ class LoginAttempt(Base):
     """
 
     __tablename__ = "login_attempts"
-    __table_args__ = (Index("ix_login_attempts_email_ip_at", "email", "ip", "at"),)
+    __table_args__ = (
+        Index("ix_login_attempts_email_ip_at", "email", "ip", "at"),
+        Index("ix_login_attempts_ip_at", "ip", "at"),  # tope por IP sin importar el correo
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str] = mapped_column(String(190))  # normalizado (minúsculas, sin espacios)
     ip: Mapped[str] = mapped_column(String(45))  # cabe IPv6
     outcome: Mapped[str] = mapped_column(Enum("ok", "fallido", "bloqueado", name="login_outcome"))
     at: Mapped[datetime] = mapped_column(DateTime)  # UTC, lo fija el servicio con utcnow()
+
+
+class LoginLock(Base):
+    """Cerrojo de fila que serializa los intentos de login de una misma clave (IP, o IP+correo en redes de confianza).
+
+    `authenticate` hace INSERT … ON DUPLICATE KEY UPDATE sobre la fila antes de contar: InnoDB la bloquea en
+    exclusiva hasta el commit del intento, así dos peticiones simultáneas no cuentan los mismos fallos.
+    `key` es un HMAC (SECRET_KEY) de la IP: la tabla no guarda la IP legible.
+    """
+
+    __tablename__ = "login_locks"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime)  # UTC, último intento
+
+
+class UserSession(Base):
+    """Sesión de login revocable: su id va en el JWT como `jti`. Sin IP ni user-agent (mínimo necesario).
+
+    Purga de sesiones vencidas/revocadas pendiente (docs/reglas-negocio.md §8).
+    """
+
+    __tablename__ = "user_sessions"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)  # uuid4
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)  # UTC, lo fija el servicio con utcnow()
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime)
+    user: Mapped[User] = relationship()
 
 
 class Notification(Base):

@@ -3,22 +3,29 @@
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
-from app.config import get_settings
+from app.config import get_settings, utcnow
 from app.db import get_db
-from app.models import User
+from app.models import User, UserSession
 from app.security import decode_token
+from app.services.sessions import is_valid
 
 SESSION_INVALID = "Sesión no válida o expirada"
 
 
-def optional_user(request: Request, db: Session = Depends(get_db)) -> User | None:
-    """Usuario activo de la cookie de sesión, o None si no hay sesión válida."""
+def optional_session(request: Request, db: Session = Depends(get_db)) -> UserSession | None:
+    """Sesión de la cookie si el JWT es válido y en user_sessions existe, es de ese usuario, no está revocada ni
+    vencida y el usuario está activo; None en cualquier otro caso."""
     token = request.cookies.get(get_settings().cookie_name)
-    user_id = decode_token(token) if token else None
-    if user_id is None:
+    claims = decode_token(token) if token else None
+    if claims is None:
         return None
-    user = db.get(User, user_id)
-    return user if user is not None and user.active else None
+    user_id, session_id = claims
+    session = db.get(UserSession, session_id)
+    return session if is_valid(session, user_id, utcnow()) else None
+
+
+def optional_user(session: UserSession | None = Depends(optional_session)) -> User | None:
+    return session.user if session is not None else None
 
 
 def current_user(user: User | None = Depends(optional_user)) -> User:
