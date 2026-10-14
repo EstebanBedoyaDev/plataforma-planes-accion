@@ -7,11 +7,11 @@ en UTC; PLANT_TZ solo sirve para calcular 'hoy' y para mostrar.
 from datetime import UTC, date, datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import Field, SecretStr, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field, IPvAnyNetwork, SecretStr, field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
 
@@ -19,6 +19,9 @@ ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
 DEV_DATABASE_URL = "mysql+pymysql://planes:planes_dev@localhost:3306/planes?charset=utf8mb4"
 MIN_SECRET_KEY_LEN = 32
 SECRET_KEY_HELP = 'genera una con: python -c "import secrets; print(secrets.token_urlsafe(48))"'
+
+# Lista de redes CIDR en una variable de entorno: "192.168.10.0/24, 10.50.0.0/16" (vacía = ninguna).
+Networks = Annotated[list[IPvAnyNetwork], NoDecode]
 
 
 class Settings(BaseSettings):
@@ -39,6 +42,19 @@ class Settings(BaseSettings):
     cookie_name: str = "planes_session"
     login_max_attempts: int = Field(5, ge=1)
     login_window_minutes: int = Field(15, ge=1)
+    # Fallos desde una IP en la ventana, sin importar el correo (evita probar una clave contra muchos correos).
+    login_max_attempts_per_ip: int = Field(30, ge=1)
+    # Redes de la planta (NAT): no aplica el tope por IP, sí el de correo+IP. Requisito del despliegue.
+    login_trusted_networks: Networks = []
+    # Proxies inversos de los que se acepta X-Forwarded-For. Vacío = se usa la IP de la conexión TCP.
+    trusted_proxies: Networks = []
+
+    @field_validator("login_trusted_networks", "trusted_proxies", mode="before")
+    @classmethod
+    def _split_networks(cls, v: object) -> object:
+        if isinstance(v, str):
+            return [part.strip() for part in v.split(",") if part.strip()]
+        return v
 
     @field_validator("plant_tz")
     @classmethod
@@ -69,6 +85,18 @@ class Settings(BaseSettings):
     @property
     def tz(self) -> ZoneInfo:
         return ZoneInfo(self.plant_tz)
+
+
+def deployment_warnings(s: Settings) -> list[str]:
+    """Configuración que no impide arrancar pero es insegura o problemática en producción."""
+    warnings = []
+    if s.env == "production" and not s.trusted_proxies:
+        warnings.append(
+            "TRUSTED_PROXIES está vacío en producción: la IP del login es la de la conexión TCP. Detrás de un "
+            "proxy inverso todos los usuarios comparten la IP del proxy y el bloqueo por IP los bloquea juntos. "
+            "Configura TRUSTED_PROXIES y LOGIN_TRUSTED_NETWORKS (docs/reglas-negocio.md §8)."
+        )
+    return warnings
 
 
 @lru_cache

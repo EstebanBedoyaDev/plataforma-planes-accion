@@ -1,12 +1,22 @@
+import logging
 from datetime import UTC, date, datetime
 
 import pytest
 from freezegun import freeze_time
 from pydantic import ValidationError
 
-from app.config import DEV_DATABASE_URL, Settings, get_settings, plant_today, utcnow
+from app.config import DEV_DATABASE_URL, Settings, deployment_warnings, get_settings, plant_today, utcnow
 
-ENV_VARS = ("ENV", "DATABASE_URL", "PLANT_TZ", "SECRET_KEY", "SESSION_HOURS")
+ENV_VARS = (
+    "ENV",
+    "DATABASE_URL",
+    "PLANT_TZ",
+    "SECRET_KEY",
+    "SESSION_HOURS",
+    "LOGIN_MAX_ATTEMPTS_PER_IP",
+    "LOGIN_TRUSTED_NETWORKS",
+    "TRUSTED_PROXIES",
+)
 KEY = "k" * 40
 
 
@@ -108,3 +118,48 @@ def test_utcnow_is_naive_utc(clean_env):
     clean_env.setenv("PLANT_TZ", "Asia/Jakarta")  # la zona de la planta no afecta a las marcas de tiempo
     assert utcnow() == datetime(2026, 10, 12, 3, 0, 0, tzinfo=UTC).replace(tzinfo=None)
     assert utcnow().tzinfo is None  # columnas DATETIME de MySQL: sin zona, por convención UTC
+
+
+def test_login_network_defaults(clean_env):
+    s = _settings()
+    assert s.login_max_attempts_per_ip == 30
+    assert s.login_trusted_networks == []
+    assert s.trusted_proxies == []
+
+
+def test_networks_are_read_as_comma_separated_cidrs(clean_env):
+    clean_env.setenv("LOGIN_TRUSTED_NETWORKS", "192.168.10.0/24, 10.50.0.0/16")
+    clean_env.setenv("TRUSTED_PROXIES", "10.9.0.1")
+    s = _settings()
+    assert [str(n) for n in s.login_trusted_networks] == ["192.168.10.0/24", "10.50.0.0/16"]
+    assert [str(n) for n in s.trusted_proxies] == ["10.9.0.1/32"]
+
+
+@pytest.mark.parametrize("value", ["192.168.10.1/24", "no-es-red", "300.0.0.0/8"])
+def test_invalid_network_fails(clean_env, value):
+    clean_env.setenv("LOGIN_TRUSTED_NETWORKS", value)
+    with pytest.raises(ValidationError, match="LOGIN_TRUSTED_NETWORKS|login_trusted_networks"):
+        _settings()
+
+
+def test_production_without_trusted_proxies_starts_with_warning(clean_env, caplog):
+    clean_env.setenv("ENV", "production")
+    clean_env.setenv("DATABASE_URL", "mysql+pymysql://u:p@db:3306/x")
+    s = _settings()  # arranca igual
+    assert any("TRUSTED_PROXIES" in w for w in deployment_warnings(s))
+    clean_env.setenv("TRUSTED_PROXIES", "10.9.0.1")
+    assert deployment_warnings(_settings()) == []
+
+
+def test_development_has_no_deployment_warnings(clean_env):
+    assert deployment_warnings(_settings()) == []
+
+
+def test_startup_logs_deployment_warnings(clean_env, caplog):
+    clean_env.setenv("ENV", "production")
+    clean_env.setenv("DATABASE_URL", "mysql+pymysql://u:p@db:3306/x")
+    from app.main import log_deployment_warnings
+
+    with caplog.at_level(logging.WARNING, logger="app"):
+        log_deployment_warnings()
+    assert any("TRUSTED_PROXIES" in r.getMessage() and r.levelno == logging.WARNING for r in caplog.records)
