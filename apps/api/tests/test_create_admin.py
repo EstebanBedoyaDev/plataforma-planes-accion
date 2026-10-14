@@ -73,3 +73,25 @@ def test_fails_if_email_exists(monkeypatch, capsys, session_factory):
     assert "Ya existe un usuario" in capsys.readouterr().err
     with session_factory() as db:
         assert len(db.scalars(select(User)).all()) == 1
+
+
+def test_concurrent_duplicate_is_reported_cleanly(monkeypatch, capsys, session_factory):
+    """Si otro proceso crea el mismo correo entre la comprobación y el INSERT, mensaje claro y sin traza."""
+    from app.services import auth as auth_service
+
+    real_scalar = auth_service.Session.scalar
+    calls = {"n": 0}
+
+    def scalar_then_race(self, stmt, *a, **kw):
+        calls["n"] += 1
+        if calls["n"] == 1:  # la comprobación previa no ve al otro proceso…
+            with session_factory() as other:
+                other.add(User(email="admin@planta.test", full_name="Otro proceso"))
+                other.commit()
+            return None
+        return real_scalar(self, stmt, *a, **kw)
+
+    monkeypatch.setattr(auth_service.Session, "scalar", scalar_then_race)
+    _feed(monkeypatch, ["admin@planta.test", "Admin"], [GOOD, GOOD])
+    assert create_admin.main(session_factory) == 1
+    assert "Ya existe un usuario" in capsys.readouterr().err

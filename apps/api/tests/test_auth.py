@@ -92,7 +92,8 @@ def test_login_ok_sets_httponly_cookie_and_me_works(db, user):
 
     [log] = _audit(db, "login")
     assert (log.entity, log.entity_id, log.user_id) == ("user", user.id, user.id)
-    assert log.diff == {"ip": "10.0.0.1"}
+    attempt = db.scalars(select(LoginAttempt)).one()
+    assert log.diff == {"intento": attempt.id}  # email e IP solo en login_attempts (purga a 90 días)
 
 
 def test_token_expires_after_configured_hours(db, user):
@@ -114,7 +115,9 @@ def test_wrong_password_is_generic(db, user):
     [log] = _audit(db, "login_failed")
     assert log.entity == "login_attempt"
     assert log.user_id == user.id
-    assert log.diff == {"email": "ana@planta.test", "ip": "10.0.0.1", "motivo": "credenciales"}
+    assert log.diff == {"motivo": "credenciales"}
+    attempt = db.get(LoginAttempt, log.entity_id)
+    assert (attempt.email, attempt.ip, attempt.outcome) == ("ana@planta.test", "10.0.0.1", "fallido")
 
 
 def test_unknown_email_same_response_as_wrong_password(db, user):
@@ -177,6 +180,27 @@ def test_lockout_after_max_failed_attempts(db, user):
         frozen.tick(timedelta(minutes=10))
         assert _login(c).status_code == 429
         frozen.tick(timedelta(minutes=5, seconds=1))
+        assert _login(c).status_code == 200
+
+
+def test_four_failures_do_not_lock(db, user):
+    c = _client()
+    for _ in range(4):
+        assert _login(c, password="mala-contraseña-1").status_code == 401
+    assert _login(c).status_code == 200
+
+
+def test_lock_window_boundary_is_exclusive(db, user):
+    """Un fallo cuenta mientras `at` > ahora - 15 min: a los 15:00 exactos del primer fallo ya no cuenta."""
+    with freeze_time(NOW) as frozen:
+        c = _client()
+        _login(c, password="mala-contraseña-1")
+        frozen.tick(timedelta(minutes=1))
+        for _ in range(4):
+            _login(c, password="mala-contraseña-1")
+        frozen.tick(timedelta(minutes=13, seconds=59))  # 14:59 tras el primero: 5 fallos en ventana
+        assert _login(c).status_code == 429
+        frozen.tick(timedelta(seconds=1))  # 15:00 exactos: el primero sale, quedan 4
         assert _login(c).status_code == 200
 
 
@@ -243,6 +267,8 @@ def test_me_with_token_for_missing_user_is_401(db, user):
 def test_logout_clears_cookie(db, user):
     c = _client()
     assert _login(c).status_code == 200
+    # Limitación aceptada: el logout borra la cookie pero no revoca el JWT en el servidor
+    # (ver docs/reglas-negocio.md §8); la invalidación del lado servidor llega con el cambio de contraseña.
     r = c.post("/api/v1/auth/logout")
     assert r.status_code == 204
     set_cookie = r.headers["set-cookie"]

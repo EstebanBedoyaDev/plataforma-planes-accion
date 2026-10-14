@@ -1,8 +1,13 @@
-"""Login, bloqueo por intentos fallidos (email+IP) y alta de usuarios. Todo intento queda en audit_log."""
+"""Login, bloqueo por intentos fallidos (email+IP) y alta de usuarios. Todo intento queda en audit_log.
+
+El email y la IP viven solo en login_attempts (purga a 90 días); audit_log guarda el id del intento y el motivo,
+así el dato personal no queda para siempre en la bitácora.
+"""
 
 from datetime import datetime, timedelta
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import get_settings, utcnow
@@ -59,7 +64,7 @@ def authenticate(db: Session, email: str, password: str, ip: str, now: datetime 
             entity_id=attempt.id,
             event="login_blocked",
             user_id=user_id,
-            diff={"email": email, "ip": ip, "motivo": "bloqueado"},
+            diff={"motivo": "bloqueado"},
         )
         db.commit()
         raise TooManyAttempts
@@ -72,8 +77,8 @@ def authenticate(db: Session, email: str, password: str, ip: str, now: datetime 
     elif not user.active:
         reason = "inactivo"
     else:
-        _record_attempt(db, email, ip, "ok", now)
-        audit.record(db, entity="user", entity_id=user.id, event="login", user_id=user.id, diff={"ip": ip})
+        attempt = _record_attempt(db, email, ip, "ok", now)
+        audit.record(db, entity="user", entity_id=user.id, event="login", user_id=user.id, diff={"intento": attempt.id})
         db.commit()
         return user
 
@@ -84,7 +89,7 @@ def authenticate(db: Session, email: str, password: str, ip: str, now: datetime 
         entity_id=attempt.id,
         event="login_failed",
         user_id=user_id,
-        diff={"email": email, "ip": ip, "motivo": reason},
+        diff={"motivo": reason},
     )
     db.commit()
     raise InvalidCredentials
@@ -110,7 +115,11 @@ def create_user(
         email=email, full_name=full_name.strip(), password_hash=hash_password(password), global_role=global_role
     )
     db.add(user)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError as e:  # otro proceso lo creó entre el SELECT y el INSERT
+        db.rollback()
+        raise EmailAlreadyExists(email) from e
     audit.record(
         db,
         entity="user",

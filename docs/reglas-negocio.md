@@ -70,7 +70,12 @@ evidencia. No se usa en los planes actuales (son planes de cierre de hallazgos, 
   correcto reinicia el conteo. Configurable (`LOGIN_MAX_ATTEMPTS`, `LOGIN_WINDOW_MINUTES`).
 - Sesión: cookie httpOnly (JWT), SameSite=Lax, `Secure` en producción, 8 h (`SESSION_HOURS`).
 - Auditoría: login correcto (`user`/`login`), fallido (`login_attempt`/`login_failed`, con motivo), bloqueado
-  (`login_blocked`) y logout. Nunca se guarda la contraseña ni el hash en `audit_log`.
+  (`login_blocked`) y logout. `audit_log` guarda solo el id del intento y el motivo: correo e IP quedan únicamente
+  en `login_attempts`. Nunca se guarda la contraseña ni el hash.
+- **Limitaciones aceptadas en el sprint 0:** (a) el logout borra la cookie pero no revoca el JWT en el servidor:
+  un token copiado sirve hasta que expira (8 h); (b) el bloqueo no es atómico: peticiones simultáneas pueden
+  superar el tope de 5 por unos pocos intentos. Se resuelven con `users.session_version` (revocación al salir o
+  cambiar contraseña) y un bloqueo por fila/`GET_LOCK` por correo+IP.
 - Administradores iniciales solo por consola (`make create-admin`), contraseña de 12+ caracteres.
 - **Pendiente (sprint de despliegue):** purgar `login_attempts` con más de 90 días (guarda correo e IP, datos
   personales) mediante un job programado; y tomar la IP real de `X-Forwarded-For` solo desde el proxy de confianza.

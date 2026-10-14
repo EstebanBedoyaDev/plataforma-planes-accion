@@ -4,14 +4,14 @@ Nunca registrar contraseñas, hashes ni tokens en logs ni en audit_log.
 """
 
 import secrets
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, timedelta
 from functools import lru_cache
 
 import jwt
 from fastapi import Response
 from pwdlib import PasswordHash
 
-from app.config import get_settings
+from app.config import get_settings, utcnow
 
 ALGORITHM = "HS256"
 _hasher = PasswordHash.recommended()  # argon2id
@@ -37,7 +37,7 @@ def burn_password_check(password: str) -> None:
 
 def create_token(user_id: int) -> str:
     s = get_settings()
-    now = datetime.now(tz=UTC)
+    now = utcnow().replace(tzinfo=UTC)  # JWT necesita datetime con zona
     payload = {"sub": str(user_id), "iat": now, "exp": now + timedelta(hours=s.session_hours)}
     return jwt.encode(payload, s.jwt_key, algorithm=ALGORITHM)
 
