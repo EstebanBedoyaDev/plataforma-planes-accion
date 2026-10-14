@@ -6,15 +6,17 @@ from pydantic import ValidationError
 
 from app.config import DEV_DATABASE_URL, Settings, get_settings, plant_today, utcnow
 
-ENV_VARS = ("ENV", "DATABASE_URL", "PLANT_TZ", "SECRET_KEY")
+ENV_VARS = ("ENV", "DATABASE_URL", "PLANT_TZ", "SECRET_KEY", "SESSION_HOURS")
+KEY = "k" * 40
 
 
 @pytest.fixture
 def clean_env(monkeypatch):
-    """Aísla los tests del entorno y del .env local."""
+    """Aísla los tests del entorno y del .env local. Deja una SECRET_KEY válida (obligatoria siempre)."""
     monkeypatch.setitem(Settings.model_config, "env_file", None)
     for var in ENV_VARS:
         monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("SECRET_KEY", KEY)
     get_settings.cache_clear()
     yield monkeypatch
     get_settings.cache_clear()
@@ -29,17 +31,36 @@ def test_development_defaults(clean_env):
     assert s.env == "development"
     assert s.database_url == DEV_DATABASE_URL
     assert s.plant_tz == "America/Guatemala"
-    assert s.secret_key is None
+    assert s.session_hours == 8
+    assert (s.login_max_attempts, s.login_window_minutes) == (5, 15)
+
+
+@pytest.mark.parametrize("env", ["development", "production"])
+def test_secret_key_required_in_every_env(clean_env, env):
+    clean_env.setenv("ENV", env)
+    clean_env.setenv("DATABASE_URL", "mysql+pymysql://u:p@db:3306/x")
+    clean_env.delenv("SECRET_KEY")
+    with pytest.raises(ValidationError, match="SECRET_KEY.*secrets.token_urlsafe"):
+        _settings()
+
+
+@pytest.mark.parametrize("value", ["", "   ", "corta"])
+def test_secret_key_rejects_empty_or_short(clean_env, value):
+    clean_env.setenv("SECRET_KEY", value)
+    with pytest.raises(ValidationError, match="SECRET_KEY"):
+        _settings()
 
 
 def test_reads_environment_variables(clean_env):
     clean_env.setenv("DATABASE_URL", "mysql+pymysql://u:p@db:3306/x")
     clean_env.setenv("PLANT_TZ", "America/Bogota")
     clean_env.setenv("SECRET_KEY", "s" * 40)
+    clean_env.setenv("SESSION_HOURS", "4")
     s = _settings()
     assert s.database_url == "mysql+pymysql://u:p@db:3306/x"
     assert s.plant_tz == "America/Bogota"
     assert s.secret_key.get_secret_value() == "s" * 40
+    assert s.session_hours == 4
 
 
 def test_invalid_plant_tz_fails(clean_env):
@@ -60,13 +81,6 @@ def test_production_rejects_dev_database_url(clean_env):
     clean_env.setenv("SECRET_KEY", "s" * 40)
     clean_env.setenv("DATABASE_URL", DEV_DATABASE_URL)
     with pytest.raises(ValidationError, match="DATABASE_URL"):
-        _settings()
-
-
-def test_production_requires_secret_key(clean_env):
-    clean_env.setenv("ENV", "production")
-    clean_env.setenv("DATABASE_URL", "mysql+pymysql://u:p@db:3306/x")
-    with pytest.raises(ValidationError, match="SECRET_KEY"):
         _settings()
 
 

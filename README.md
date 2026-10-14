@@ -5,19 +5,42 @@ plataforma con condición automática, evidencias con aprobación, alertas y con
 
 ## Empezar
     cd apps/api && pip install -r requirements.txt
-    cp apps/api/.env.example apps/api/.env      # ENV, DATABASE_URL, PLANT_TZ, SECRET_KEY
+    cp apps/api/.env.example apps/api/.env      # ENV, DATABASE_URL, PLANT_TZ, SECRET_KEY (obligatoria)
+    python -c "import secrets; print(secrets.token_urlsafe(48))"   # pega el resultado en SECRET_KEY
     make up                                     # MySQL 8.4 + Mailpit (infra/docker-compose.yml)
     make migrate                                # alembic upgrade head sobre la BD `planes`
-    make test                                   # dominio, flujo, importador, API, config y migraciones
+    make create-admin                           # pide correo, nombre y contraseña (mín. 12) por consola
+    make test                                   # dominio, flujo, importador, auth, API, config y migraciones
     make import-check FILE=apps/api/tests/fixtures/real/SSO.xlsx DATE=2026-10-11
-    cd apps/api && uvicorn app.main:app --reload   # http://localhost:8000/docs → POST /api/v1/imports/preview
+    make api                                    # uvicorn --reload en http://127.0.0.1:8000 (docs en /docs)
+    cd apps/web && npm install && cd ../..
+    make web                                    # Vite en http://localhost:5173 (proxy /api → :8000)
+
+## Autenticación
+- `POST /api/v1/auth/login` (`{email, password}`) deja la sesión en una cookie httpOnly `planes_session`
+  (JWT, SameSite=Lax, `Secure` con `ENV=production`, dura `SESSION_HOURS`, 8 h por defecto).
+  `POST /api/v1/auth/logout` la borra. `GET /api/v1/auth/me` devuelve el usuario y sus roles por departamento.
+- Error de login siempre genérico ("Correo o contraseña incorrectos"). 5 fallos en 15 min para el mismo
+  correo + IP bloquean ese par (429) hasta que salen de la ventana. Cada intento queda en `login_attempts`
+  y en `audit_log` (nunca la contraseña).
+- Rutas protegidas: `Depends(current_user)` de `app/deps.py`.
+- `SECRET_KEY` es obligatoria en todos los entornos (mín. 32 caracteres); sin ella la API, Alembic y
+  `make create-admin` no arrancan. Los tests usan su propia clave (`tests/conftest.py`).
+
+## Frontend y prueba desde el celular
+- `make web` levanta Vite en `0.0.0.0:5173`; el proxy envía `/api` a la API, así la cookie es del mismo origen.
+  Abre en el celular `http://<IP-de-tu-PC>:5173` (misma red Wi-Fi). La API queda solo en `127.0.0.1`.
+- **WSL2**: el celular no ve la IP interna de WSL. Opciones: `networkingMode=mirrored` en `%UserProfile%\.wslconfig`
+  (y `wsl --shutdown`), o `netsh interface portproxy add v4tov4 listenport=5173 connectport=5173
+  connectaddress=<IP-de-WSL>` como administrador. En ambos casos abre el puerto 5173 en el firewall de Windows.
+- Con el repo en `/mnt/c/...` Vite usa polling para detectar cambios (inotify no funciona en discos de Windows).
 
 ## Base de datos
 - `make migrate`: aplica migraciones (`alembic upgrade head`). `make revision MSG="..."`: autogenera una nueva
   desde `app/models.py` (revisarla a mano antes de commitear). `make db-shell`: consola MySQL de `planes`.
 - Marcas de tiempo (`created_at`, `audit_log.at`…) en **UTC**: cada conexión fija `time_zone='+00:00'`.
   `PLANT_TZ` solo se usa para calcular "hoy" y para mostrar.
-- `ENV=production` exige `DATABASE_URL` y `SECRET_KEY`; sin ellos la API no arranca.
+- `SECRET_KEY` es obligatoria siempre; `ENV=production` exige además `DATABASE_URL`. Sin ellas la API no arranca.
 - El test `tests/integration/test_migrations.py` (marca `mysql`) corre contra la BD aislada `planes_test`
   (`TEST_DATABASE_URL`) y la deja vacía. Si no hay MySQL se salta; en CI (`REQUIRE_MYSQL=1`) es obligatorio.
   `infra/mysql-init/` crea `planes_test` solo al crear el volumen; si ya tenías uno, recréalo con
@@ -31,5 +54,6 @@ como `RH.xlsx` y `SSO.xlsx` (esa carpeta está fuera de git).
 - `docs/analisis-excel.md`: qué tienen y qué fallan los Excel actuales.
 - `docs/reglas-negocio.md`: estado vs. condición, flujo, indicadores, alertas.
 - `docs/plan-trabajo.md`: sprints, roles y preguntas para el cliente.
+- `apps/web/`: frontend (Vite + React + TypeScript + Mantine), ver `apps/web/README.md`.
 - `apps/api/migrations/`: migraciones Alembic (fuente de verdad del esquema en BD).
-- `apps/api/sql/schema_mysql.sql`: DDL de referencia (14 tablas), regenerado con `make schema`.
+- `apps/api/sql/schema_mysql.sql`: DDL de referencia (15 tablas), regenerado con `make schema`.

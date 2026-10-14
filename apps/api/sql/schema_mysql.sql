@@ -15,6 +15,17 @@ CREATE TABLE departments (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 
+CREATE TABLE login_attempts (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	email VARCHAR(190) NOT NULL, 
+	ip VARCHAR(45) NOT NULL, 
+	outcome ENUM('ok','fallido','bloqueado') NOT NULL, 
+	at DATETIME NOT NULL, 
+	CONSTRAINT pk_login_attempts PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE INDEX ix_login_attempts_email_ip_at ON login_attempts (email, ip, at);
+
 CREATE TABLE standards (
 	id INTEGER NOT NULL AUTO_INCREMENT, 
 	code VARCHAR(40) NOT NULL, 
@@ -144,8 +155,8 @@ CREATE TABLE actions (
 	CONSTRAINT fk_actions_parent_action_id_actions FOREIGN KEY(parent_action_id) REFERENCES actions (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
-CREATE INDEX ix_actions_due_status ON actions (due_date, status);
 CREATE INDEX ix_actions_responsible_id ON actions (responsible_id);
+CREATE INDEX ix_actions_due_status ON actions (due_date, status);
 
 CREATE TABLE import_batches (
 	id INTEGER NOT NULL AUTO_INCREMENT, 

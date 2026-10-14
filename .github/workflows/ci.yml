@@ -36,6 +36,8 @@ jobs:
     env:
       TEST_DATABASE_URL: mysql+pymysql://planes:planes_dev@127.0.0.1:3306/planes_test?charset=utf8mb4
       REQUIRE_MYSQL: "1"
+      # Clave explícita solo para CI (SECRET_KEY es obligatoria en todo entorno; no es un secreto real).
+      SECRET_KEY: ci-clave-de-prueba-no-usar-en-produccion-0123456789
     steps:
       - uses: actions/checkout@v4
 
@@ -60,3 +62,30 @@ jobs:
       # por su skipif. -rs muestra el motivo de cada omisión en el log. Las de MySQL sí corren.
       - name: pytest
         run: python -m pytest -q -rs
+
+  web:
+    name: Web (lint + typecheck + build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: npm ci
+        run: npm ci
+
+      - name: lint
+        run: npm run lint
+
+      - name: typecheck
+        run: npm run typecheck
+
+      - name: build
+        run: npm run build

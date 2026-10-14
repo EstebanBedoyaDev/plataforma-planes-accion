@@ -10,23 +10,35 @@ from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import SecretStr, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
 
 # Solo para desarrollo: coincide con infra/docker-compose.yml. En producción DATABASE_URL es obligatorio.
 DEV_DATABASE_URL = "mysql+pymysql://planes:planes_dev@localhost:3306/planes?charset=utf8mb4"
+MIN_SECRET_KEY_LEN = 32
+SECRET_KEY_HELP = 'genera una con: python -c "import secrets; print(secrets.token_urlsafe(48))"'
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=ENV_FILE, env_file_encoding="utf-8", extra="ignore")
+    # hide_input_in_errors: DATABASE_URL lleva contraseña; no debe salir en el error de arranque.
+    model_config = SettingsConfigDict(
+        env_file=ENV_FILE, env_file_encoding="utf-8", extra="ignore", hide_input_in_errors=True
+    )
 
     env: Literal["development", "production"] = "development"
     database_url: str = DEV_DATABASE_URL
     # Por confirmar con el cliente (país de la planta). Guatemala = America/Guatemala (UTC-6).
     plant_tz: str = "America/Guatemala"
+    # Obligatoria en TODOS los entornos (ENV vale "development" por defecto: nunca una clave fija de respaldo).
     secret_key: SecretStr | None = None
+
+    # Sesión y login
+    session_hours: int = Field(8, ge=1, le=24 * 30)
+    cookie_name: str = "planes_session"
+    login_max_attempts: int = Field(5, ge=1)
+    login_window_minutes: int = Field(15, ge=1)
 
     @field_validator("plant_tz")
     @classmethod
@@ -38,17 +50,21 @@ class Settings(BaseSettings):
         return v
 
     @model_validator(mode="after")
-    def _production_requires_secrets(self) -> "Settings":
-        if self.env != "production":
-            return self
-        missing = []
-        if self.database_url == DEV_DATABASE_URL:
-            missing.append("DATABASE_URL")
-        if self.secret_key is None or not self.secret_key.get_secret_value():
-            missing.append("SECRET_KEY")
-        if missing:
-            raise ValueError(f"ENV=production requiere definir {', '.join(missing)} (ver apps/api/.env.example)")
+    def _required_secrets(self) -> "Settings":
+        key = self.secret_key.get_secret_value().strip() if self.secret_key else ""
+        if len(key) < MIN_SECRET_KEY_LEN:
+            raise ValueError(
+                f"SECRET_KEY es obligatoria en todos los entornos y debe tener al menos {MIN_SECRET_KEY_LEN} "
+                f"caracteres; {SECRET_KEY_HELP} y ponla en apps/api/.env"
+            )
+        if self.env == "production" and self.database_url == DEV_DATABASE_URL:
+            raise ValueError("ENV=production requiere definir DATABASE_URL (ver apps/api/.env.example)")
         return self
+
+    @property
+    def jwt_key(self) -> str:
+        assert self.secret_key is not None  # garantizado por _required_secrets
+        return self.secret_key.get_secret_value()
 
     @property
     def tz(self) -> ZoneInfo:

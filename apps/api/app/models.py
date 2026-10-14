@@ -85,6 +85,7 @@ class UserDepartment(Base):
     department_id: Mapped[int] = mapped_column(ForeignKey("departments.id"), primary_key=True)
     role: Mapped[str] = mapped_column(Enum("coordinador", "responsable", "consulta", name="dept_role"))
     user: Mapped[User] = relationship(back_populates="memberships")
+    department: Mapped[Department] = relationship()
 
 
 class ResponsibleAlias(Base):
@@ -231,6 +232,22 @@ class AuditLog(Base):
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     diff: Mapped[dict | None] = mapped_column(JSON)  # {"campo": [antes, después]}
+
+
+class LoginAttempt(Base):
+    """Intentos de login por email+IP: base del bloqueo por intentos fallidos.
+
+    Existe aparte de audit_log porque un email inexistente no tiene usuario (audit_log.entity_id es obligatorio).
+    Guarda datos personales (email, IP): purga > 90 días pendiente (docs/reglas-negocio.md).
+    """
+
+    __tablename__ = "login_attempts"
+    __table_args__ = (Index("ix_login_attempts_email_ip_at", "email", "ip", "at"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(190))  # normalizado (minúsculas, sin espacios)
+    ip: Mapped[str] = mapped_column(String(45))  # cabe IPv6
+    outcome: Mapped[str] = mapped_column(Enum("ok", "fallido", "bloqueado", name="login_outcome"))
+    at: Mapped[datetime] = mapped_column(DateTime)  # UTC, lo fija el servicio con utcnow()
 
 
 class Notification(Base):
