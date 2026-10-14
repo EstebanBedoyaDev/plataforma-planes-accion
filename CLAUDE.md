@@ -15,6 +15,9 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
 - `make lint`: ruff check + ruff format --check
 - `make import-check FILE=ruta.xlsx DATE=2026-10-11`: vista previa del importador por consola
 - `make up` / `make down`: servicios locales (MySQL, Mailpit)
+- `make api`: uvicorn con reload (127.0.0.1:8000) · `make web`: Vite (0.0.0.0:5173, proxy `/api`) ·
+  `make create-admin`: alta de administrador por consola (getpass, mín. 12 caracteres)
+- Frontend (`apps/web`): `npm run lint` (oxlint), `npm run typecheck`, `npm run build`; CI los corre en el job `web`
 - `make migrate`: `alembic upgrade head` · `make revision MSG="..."`: autogenera migración · `make db-shell`: consola MySQL
 - Tests marcados `mysql` (`tests/integration/`) usan `TEST_DATABASE_URL` (`planes_test`); se saltan sin MySQL,
   en CI son obligatorios (`REQUIRE_MYSQL=1`)
@@ -40,9 +43,16 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
 
 ## Convenciones
 - Estado actual del repo: dominio puro, importador, modelos, configuración (`app/config.py`, pydantic-settings,
-  `apps/api/.env`), sesión (`app/db.py`) y Alembic (`apps/api/migrations/`). `app/services/`, auth y frontend se
-  crean en los sprints 0-1 (ver `docs/plan-trabajo.md`); `sql/schema_mysql.sql` es solo referencia.
-- `ENV=production` exige `DATABASE_URL` y `SECRET_KEY`; el default de `DATABASE_URL` es solo para desarrollo.
+  `apps/api/.env`), sesión (`app/db.py`), Alembic (`apps/api/migrations/`), auth (`app/security.py`,
+  `app/deps.py`, `app/services/auth.py`, `app/routers/auth.py`), `app/services/audit.py` y el esqueleto de
+  `apps/web` (login, ruta protegida, inicio). `sql/schema_mysql.sql` es solo referencia.
+- `SECRET_KEY` es obligatoria en TODO entorno (mín. 32): nunca una clave fija de respaldo (`ENV` vale
+  `development` por defecto). Tests: `tests/conftest.py`; CI: variable del job. `ENV=production` exige además
+  `DATABASE_URL`; el default de `DATABASE_URL` es solo para desarrollo.
+- Rutas protegidas: `user: User = Depends(current_user)` (`app/deps.py`); 401 "Sesión no válida o expirada".
+- Escrituras en `audit_log` solo vía `app/services/audit.record(...)` (sin commit; va en la transacción del cambio).
+  Nunca contraseñas, hashes ni tokens en `diff`.
+- Tests de API con BD: SQLite en memoria (`StaticPool`) + `app.dependency_overrides[get_db]` (ver `tests/test_auth.py`).
 - Routers delgados; lógica en `app/domain/` (puro, sin BD) y `app/services/` (con BD).
 - Todo texto visible al usuario en español. Código, nombres de variables y commits en inglés o español,
   pero consistentes dentro de cada archivo.

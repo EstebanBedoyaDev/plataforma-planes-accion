@@ -56,7 +56,7 @@ def alembic_cfg(engine):
 def test_upgrade_creates_all_tables(engine, alembic_cfg):
     tables = set(inspect(engine).get_table_names())
     expected = set(Base.metadata.tables)
-    assert len(expected) == 14
+    assert len(expected) == 15
     assert tables == expected | {"alembic_version"}
 
 

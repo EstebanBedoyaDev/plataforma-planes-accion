@@ -4,12 +4,14 @@ from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 
 from app.config import get_settings, plant_today
 from app.importers.excel_plan import ColumnProfile, ImportError_, parse_workbook
+from app.routers import auth
 
 MAX_UPLOAD = 10 * 1024 * 1024
 
-get_settings()  # valida la configuración al arrancar (ENV=production exige DATABASE_URL y SECRET_KEY)
+get_settings()  # valida la configuración al arrancar (SECRET_KEY siempre; ENV=production exige DATABASE_URL)
 
 app = FastAPI(title="Plataforma de Planes de Acción", version="0.1.0")
+app.include_router(auth.router)
 
 
 @app.get("/api/v1/health")

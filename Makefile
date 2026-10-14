@@ -1,6 +1,7 @@
 API=apps/api
+WEB=apps/web
 COMPOSE=docker compose -f infra/docker-compose.yml
-.PHONY: test lint import-check up down schema migrate revision db-shell
+.PHONY: test lint import-check up down schema migrate revision db-shell api web create-admin
 test:
 	cd $(API) && python -m pytest -q
 lint:
@@ -20,3 +21,9 @@ revision:
 	cd $(API) && alembic revision --autogenerate -m "$(MSG)"
 db-shell:
 	$(COMPOSE) exec mysql mysql -uplanes -pplanes_dev planes
+api:
+	cd $(API) && uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+web:
+	cd $(WEB) && npm run dev
+create-admin:
+	cd $(API) && python -m app.cli.create_admin

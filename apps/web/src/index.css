@@ -1,0 +1,16 @@
+:root {
+  --app-bg: #f4f5f2;
+  --app-text: #16201b;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+  background: var(--app-bg);
+  color: var(--app-text);
+}
+
+body {
+  -webkit-font-smoothing: antialiased;
+}
