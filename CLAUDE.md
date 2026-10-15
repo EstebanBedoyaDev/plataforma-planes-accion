@@ -28,7 +28,8 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
    una persona. La condición (al_dia, por_vencer, vencida, en_revision, cumplida, cumplida_tarde, cancelada) se
    calcula en `app/domain/condition.py` con `today` inyectado. Nunca guardar la condición en BD.
 2. **Completada = evidencia aprobada.** El responsable sube evidencia → `en_revision`; un coordinador de planta distinto del
-   responsable aprueba → `completada`. Nadie aprueba, rechaza, cancela, reabre ni reactiva su propia acción. Rechazo y cancelación exigen comentario (`app/domain/workflow.py`).
+   responsable aprueba → `completada`. Nadie aprueba, rechaza, cancela, reabre ni reactiva su propia acción, ni aprueba o rechaza quien subió
+   cualquier evidencia de ella. Rechazo y cancelación exigen comentario (`app/domain/workflow.py`).
 3. **Fechas como `DATE`** (sin hora), en la zona horaria de la planta. Nunca usar `date.today()` dentro de la
    lógica de dominio: recibir `today` como parámetro. **Marcas de tiempo (`DateTime`: created_at, updated_at,
    audit_log.at…) siempre en UTC** (`app/db.py` fija `time_zone='+00:00'` por conexión; en Python usar `app.config.utcnow()`, nunca
