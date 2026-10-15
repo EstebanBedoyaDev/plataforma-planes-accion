@@ -11,7 +11,7 @@
 | # | Entrega demostrable | Aceptación |
 |---|---|---|
 | 0 | Repo, CI, docker-compose, login, frontend vacío | CI verde; login 200/401 |
-| 1 | Departamentos (los crea el admin), usuarios y roles: **coordinador de planta** (rol global, una o más personas: define, asigna y aprueba en todos los departamentos), jefe de departamento (ve su avance), responsable; planes y acciones (CRUD) con atajos de plazo +1/+2/+3 meses + audit_log. **Datos de prueba ficticios** (ver abajo) | cada cambio deja diff en historial; un coordinador de planta crea y asigna acciones en cualquier departamento; el admin no puede aprobar, rechazar, cancelar ni reabrir |
+| 1 | Departamentos (los crea el admin), usuarios y roles: **coordinador de planta** (rol global, una o más personas: define, asigna y aprueba en todos los departamentos), jefe de departamento (ve su avance), responsable; planes y acciones (CRUD) con atajos de plazo +1/+2/+3 meses + audit_log. **Datos de prueba ficticios** (ver abajo) | cada cambio deja diff en historial; un coordinador de planta crea y asigna acciones en cualquier departamento; el admin no puede aprobar, rechazar, cancelar, reabrir ni reactivar; nadie gestiona su propia acción |
 | 2 | Condición calculada, tabla del plan con chips, tarjetas KPI como en el Excel | los 9 vencidos de SSO aparecen en rojo |
 | 3 | Importador **permanente**: vista previa, elección del departamento (existente), perfiles RH/SSO + **plantilla oficial** descargable (formato `accion_evidencia`), detección explícita de perfil y rechazo, **tabla de alias** persistente por departamento (desconocidos se resuelven en la vista previa), `sha256` y nombre del archivo original, aviso de archivo duplicado; cada importación crea un plan nuevo | RH (20) y SSO (23) importados sin reescribir nada; un archivo con la plantilla oficial se importa en un tercer departamento; un archivo que no encaja se rechaza; reimportar el mismo archivo advierte y crea otro plan solo con confirmación, sin tocar el anterior |
 | 4 | Flujo de evidencias: subir → revisar → aprobar/rechazar; almacenamiento de archivos (también el archivo original del importador) | no se puede completar sin evidencia aprobada; un coordinador de planta no aprueba su propia acción |
@@ -23,7 +23,8 @@ Ya hecho (sprint −1): análisis de los Excel, reglas de negocio, modelo de dat
 
 ### Decisiones de la reunión con el cliente (2026-10-15)
 - Aprobación centralizada en el **coordinador de planta** (todos los departamentos). Jefes de departamento ven su
-  avance; responsables ejecutan y suben evidencia. Nadie aprueba su propia acción.
+  avance; responsables ejecutan y suben evidencia. Nadie aprueba su propia acción (ampliado en v0.3: tampoco la
+  rechaza, cancela, reabre ni reactiva).
 - Plazos variables por acción (normalmente 1 a 3 meses), con atajos +1/+2/+3 meses al crear.
 - Importador permanente: cada archivo → plan nuevo en un departamento existente; perfiles RH, SSO y plantilla
   oficial; tabla de alias; archivo original guardado (en S3 solo `sha256` y nombre; el archivo en S4); después
@@ -35,7 +36,8 @@ Ya hecho (sprint −1): análisis de los Excel, reglas de negocio, modelo de dat
 Detalle en `docs/reglas-negocio.md` v0.3.
 1. **Coordinador de planta = rol global** que pueden tener una o más personas (titular y suplente). Cualquiera
    aprueba/rechaza, excepto sus propias acciones. El rol por departamento "coordinador" pasa a **jefe**.
-2. **Administrador:** gestiona usuarios, departamentos y configuración; no aprueba, rechaza, cancela ni reabre.
+2. **Administrador:** gestiona usuarios, departamentos y configuración; no aprueba, rechaza, cancela, reabre ni
+   reactiva.
 3. **Archivo original del importador (opción B):** en S3 se guardan `sha256` y nombre original; el archivo se
    adjunta en S4 con el almacenamiento de evidencias.
 4. **Plantilla oficial** = perfil `accion_evidencia` con encabezados normalizados (no un tercer perfil), como
@@ -45,21 +47,44 @@ Detalle en `docs/reglas-negocio.md` v0.3.
    solo con confirmación explícita.
 7. **Atajos +1/+2/+3 meses** desde `start_date` (por defecto hoy): mismo día del mes destino; si no existe, el
    último día de ese mes (31-ene + 1 → 28/29-feb; 30-abr + 1 → 30-may).
+8. **Propia acción:** nadie aprueba, rechaza, cancela, reabre ni reactiva su propia acción (también los
+   coordinadores de planta); tampoco aprueba ni rechaza quien subió la evidencia en revisión. No se cambia el
+   responsable de una acción `en_revision`: primero se rechaza.
+9. **Asignación de roles:** un coordinador de planta crea usuarios y asigna solo `responsable`, `jefe` y
+   `consulta`; coordinador de planta, `gerencia` y `admin` los asigna solo el admin. Todo cambio de rol revoca las
+   sesiones del usuario.
+10. **Archivo original del importador:** lo descargan solo los coordinadores de planta (el admin no); cada
+    descarga queda en `audit_log`.
+11. **`global_role` sigue con un solo valor.** Ser responsable de acciones no es un rol: cualquier usuario activo
+    del departamento puede tener acciones asignadas, incluido un coordinador de planta.
 
 ### Impacto de las decisiones por sprint (decidido)
 **Solo siguen abiertos el umbral de avisos (15 y 3 días) y el nombre del suplente del coordinador de planta**;
-el resto está decidido y asignado a su sprint. El resumen semanal y quién crea actividades/usuarios se
+el resto está decidido y asignado a su sprint. El resumen semanal y quién crea actividades e importa se
 implementan con su propuesta por defecto (ver "Decisiones pendientes del cliente") y solo cambian si el cliente la
 rechaza:
 - **S1 — roles, permisos y datos de prueba.**
-  - Modelo: rol global nuevo de coordinador de planta (en `users.global_role`, uno o más usuarios) y
+  - **PR 1 — sin nombres reales en código ni tests:** reemplazar "Leonardo" y "Fredy" por nombres ficticios en
+    `apps/api/tests/test_importer_real_files.py` y en el docstring de `ResponsibleAlias` (`models.py`).
+    Propuesta técnica (no decidida): ese test compara con el contenido de los Excel reales (ignorados por git),
+    así que el nombre esperado debe salir de fuera del repo (p. ej. un archivo junto a los fixtures reales) o el
+    test debe comprobar solo la cantidad de pendientes.
+  - Modelo: rol global nuevo de coordinador de planta (en `users.global_role`, que sigue con un solo valor por
+    usuario; uno o más coordinadores) y
     `user_departments.role` "coordinador" → "jefe". Requiere migración (añadir valor, migrar datos, quitar el
     viejo, con `downgrade`); actualizar los docstrings de `models.py`. Todo cambio de rol registra el diff en
     `audit_log` y revoca las sesiones del usuario afectado (`revoke_all_sessions`, misma transacción).
+  - Gestión de usuarios: el coordinador de planta crea usuarios y asigna solo `responsable`, `jefe` y `consulta`;
+    coordinador de planta, `gerencia` y `admin` solo los asigna el admin (tests de que el coordinador no puede).
+  - Asignación de acciones: el responsable puede ser cualquier usuario activo del departamento (cualquier rol en
+    él), incluido un coordinador de planta. No se cambia el responsable de una acción `en_revision`: se valida en
+    el servicio de acciones (no es una transición de `check_transition`; test: reasignar en `en_revision` → error).
   - Permisos y `app/domain/workflow.py`: hoy deja aprobar, rechazar, cancelar, reabrir y reactivar a
     "coordinador o administrador" (docstring, comentarios y mensaje de error). Pasa a: solo coordinador de planta;
-    el admin queda fuera de todas esas transiciones; nadie aprueba **ni rechaza** su propia acción. Tests de
-    transiciones primero.
+    el admin queda fuera de todas esas transiciones; `actor_is_responsible` bloquea **todas** las transiciones
+    reservadas al coordinador (aprobar, rechazar, cancelar, reabrir, reactivar), y quien subió la evidencia en
+    revisión no aprueba ni rechaza (nuevo parámetro, p. ej. `actor_uploaded_evidence`). Tests de transiciones
+    primero.
   - Atajos +1/+2/+3 meses desde `start_date` (o `plant_today()` entregado por la API) con la regla de fin de
     mes, como función pura del dominio; tests con fechas límite (31-ene en año bisiesto y no bisiesto, 28-feb,
     31-mar, 30-nov + 3, 31-dic + 1).
@@ -81,8 +106,10 @@ rechaza:
   - Guardar `sha256` y nombre original; aviso de duplicado con enlace al plan existente y confirmación explícita
     registrada en `audit_log`.
 - **S4 — evidencias y archivo original.** El almacenamiento seguro de archivos (UUID en disco, MIME/tamaño,
-  endpoint autorizado) se construye aquí y también adjunta el archivo original de las importaciones de S3.
-  Aprobación de acciones del coordinador de planta por otro coordinador de planta.
+  endpoint autorizado) se construye aquí y también adjunta el archivo original de las importaciones de S3. El
+  archivo original lo descargan solo los coordinadores de planta (el admin no) y cada descarga queda en
+  `audit_log`. Aprobación de acciones del coordinador de planta por otro coordinador de planta; quien subió la
+  evidencia en revisión no la aprueba ni la rechaza.
 - **S6 — alertas.** Depende del umbral pendiente (propuesta 15 y 3 días). Resumen semanal con la propuesta por
   defecto (jefe y coordinadores de planta) mientras el cliente no diga otra cosa.
 - **S7 — datos reales.** Carga de usuarios, departamentos y jefes reales (ver "Datos para el despliegue").
@@ -98,8 +125,8 @@ Cada una con la propuesta por defecto con la que se trabaja mientras el cliente 
    marca cada uno (condición `por_vencer` o solo correo) y si es de planta o por departamento (§3). Provisional en
    el código: 7 días.
 3. **Resumen semanal por departamento:** propuesta, al **jefe del departamento y al coordinador de planta**.
-4. **Quién crea actividades, importa y crea usuarios:** propuesta, **solo los coordinadores de planta** crean
-   actividades e importan planes; los usuarios los crean **el admin y los coordinadores de planta**.
+4. **Quién crea actividades e importa:** propuesta, **solo los coordinadores de planta**. (Quién crea usuarios
+   ya está decidido: el admin y los coordinadores de planta, con límites de roles.)
 
 ## Datos para el despliegue (S7)
 Hasta el despliegue se trabaja con usuarios y correos ficticios; en S7 se cargan los datos reales:

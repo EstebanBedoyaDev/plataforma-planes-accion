@@ -38,33 +38,44 @@ Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora
 ### 2.1 Roles (aprobación centralizada)
 | Rol | Alcance | Qué hace |
 |---|---|---|
-| **Coordinador de planta** (rol global) | todos los departamentos | define las actividades, las asigna a responsables y es el **único** rol que aprueba o rechaza evidencias |
+| **Coordinador de planta** (`global_role`) | todos los departamentos | define las actividades, las asigna a responsables y es el **único** rol que aprueba, rechaza, cancela, reabre o reactiva acciones |
+| Gerencia (`global_role`) | todos los departamentos | consulta (resúmenes) |
+| Administrador (`global_role`) | sistema | gestiona usuarios, departamentos y configuración; **no** aprueba, rechaza, cancela, reabre ni reactiva acciones |
 | Jefe de departamento (rol por departamento) | su departamento | solo ve el avance de su departamento |
-| Responsable | sus acciones | ejecuta la acción y sube la evidencia |
-| Administrador | sistema | gestiona usuarios, departamentos y configuración; **no** aprueba, rechaza, cancela ni reabre acciones |
+| Consulta (rol por departamento) | su departamento | solo lectura |
+| Responsable (rol por departamento) | su departamento | miembro operativo; como cualquier usuario activo del departamento, puede tener acciones asignadas |
 
-- **Coordinador de planta es un rol global** que pueden tener **una o más personas** (titular y suplente).
-  **Cualquier** coordinador de planta aprueba o rechaza en todos los departamentos, **excepto sus propias
-  acciones**: esas las aprueba o rechaza otro coordinador de planta.
+- **`global_role` tiene un solo valor por usuario** (`admin`, `gerencia`, coordinador de planta o `usuario`):
+  nadie es a la vez admin y coordinador de planta.
+- **Coordinador de planta** lo pueden tener **una o más personas** (titular y suplente). **Cualquier**
+  coordinador de planta actúa en todos los departamentos, **excepto sobre sus propias acciones**: esas las
+  gestiona otro coordinador de planta.
 - Con esto se resuelve quién aprueba cuando el titular está ausente (el suplente) y quién aprueba las acciones
   del propio coordinador (el otro), **sujeto a que el cliente nombre al suplente** (PENDIENTE, ver
-  `plan-trabajo.md`). Mientras haya un solo coordinador de planta, sus propias acciones no tienen quién las
-  apruebe: el sistema no ofrece ninguna otra vía (el admin no aprueba).
+  `plan-trabajo.md`). Mientras haya un solo coordinador de planta, sus propias acciones no se pueden aprobar,
+  rechazar, cancelar, reabrir ni reactivar: el sistema no ofrece ninguna otra vía (el admin no puede).
 - El rol por departamento que hoy se llama "coordinador" pasa a llamarse **jefe** (solo consulta el avance; no
   aprueba). La migración del modelo va en S1.
-- Se mantiene: **nadie aprueba su propia acción**.
-- **PENDIENTE — quién crea actividades, importa y crea usuarios.** Propuesta por defecto: **solo los
-  coordinadores de planta** crean actividades e importan planes; los usuarios los crean **el admin y los
-  coordinadores de planta**.
+- **Ser responsable de una acción no es un rol:** se puede asignar una acción a cualquier usuario activo del
+  departamento (con cualquier rol en él), incluido un coordinador de planta.
+- **Asignación de roles:** un coordinador de planta puede crear usuarios y asignar **solo** los roles de
+  departamento `responsable`, `jefe` y `consulta`. Los roles globales coordinador de planta, `gerencia` y `admin`
+  los asigna **solo el admin**. Todo cambio de rol queda en `audit_log` (diff) y **revoca todas las sesiones**
+  del usuario afectado (`revoke_all_sessions`, misma transacción).
+- **Usuarios** los crean el admin y los coordinadores de planta (decidido, con los límites de roles de arriba).
+- **PENDIENTE — quién crea actividades e importa.** Propuesta por defecto: **solo los coordinadores de planta**.
 
 ### 2.2 Estado (lo registra una persona)
 `pendiente → en_progreso → en_revision → completada`, más `cancelada`.
 - Pasar a `en_revision` exige al menos una evidencia adjunta.
-- Solo un coordinador de planta **distinto del responsable** aprueba (→ `completada`) o rechaza (→ `en_progreso`,
-  con comentario).
-- Nadie aprueba ni rechaza su propia acción.
+- Solo un coordinador de planta aprueba (→ `completada`) o rechaza (→ `en_progreso`, con comentario).
 - Reabrir una completada, cancelar o reactivar una cancelada lo hace un coordinador de planta y exige comentario.
   El administrador **no** puede (cambia lo de v0.1, "coordinador o admin"; `app/domain/workflow.py` se ajusta en S1).
+- **Nadie aprueba, rechaza, cancela, reabre ni reactiva su propia acción** (también los coordinadores de
+  planta). Propia = el actor es el responsable actual de la acción.
+- Además, **no aprueba ni rechaza quien subió la evidencia en revisión**, aunque no sea el responsable.
+- **No se cambia el responsable de una acción `en_revision`**: primero se rechaza (vuelve a `en_progreso`) y
+  luego se reasigna.
 - El responsable puede devolver una acción de `en_progreso` a `pendiente`.
 
 ## 3. Condición (la calcula el sistema, no se guarda)
@@ -179,7 +190,8 @@ El importador es una función **permanente** de la plataforma, no solo la migrac
   vista previa, no con el deducido del archivo.
 - **Archivo original:** en S3 cada importación guarda el `sha256` y el nombre original del archivo. El archivo
   se adjunta al plan en S4, con el almacenamiento de evidencias (mismas reglas: nombre en disco = UUID, validar
-  MIME y tamaño, servir solo por endpoint autorizado).
+  MIME y tamaño, servir solo por endpoint autorizado). Puede contener datos personales: lo descargan **solo los
+  coordinadores de planta** (ni el admin, ni el jefe, ni el responsable) y cada descarga queda en `audit_log`.
 - **Archivo duplicado** (mismo `sha256` que una importación **confirmada**, en cualquier departamento; las vistas
   previas descartadas no cuentan): la vista previa lo **advierte** con enlace al plan existente (el más reciente
   si hay varios) y solo continúa con **confirmación explícita** del usuario (que queda en `audit_log`).
