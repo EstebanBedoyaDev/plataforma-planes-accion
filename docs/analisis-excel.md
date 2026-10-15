@@ -23,9 +23,10 @@
 1. **Estado vencido manual y desactualizado.** Al 11-oct-2026: SSO 9/23 vencidas figuran "Sin Empezar";
    RH #17 venció el 30-sep y figura "En Proceso". El contador "Atrasado" marca 0 en ambos.
 2. **Columnas con significado distinto por departamento** (RH: hallazgo + acción; SSO: acción + evidencia).
-3. **Lista de responsables copiada:** `Hoja1` de SSO tiene Leonardo/Elda/Camilo, pero el responsable es Fredy.
+3. **Lista de responsables copiada:** `Hoja1` de SSO tiene Responsable A (RH) y otros dos nombres, pero el responsable es
+   Responsable B (SSO).
 4. **FECHA FIN del encabezado como texto** (`'15-07-23'`), lo que deja en 0 el conteo de fines de semana (G8).
-5. **Un único responsable por departamento** (Leonardo en RH, Fredy en SSO): ¿es el coordinador o el ejecutor?
+5. **Un único responsable por departamento** (Responsable A (RH), Responsable B (SSO)): ¿es el coordinador o el ejecutor?
 6. **Sin campo de evidencia aportada, fecha real de cierre, observaciones ni tipo de hallazgo/cláusula.**
 7. Volumen: RH 20 acciones (vencen entre 30-sep y 31-dic), SSO 23 (28-sep a 30-dic).
 
