@@ -27,8 +27,8 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
 1. **Estado ≠ condición.** `actions.status` (pendiente, en_progreso, en_revision, completada, cancelada) lo cambia
    una persona. La condición (al_dia, por_vencer, vencida, en_revision, cumplida, cumplida_tarde, cancelada) se
    calcula en `app/domain/condition.py` con `today` inyectado. Nunca guardar la condición en BD.
-2. **Completada = evidencia aprobada.** El responsable sube evidencia → `en_revision`; el coordinador aprueba →
-   `completada`. Nadie aprueba su propia acción. Rechazo y cancelación exigen comentario (`app/domain/workflow.py`).
+2. **Completada = evidencia aprobada.** El responsable sube evidencia → `en_revision`; un coordinador de planta distinto del
+   responsable aprueba → `completada`. Nadie aprueba su propia acción. Rechazo y cancelación exigen comentario (`app/domain/workflow.py`).
 3. **Fechas como `DATE`** (sin hora), en la zona horaria de la planta. Nunca usar `date.today()` dentro de la
    lógica de dominio: recibir `today` como parámetro. **Marcas de tiempo (`DateTime`: created_at, updated_at,
    audit_log.at…) siempre en UTC** (`app/db.py` fija `time_zone='+00:00'` por conexión; en Python usar `app.config.utcnow()`, nunca
@@ -36,7 +36,8 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
    calcular "hoy" (`plant_today()`) y para mostrar.
 4. **Toda escritura pasa por un servicio que registra en `audit_log`** (quién, cuándo, diff). Sin excepciones.
 5. **El importador nunca escribe directo:** vista previa → confirmación humana → commit transaccional.
-   Debe tolerar los dos perfiles de columnas reales (`hallazgo_accion` de RH, `accion_evidencia` de SSO).
+   Debe tolerar los dos perfiles de columnas reales (`hallazgo_accion` de RH, `accion_evidencia` de SSO) más la
+   plantilla oficial (formato `accion_evidencia`).
 6. `due_date` cambia solo con motivo; `original_due_date` no cambia nunca (mide reprogramaciones).
 7. Indicadores: `cumplimiento_a_la_fecha` (completadas exigibles / exigibles) es el KPI principal.
    `avance_plan` y `oportunidad` son secundarios. Canceladas no cuentan.

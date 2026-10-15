@@ -1,8 +1,9 @@
 # Reglas de negocio
 
-Estado: **v0.2** (decisiones de la reunión con el cliente, registradas el 2026-10-15). Los puntos marcados ❓
-siguen abiertos; los marcados **PENDIENTE** los debe decidir el cliente: no se implementa una solución propia (como mucho, el
-valor provisional que se indique). La numeración de secciones se conserva porque el código cita `§8`.
+Estado: **v0.3** (v0.2: decisiones de la reunión con el cliente; v0.3: decisiones de diseño que cierran los
+pendientes de v0.2; ambas registradas el 2026-10-15). Los puntos marcados ❓ siguen abiertos; los marcados
+**PENDIENTE** los debe decidir el cliente: no se implementa una solución propia (como mucho, la propuesta por
+defecto o el valor provisional que se indique). La numeración de secciones se conserva porque el código cita `§8`.
 
 ## 0. Contexto de la planta
 - La planta tiene **más de 7 departamentos**. Hoy solo existen los Excel de **RH** y **SSO**; **no hay** archivo
@@ -26,8 +27,10 @@ Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora
   tipo de hallazgo (los plazos RSPO de §6 son solo referencia).
 - Al crear una acción, la interfaz ofrece atajos **+1 / +2 / +3 meses** que llenan
   `due_date`; el valor queda editable antes de guardar. Es solo una ayuda de captura: lo guardado es la fecha.
-- ❓ Desde qué fecha cuentan los atajos: ¿fecha de inicio o hoy? (`start_date` admite nulo).
-- ❓ Fin de mes (p. ej. 31-ene + 1 mes): propuesta, último día del mes destino (28/29-feb).
+- Los atajos cuentan **desde `start_date`**; si está vacía, desde hoy en la planta (`plant_today()`, entregado
+  por la API; nunca la fecha del navegador). La suma de meses es una función pura del dominio, sin reloj.
+- Fin de mes: si el día no existe en el mes destino, se usa el **último día de ese mes** (31-ene + 1 mes →
+  28-feb, o 29-feb en año bisiesto; 31-mar + 1 mes → 30-abr).
 - Después de creada, `due_date` cambia solo con motivo; `original_due_date` no cambia nunca.
 
 ## 2. Roles, aprobación y estado
@@ -35,25 +38,33 @@ Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora
 ### 2.1 Roles (aprobación centralizada)
 | Rol | Alcance | Qué hace |
 |---|---|---|
-| **Coordinador de planta** | todos los departamentos | define las actividades, las asigna a responsables y es el **único** que aprueba o rechaza evidencias |
-| Jefe de departamento | su departamento | ve el avance de su departamento |
+| **Coordinador de planta** (rol global) | todos los departamentos | define las actividades, las asigna a responsables y es el **único** rol que aprueba o rechaza evidencias |
+| Jefe de departamento (rol por departamento) | su departamento | solo ve el avance de su departamento |
 | Responsable | sus acciones | ejecuta la acción y sube la evidencia |
-| Administrador | sistema | crea departamentos (decidido) y usuarios (❓); **no** aprueba evidencias |
+| Administrador | sistema | gestiona usuarios, departamentos y configuración; **no** aprueba, rechaza, cancela ni reabre acciones |
 
+- **Coordinador de planta es un rol global** que pueden tener **una o más personas** (titular y suplente).
+  **Cualquier** coordinador de planta aprueba o rechaza en todos los departamentos, **excepto sus propias
+  acciones**: esas las aprueba o rechaza otro coordinador de planta.
+- Con esto se resuelve quién aprueba cuando el titular está ausente (el suplente) y quién aprueba las acciones
+  del propio coordinador (el otro), **sujeto a que el cliente nombre al suplente** (PENDIENTE, ver
+  `plan-trabajo.md`). Mientras haya un solo coordinador de planta, sus propias acciones no tienen quién las
+  apruebe: el sistema no ofrece ninguna otra vía (el admin no aprueba).
+- El rol por departamento que hoy se llama "coordinador" pasa a llamarse **jefe** (solo consulta el avance; no
+  aprueba). La migración del modelo va en S1.
 - Se mantiene: **nadie aprueba su propia acción**.
-- **PENDIENTE:** quién aprueba cuando el coordinador de planta está ausente (vacaciones, incapacidad).
-- **PENDIENTE:** quién aprueba las acciones que ejecuta el propio coordinador de planta (no puede aprobarlas él).
-  Mientras no se decida, el sistema no ofrece ninguna vía para aprobarlas (consecuencia de "nadie aprueba su
-  propia acción"; no es una regla acordada).
-- ❓ ¿Alguien además del coordinador de planta (jefe, admin) puede crear acciones o importar planes?
+- **PENDIENTE — quién crea actividades, importa y crea usuarios.** Propuesta por defecto: **solo los
+  coordinadores de planta** crean actividades e importan planes; los usuarios los crean **el admin y los
+  coordinadores de planta**.
 
 ### 2.2 Estado (lo registra una persona)
 `pendiente → en_progreso → en_revision → completada`, más `cancelada`.
 - Pasar a `en_revision` exige al menos una evidencia adjunta.
-- Solo el coordinador de planta aprueba (→ `completada`) o rechaza (→ `en_progreso`, con comentario).
-- Nadie aprueba su propia acción.
-- Reabrir una completada, cancelar o reactivar una cancelada exige comentario. ❓ Quién puede hacerlo: ¿solo el
-  coordinador de planta o también el admin? (v0.1: coordinador o admin).
+- Solo un coordinador de planta **distinto del responsable** aprueba (→ `completada`) o rechaza (→ `en_progreso`,
+  con comentario).
+- Nadie aprueba ni rechaza su propia acción.
+- Reabrir una completada, cancelar o reactivar una cancelada lo hace un coordinador de planta y exige comentario.
+  El administrador **no** puede (cambia lo de v0.1, "coordinador o admin"; `app/domain/workflow.py` se ajusta en S1).
 - El responsable puede devolver una acción de `en_progreso` a `pendiente`.
 
 ## 3. Condición (la calcula el sistema, no se guarda)
@@ -90,8 +101,9 @@ solo para mostrar.
 ## 5. Alertas (job diario, una vez, idempotente por `dedupe_key`)
 - Al responsable: asignación nueva, faltan N días (N **PENDIENTE**, ver §3), vence hoy, venció (y recordatorio
   semanal mientras siga vencida ❓).
-- Al coordinador de planta: evidencia pendiente de revisión (de todos los departamentos).
-- Resumen semanal por departamento ❓: ¿al jefe de departamento, al coordinador de planta o a ambos?
+- A los coordinadores de planta: evidencia pendiente de revisión (de todos los departamentos).
+- **PENDIENTE — resumen semanal por departamento.** Propuesta por defecto: al jefe del departamento y a los
+  coordinadores de planta.
 - A gerencia: resumen semanal consolidado ❓.
 - Cambio de fecha límite: notifica al responsable y queda en `audit_log` con motivo.
 
@@ -150,13 +162,26 @@ El importador es una función **permanente** de la plataforma, no solo la migrac
 - **Cada archivo crea un plan nuevo** en el departamento que el usuario elige en la vista previa. Nunca actualiza,
   fusiona ni sincroniza un plan existente.
 - **El departamento debe existir antes** (lo crea el administrador); el importador no crea departamentos.
-- **Perfiles aceptados:** `hallazgo_accion` (Excel de RH), `accion_evidencia` (Excel de SSO) y la **plantilla
-  oficial**, descargable desde la app. Un archivo que no encaje en ningún perfil se rechaza en la vista previa.
+- **Perfiles aceptados:** `hallazgo_accion` (Excel de RH) y `accion_evidencia` (Excel de SSO), más la
+  **plantilla oficial**. La plantilla **no es un tercer perfil**: es el perfil `accion_evidencia` con encabezados
+  normalizados, publicada como un `.xlsx` estático descargable desde la app.
+- **Detección explícita de perfil**, en dos pasos: (a) la plantilla oficial se reconoce por sus encabezados
+  normalizados exactos (distintos de los históricos "Actividades"/"Evidencia esperada"); (b) los Excel con
+  encabezados históricos, que RH y SSO comparten, se distinguen por el contenido de la columna A (proporción de
+  filas tipo hallazgo). Si faltan columnas obligatorias, no hay filas o la proporción cae en zona dudosa, la vista
+  previa **rechaza** el archivo: nunca se asume `accion_evidencia` por defecto.
 - **Responsables:** los nombres libres del Excel se emparejan con usuarios mediante la tabla persistente de alias
   (`responsible_aliases`). Los nombres desconocidos se resuelven en la vista previa (elegir el usuario) y el
-  emparejamiento queda guardado como alias para las siguientes importaciones.
-- **Archivo original:** se guarda asociado al plan creado (mismas reglas que las evidencias: nombre en disco = UUID,
-  validar MIME y tamaño, servir solo por endpoint autorizado).
+  emparejamiento queda guardado como alias para las siguientes importaciones. Los alias elegidos se escriben
+  **solo en la transacción de confirmación** (con su `audit_log`); si se descarta la vista previa no queda
+  ninguno. Los alias son **únicos por departamento** (`department_id`, `alias_normalized`), no por planta: el
+  mismo nombre puede ser personas distintas en dos departamentos. Se buscan con el departamento elegido en la
+  vista previa, no con el deducido del archivo.
+- **Archivo original:** en S3 cada importación guarda el `sha256` y el nombre original del archivo. El archivo
+  se adjunta al plan en S4, con el almacenamiento de evidencias (mismas reglas: nombre en disco = UUID, validar
+  MIME y tamaño, servir solo por endpoint autorizado).
+- **Archivo duplicado** (mismo `sha256` que una importación **confirmada**, en cualquier departamento; las vistas
+  previas descartadas no cuentan): la vista previa lo **advierte** con enlace al plan existente (el más reciente
+  si hay varios) y solo continúa con **confirmación explícita** del usuario (que queda en `audit_log`).
 - **Después de importar, el plan solo se edita en la plataforma.** Volver a importar una versión corregida del
   Excel crea otro plan; no modifica el anterior.
-- ❓ Importar dos veces el mismo archivo (mismo `sha256`): ¿advertir en la vista previa, bloquear o permitir?
