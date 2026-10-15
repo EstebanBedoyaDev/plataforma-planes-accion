@@ -43,7 +43,7 @@ Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora
 | Administrador (`global_role`) | sistema | gestiona usuarios, departamentos y configuración; **no** aprueba, rechaza, cancela, reabre ni reactiva acciones |
 | Jefe de departamento (rol por departamento) | su departamento | solo ve el avance de su departamento |
 | Consulta (rol por departamento) | su departamento | solo lectura |
-| Responsable (rol por departamento) | su departamento | miembro operativo; como cualquier usuario activo del departamento, puede tener acciones asignadas |
+| Responsable (rol por departamento) | su departamento | miembro operativo; como cualquier usuario activo del departamento, puede tener acciones de ese departamento |
 
 - **`global_role` tiene un solo valor por usuario** (`admin`, `gerencia`, coordinador de planta o `usuario`):
   nadie es a la vez admin y coordinador de planta.
@@ -56,8 +56,9 @@ Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora
   rechazar, cancelar, reabrir ni reactivar: el sistema no ofrece ninguna otra vía (el admin no puede).
 - El rol por departamento que hoy se llama "coordinador" pasa a llamarse **jefe** (solo consulta el avance; no
   aprueba). La migración del modelo va en S1.
-- **Ser responsable de una acción no es un rol:** se puede asignar una acción a cualquier usuario activo del
-  departamento (con cualquier rol en él), incluido un coordinador de planta.
+- **Ser responsable de una acción no es un rol:** se puede asignar una acción a cualquier usuario activo que
+  pertenezca al departamento de la acción (con cualquier rol en él). Un **coordinador de planta** activo puede ser
+  responsable en **cualquier** departamento sin pertenecer a él.
 - **Asignación de roles:** un coordinador de planta puede crear usuarios y asignar **solo** los roles de
   departamento `responsable`, `jefe` y `consulta`. Los roles globales coordinador de planta, `gerencia` y `admin`
   los asigna **solo el admin**. Todo cambio de rol queda en `audit_log` (diff) y **revoca todas las sesiones**
@@ -73,7 +74,8 @@ Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora
   El administrador **no** puede (cambia lo de v0.1, "coordinador o admin"; `app/domain/workflow.py` se ajusta en S1).
 - **Nadie aprueba, rechaza, cancela, reabre ni reactiva su propia acción** (también los coordinadores de
   planta). Propia = el actor es el responsable actual de la acción.
-- Además, **no aprueba ni rechaza quien subió la evidencia en revisión**, aunque no sea el responsable.
+- Además, **no aprueba ni rechaza quien subió cualquier evidencia de la acción** (en cualquier ciclo, incluidas
+  las rechazadas), aunque no sea el responsable.
 - **No se cambia el responsable de una acción `en_revision`**: primero se rechaza (vuelve a `en_progreso`) y
   luego se reasigna.
 - El responsable puede devolver una acción de `en_progreso` a `pendiente`.

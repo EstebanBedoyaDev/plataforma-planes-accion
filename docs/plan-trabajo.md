@@ -48,7 +48,8 @@ Detalle en `docs/reglas-negocio.md` v0.3.
 7. **Atajos +1/+2/+3 meses** desde `start_date` (por defecto hoy): mismo día del mes destino; si no existe, el
    último día de ese mes (31-ene + 1 → 28/29-feb; 30-abr + 1 → 30-may).
 8. **Propia acción:** nadie aprueba, rechaza, cancela, reabre ni reactiva su propia acción (también los
-   coordinadores de planta); tampoco aprueba ni rechaza quien subió la evidencia en revisión. No se cambia el
+   coordinadores de planta); tampoco aprueba ni rechaza quien subió cualquier evidencia de la acción (en cualquier ciclo, incluidas las
+   rechazadas). No se cambia el
    responsable de una acción `en_revision`: primero se rechaza.
 9. **Asignación de roles:** un coordinador de planta crea usuarios y asigna solo `responsable`, `jefe` y
    `consulta`; coordinador de planta, `gerencia` y `admin` los asigna solo el admin. Todo cambio de rol revoca las
@@ -56,7 +57,8 @@ Detalle en `docs/reglas-negocio.md` v0.3.
 10. **Archivo original del importador:** lo descargan solo los coordinadores de planta (el admin no); cada
     descarga queda en `audit_log`.
 11. **`global_role` sigue con un solo valor.** Ser responsable de acciones no es un rol: cualquier usuario activo
-    del departamento puede tener acciones asignadas, incluido un coordinador de planta.
+    del departamento de la acción puede tenerla asignada; un coordinador de planta activo puede ser responsable en
+    cualquier departamento sin pertenecer a él.
 
 ### Impacto de las decisiones por sprint (decidido)
 **Solo siguen abiertos el umbral de avisos (15 y 3 días) y el nombre del suplente del coordinador de planta**;
@@ -64,11 +66,12 @@ el resto está decidido y asignado a su sprint. El resumen semanal y quién crea
 implementan con su propuesta por defecto (ver "Decisiones pendientes del cliente") y solo cambian si el cliente la
 rechaza:
 - **S1 — roles, permisos y datos de prueba.**
-  - **PR 1 — sin nombres reales en código ni tests:** reemplazar "Leonardo" y "Fredy" por nombres ficticios en
-    `apps/api/tests/test_importer_real_files.py` y en el docstring de `ResponsibleAlias` (`models.py`).
-    Propuesta técnica (no decidida): ese test compara con el contenido de los Excel reales (ignorados por git),
-    así que el nombre esperado debe salir de fuera del repo (p. ej. un archivo junto a los fixtures reales) o el
-    test debe comprobar solo la cantidad de pendientes.
+  - **PR 1 — sin nombres reales en código ni tests:** quitar los nombres reales del docstring de
+    `ResponsibleAlias` (`models.py`, usar nombres ficticios) y de `apps/api/tests/test_importer_real_files.py`.
+    Ese test corre contra los Excel reales (ignorados por git), así que verifica la **estructura** en vez de
+    nombres literales: número de responsables distintos (1 en RH y 1 en SSO), cada fila con responsable, y la
+    resolución de alias usando el nombre que devuelve el propio parseo (`unresolved_responsibles`), no uno escrito
+    en el test; y que el nombre devuelto venga normalizado (`n == n.strip()`). No se reescribe el historial de git.
   - Modelo: rol global nuevo de coordinador de planta (en `users.global_role`, que sigue con un solo valor por
     usuario; uno o más coordinadores) y
     `user_departments.role` "coordinador" → "jefe". Requiere migración (añadir valor, migrar datos, quitar el
@@ -76,14 +79,16 @@ rechaza:
     `audit_log` y revoca las sesiones del usuario afectado (`revoke_all_sessions`, misma transacción).
   - Gestión de usuarios: el coordinador de planta crea usuarios y asigna solo `responsable`, `jefe` y `consulta`;
     coordinador de planta, `gerencia` y `admin` solo los asigna el admin (tests de que el coordinador no puede).
-  - Asignación de acciones: el responsable puede ser cualquier usuario activo del departamento (cualquier rol en
-    él), incluido un coordinador de planta. No se cambia el responsable de una acción `en_revision`: se valida en
+  - Asignación de acciones: el responsable debe ser un usuario activo que pertenezca al departamento de la
+    acción (cualquier rol en él), salvo un coordinador de planta activo, que puede serlo en cualquier departamento sin
+    pertenecer a él (tests de ambos casos). No se cambia el responsable de una acción `en_revision`: se valida en
     el servicio de acciones (no es una transición de `check_transition`; test: reasignar en `en_revision` → error).
   - Permisos y `app/domain/workflow.py`: hoy deja aprobar, rechazar, cancelar, reabrir y reactivar a
     "coordinador o administrador" (docstring, comentarios y mensaje de error). Pasa a: solo coordinador de planta;
     el admin queda fuera de todas esas transiciones; `actor_is_responsible` bloquea **todas** las transiciones
-    reservadas al coordinador (aprobar, rechazar, cancelar, reabrir, reactivar), y quien subió la evidencia en
-    revisión no aprueba ni rechaza (nuevo parámetro, p. ej. `actor_uploaded_evidence`). Tests de transiciones
+    reservadas al coordinador (aprobar, rechazar, cancelar, reabrir, reactivar), y quien subió cualquier
+    evidencia de la acción (en cualquier ciclo, incluidas las rechazadas) no aprueba ni rechaza (nuevo parámetro,
+    p. ej. `actor_uploaded_any_evidence`, calculado en el servicio sobre todas las evidencias de la acción). Tests de transiciones
     primero.
   - Atajos +1/+2/+3 meses desde `start_date` (o `plant_today()` entregado por la API) con la regla de fin de
     mes, como función pura del dominio; tests con fechas límite (31-ene en año bisiesto y no bisiesto, 28-feb,
@@ -108,8 +113,8 @@ rechaza:
 - **S4 — evidencias y archivo original.** El almacenamiento seguro de archivos (UUID en disco, MIME/tamaño,
   endpoint autorizado) se construye aquí y también adjunta el archivo original de las importaciones de S3. El
   archivo original lo descargan solo los coordinadores de planta (el admin no) y cada descarga queda en
-  `audit_log`. Aprobación de acciones del coordinador de planta por otro coordinador de planta; quien subió la
-  evidencia en revisión no la aprueba ni la rechaza.
+  `audit_log`. Aprobación de acciones del coordinador de planta por otro coordinador de planta; quien subió cualquier
+  evidencia de la acción (en cualquier ciclo, incluidas las rechazadas) no la aprueba ni la rechaza.
 - **S6 — alertas.** Depende del umbral pendiente (propuesta 15 y 3 días). Resumen semanal con la propuesta por
   defecto (jefe y coordinadores de planta) mientras el cliente no diga otra cosa.
 - **S7 — datos reales.** Carga de usuarios, departamentos y jefes reales (ver "Datos para el despliegue").
@@ -132,7 +137,7 @@ Cada una con la propuesta por defecto con la que se trabaja mientras el cliente 
 Hasta el despliegue se trabaja con usuarios y correos ficticios; en S7 se cargan los datos reales:
 1. Lista de usuarios con nombre, correo y rol.
 2. Departamentos y sus jefes.
-3. A quién corresponden "Leonardo" y "Fredy" (¿ejecutan o coordinan?).
+3. A quién corresponden los nombres cortos de los Excel (¿ejecutan o coordinan?).
 4. De qué auditoría salen los hallazgos (inicial, anual, interna), fecha de la reunión de cierre y cuáles son NC
    mayores.
 5. Fecha de la próxima auditoría.
