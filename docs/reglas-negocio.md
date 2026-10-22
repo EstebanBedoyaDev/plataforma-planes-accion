@@ -40,7 +40,7 @@ Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora
 |---|---|---|
 | **Coordinador de planta** (`global_role`) | todos los departamentos | define las actividades, las asigna a responsables y es el **único** rol que aprueba, rechaza, cancela, reabre o reactiva acciones |
 | Gerencia (`global_role`) | todos los departamentos | consulta (resúmenes) |
-| Administrador (`global_role`) | sistema | gestiona usuarios, departamentos y configuración; **no** aprueba, rechaza, cancela, reabre ni reactiva acciones |
+| Administrador (`global_role`) | sistema; ve planes solo de los departamentos donde tiene membresía | gestiona usuarios, departamentos y configuración; **no** aprueba, rechaza, cancela, reabre ni reactiva acciones |
 | Jefe de departamento (rol por departamento) | su departamento | solo ve el avance de su departamento |
 | Consulta (rol por departamento) | su departamento | solo lectura |
 | Responsable (rol por departamento) | su departamento | miembro operativo; como cualquier usuario activo del departamento, puede tener acciones de ese departamento |
@@ -54,8 +54,15 @@ Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora
   del propio coordinador (el otro), **sujeto a que el cliente nombre al suplente** (PENDIENTE, ver
   `plan-trabajo.md`). Mientras haya un solo coordinador de planta, sus propias acciones no se pueden aprobar,
   rechazar, cancelar, reabrir ni reactivar: el sistema no ofrece ninguna otra vía (el admin no puede).
-- El rol por departamento que hoy se llama "coordinador" pasa a llamarse **jefe** (solo consulta el avance; no
-  aprueba). La migración del modelo va en S1.
+- El rol por departamento que se llamaba "coordinador" se llama **jefe** (solo consulta el avance; no aprueba).
+  La migración de S1 renombró los datos existentes.
+- **El administrador no ve planes ni acciones** salvo en los departamentos donde tenga membresía (mínimo
+  necesario: pueden contener datos personales). Si necesita ver un plan para dar soporte, se le asigna la
+  membresía `consulta` en ese departamento, y esa asignación queda en `audit_log` como cualquier cambio de rol.
+- **Usuario inactivo: ningún permiso** (ni ver, ni gestionar, ni ser responsable de acciones nuevas).
+- **Gestión de usuarios:** el admin crea, edita y desactiva a cualquier usuario. El coordinador de planta solo a
+  usuarios con `global_role` = `usuario`, nunca a un admin, a gerencia ni a otro coordinador de planta.
+- Reglas implementadas en `app/domain/permissions.py` (puro); los servicios las aplican a partir de S1 · PR 3.
 - **Ser responsable de una acción no es un rol:** se puede asignar una acción a cualquier usuario activo que
   pertenezca al departamento de la acción (con cualquier rol en él). Un **coordinador de planta** activo puede ser
   responsable en **cualquier** departamento sin pertenecer a él.
@@ -71,7 +78,7 @@ Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora
 - Pasar a `en_revision` exige al menos una evidencia adjunta.
 - Solo un coordinador de planta aprueba (→ `completada`) o rechaza (→ `en_progreso`, con comentario).
 - Reabrir una completada, cancelar o reactivar una cancelada lo hace un coordinador de planta y exige comentario.
-  El administrador **no** puede (cambia lo de v0.1, "coordinador o admin"; `app/domain/workflow.py` se ajusta en S1).
+  El administrador **no** puede (cambia lo de v0.1, "coordinador o admin"; aplicado en `app/domain/workflow.py`).
 - **Nadie aprueba, rechaza, cancela, reabre ni reactiva su propia acción** (también los coordinadores de
   planta). Propia = el actor es el responsable actual de la acción.
 - Además, **no aprueba ni rechaza quien subió cualquier evidencia de la acción** (en cualquier ciclo, incluidas

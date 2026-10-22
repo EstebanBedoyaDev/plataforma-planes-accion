@@ -44,7 +44,7 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
    `avance_plan` y `oportunidad` son secundarios. Canceladas no cuentan.
 
 ## Convenciones
-- Estado actual del repo: dominio puro, importador, modelos, configuración (`app/config.py`, pydantic-settings,
+- Estado actual del repo: dominio puro (`condition.py`, `workflow.py`, `permissions.py`, `dates.py`), importador, modelos, configuración (`app/config.py`, pydantic-settings,
   `apps/api/.env`), sesión (`app/db.py`), Alembic (`apps/api/migrations/`), auth (`app/security.py`,
   `app/deps.py`, `app/services/auth.py`, `app/services/sessions.py`, `app/client_ip.py`, `app/routers/auth.py`),
   `app/services/audit.py` y el esqueleto de `apps/web` (login, ruta protegida, inicio). `sql/schema_mysql.sql`

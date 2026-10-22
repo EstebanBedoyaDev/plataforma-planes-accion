@@ -37,6 +37,52 @@ def test_app_sessions_use_utc(engine):
         assert conn.execute(text("SELECT @@session.time_zone")).scalar() == "+00:00"
 
 
+ROLES_REV, BEFORE_ROLES_REV = "25cd1082d4db", "361d85e897ea"
+
+
+def _dept_role(engine) -> str:
+    with engine.connect() as conn:
+        return conn.execute(text("SELECT role FROM user_departments")).scalar_one()
+
+
+def test_role_migration_moves_data(engine, migrated):
+    """coordinador → jefe al subir, jefe → coordinador al bajar; el downgrade aborta con coordinadores de planta."""
+    command.downgrade(migrated, BEFORE_ROLES_REV)
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text("INSERT INTO departments (id, code, name, warn_days, active) VALUES (1, 'SSO', 'SSO', 7, 1)")
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO users (id, email, full_name, global_role, active) "
+                    "VALUES (1, 'jefa@example.com', 'Jefa Ficticia', 'usuario', 1)"
+                )
+            )
+            conn.execute(
+                text("INSERT INTO user_departments (user_id, department_id, role) VALUES (1, 1, 'coordinador')")
+            )
+
+        command.upgrade(migrated, ROLES_REV)
+        assert _dept_role(engine) == "jefe"
+
+        with engine.begin() as conn:
+            conn.execute(text("UPDATE users SET global_role = 'coordinador_planta' WHERE id = 1"))
+        with pytest.raises(RuntimeError, match="coordinador_planta"):
+            command.downgrade(migrated, BEFORE_ROLES_REV)
+        assert _dept_role(engine) == "jefe"  # el aborto no tocó nada
+
+        with engine.begin() as conn:
+            conn.execute(text("UPDATE users SET global_role = 'usuario' WHERE id = 1"))
+        command.downgrade(migrated, BEFORE_ROLES_REV)
+        assert _dept_role(engine) == "coordinador"
+    finally:
+        with engine.begin() as conn:
+            for table in ("user_departments", "users", "departments"):
+                conn.execute(text(f"DELETE FROM {table}"))
+        command.upgrade(migrated, "head")
+
+
 def test_downgrade_leaves_database_empty(engine, migrated):
     command.downgrade(migrated, "base")
     try:

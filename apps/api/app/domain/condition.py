@@ -19,7 +19,7 @@ class Status(StrEnum):
     PENDIENTE = "pendiente"
     EN_PROGRESO = "en_progreso"
     EN_REVISION = "en_revision"  # el responsable envió evidencia; falta aprobación
-    COMPLETADA = "completada"  # evidencia aprobada por coordinador
+    COMPLETADA = "completada"  # evidencia aprobada por un coordinador de planta
     CANCELADA = "cancelada"
 
 

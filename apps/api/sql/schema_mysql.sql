@@ -48,7 +48,7 @@ CREATE TABLE users (
 	email VARCHAR(190), 
 	full_name VARCHAR(160) NOT NULL, 
 	password_hash VARCHAR(255), 
-	global_role ENUM('admin','gerencia','usuario') NOT NULL, 
+	global_role ENUM('admin','coordinador_planta','gerencia','usuario') NOT NULL, 
 	active BOOL NOT NULL, 
 	created_at DATETIME NOT NULL DEFAULT (now()), 
 	updated_at DATETIME NOT NULL DEFAULT (now()), 
@@ -110,7 +110,7 @@ CREATE TABLE responsible_aliases (
 CREATE TABLE user_departments (
 	user_id INTEGER NOT NULL, 
 	department_id INTEGER NOT NULL, 
-	`role` ENUM('coordinador','responsable','consulta') NOT NULL, 
+	`role` ENUM('jefe','responsable','consulta') NOT NULL, 
 	CONSTRAINT pk_user_departments PRIMARY KEY (user_id, department_id), 
 	CONSTRAINT fk_user_departments_user_id_users FOREIGN KEY(user_id) REFERENCES users (id), 
 	CONSTRAINT fk_user_departments_department_id_departments FOREIGN KEY(department_id) REFERENCES departments (id)
@@ -175,8 +175,8 @@ CREATE TABLE actions (
 	CONSTRAINT fk_actions_parent_action_id_actions FOREIGN KEY(parent_action_id) REFERENCES actions (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
-CREATE INDEX ix_actions_responsible_id ON actions (responsible_id);
 CREATE INDEX ix_actions_due_status ON actions (due_date, status);
+CREATE INDEX ix_actions_responsible_id ON actions (responsible_id);
 
 CREATE TABLE import_batches (
 	id INTEGER NOT NULL AUTO_INCREMENT, 

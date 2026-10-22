@@ -6,14 +6,14 @@ export interface DepartmentRole {
   id: number
   codigo: string
   nombre: string
-  rol: 'coordinador' | 'responsable' | 'consulta'
+  rol: 'jefe' | 'responsable' | 'consulta'
 }
 
 export interface Me {
   id: number
   nombre: string
   email: string | null
-  rol_global: 'admin' | 'gerencia' | 'usuario'
+  rol_global: 'admin' | 'coordinador_planta' | 'gerencia' | 'usuario'
   departamentos: DepartmentRole[]
 }
 

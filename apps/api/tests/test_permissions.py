@@ -1,0 +1,246 @@
+"""Permisos por rol (docs/reglas-negocio.md §2.1 y §9). Tablas de casos: actor → resultado esperado."""
+
+from dataclasses import replace
+
+import pytest
+from app.domain.permissions import Actor, DeptRole, GlobalRole
+
+from app.domain import permissions as p
+from app.domain.condition import Status as S
+from app.domain.workflow import TransitionError, check_transition
+
+RH, SSO, CAL = 1, 2, 3
+
+ADMIN = Actor(GlobalRole.ADMIN)
+ADMIN_CONSULTA_RH = Actor(GlobalRole.ADMIN, {RH: DeptRole.CONSULTA})
+COORD = Actor(GlobalRole.COORDINADOR_PLANTA)
+GERENCIA = Actor(GlobalRole.GERENCIA)
+JEFE_SSO = Actor(GlobalRole.USUARIO, {SSO: DeptRole.JEFE})
+CONSULTA_SSO = Actor(GlobalRole.USUARIO, {SSO: DeptRole.CONSULTA})
+RESP_SSO = Actor(GlobalRole.USUARIO, {SSO: DeptRole.RESPONSABLE})
+SIN_DPTO = Actor(GlobalRole.USUARIO)
+
+ALL_ACTORS = {
+    "admin": ADMIN,
+    "admin_consulta_rh": ADMIN_CONSULTA_RH,
+    "coord": COORD,
+    "gerencia": GERENCIA,
+    "jefe_sso": JEFE_SSO,
+    "consulta_sso": CONSULTA_SSO,
+    "resp_sso": RESP_SSO,
+    "sin_dpto": SIN_DPTO,
+}
+
+
+def cases(expected: dict[str, object]):
+    """Una fila por actor de ALL_ACTORS, con su resultado esperado (todos los actores deben aparecer)."""
+    assert set(expected) == set(ALL_ACTORS)
+    return pytest.mark.parametrize(
+        ("actor", "expected"), [(ALL_ACTORS[k], v) for k, v in expected.items()], ids=list(expected)
+    )
+
+
+# ---------- Quién ve qué ----------
+
+
+@cases(
+    {
+        "admin": (False, False, False),  # el admin no ve planes sin membresía
+        "admin_consulta_rh": (True, False, False),  # soporte: membresía "consulta"
+        "coord": (True, True, True),
+        "gerencia": (True, True, True),
+        "jefe_sso": (False, True, False),
+        "consulta_sso": (False, True, False),
+        "resp_sso": (False, True, False),
+        "sin_dpto": (False, False, False),
+    }
+)
+def test_can_view_department(actor, expected):
+    assert tuple(p.can_view_department(actor, d) for d in (RH, SSO, CAL)) == expected
+
+
+# ---------- Planes y acciones ----------
+
+
+@cases({k: k == "coord" for k in ALL_ACTORS})
+def test_only_plant_coordinator_manages_plans_and_actions(actor, expected):
+    assert p.can_manage_plans(actor) is expected
+
+
+@cases({k: k == "coord" for k in ALL_ACTORS})
+def test_only_plant_coordinator_downloads_original_file(actor, expected):
+    assert p.can_download_original_file(actor) is expected
+
+
+@cases({k: k == "coord" for k in ALL_ACTORS})
+def test_is_plant_coordinator(actor, expected):
+    assert p.is_plant_coordinator(actor) is expected
+
+
+@pytest.mark.parametrize(
+    ("cur", "tgt"),
+    [
+        (S.EN_REVISION, S.COMPLETADA),
+        (S.EN_REVISION, S.EN_PROGRESO),
+        (S.COMPLETADA, S.EN_PROGRESO),
+        (S.CANCELADA, S.PENDIENTE),
+        (S.EN_PROGRESO, S.CANCELADA),
+    ],
+    ids=["aprobar", "rechazar", "reabrir", "reactivar", "cancelar"],
+)
+def test_admin_cannot_approve_reject_cancel_reopen_or_reactivate(cur, tgt):
+    with pytest.raises(TransitionError, match="coordinador de planta"):
+        check_transition(
+            cur,
+            tgt,
+            is_plant_coordinator=p.is_plant_coordinator(ADMIN),
+            has_pending_evidence=True,
+            comment="motivo",
+            actor_is_responsible=False,
+            actor_uploaded_any_evidence=False,
+        )
+
+
+# ---------- Gestión de usuarios y roles ----------
+
+
+@cases({k: k in {"admin", "admin_consulta_rh", "coord"} for k in ALL_ACTORS})
+def test_can_manage_users(actor, expected):
+    assert p.can_manage_users(actor) is expected
+
+
+TARGETS = {
+    "usuario": SIN_DPTO,
+    "usuario_resp": RESP_SSO,
+    "admin": ADMIN,
+    "gerencia": GERENCIA,
+    "coord": Actor(GlobalRole.COORDINADOR_PLANTA),
+    "usuario_inactivo": Actor(GlobalRole.USUARIO, active=False),
+}
+
+
+@cases(
+    {
+        "admin": set(TARGETS),
+        "admin_consulta_rh": set(TARGETS),
+        "coord": {"usuario", "usuario_resp", "usuario_inactivo"},  # nunca admin, gerencia ni otro coordinador
+        "gerencia": set(),
+        "jefe_sso": set(),
+        "consulta_sso": set(),
+        "resp_sso": set(),
+        "sin_dpto": set(),
+    }
+)
+def test_can_manage_user(actor, expected):
+    assert {k for k, t in TARGETS.items() if p.can_manage_user(actor, t)} == expected
+
+
+def test_plant_coordinator_cannot_manage_itself():
+    assert not p.can_manage_user(COORD, COORD)
+
+
+ALL_DEPT_ROLES = set(DeptRole)
+ALL_GLOBAL_ROLES = set(GlobalRole)
+
+
+@cases(
+    {
+        "admin": (ALL_GLOBAL_ROLES, ALL_DEPT_ROLES),
+        "admin_consulta_rh": (ALL_GLOBAL_ROLES, ALL_DEPT_ROLES),
+        "coord": (set(), {DeptRole.RESPONSABLE, DeptRole.JEFE, DeptRole.CONSULTA}),
+        "gerencia": (set(), set()),
+        "jefe_sso": (set(), set()),
+        "consulta_sso": (set(), set()),
+        "resp_sso": (set(), set()),
+        "sin_dpto": (set(), set()),
+    }
+)
+def test_assignable_roles(actor, expected):
+    assert (p.assignable_global_roles(actor), p.assignable_dept_roles(actor)) == expected
+
+
+@pytest.mark.parametrize(
+    "role", [GlobalRole.COORDINADOR_PLANTA, GlobalRole.GERENCIA, GlobalRole.ADMIN, GlobalRole.USUARIO]
+)
+def test_coordinator_cannot_assign_global_roles(role):
+    assert not p.can_assign_global_role(COORD, role)
+    assert p.can_assign_global_role(ADMIN, role)
+
+
+@pytest.mark.parametrize("role", list(DeptRole))
+def test_coordinator_assigns_department_roles(role):
+    assert p.can_assign_dept_role(COORD, role)
+    assert p.can_assign_dept_role(ADMIN, role)
+    assert not p.can_assign_dept_role(GERENCIA, role)
+    assert not p.can_assign_dept_role(JEFE_SSO, role)
+
+
+# ---------- Quién puede ser responsable ----------
+
+
+@cases(
+    {
+        "admin": (False, False),
+        "admin_consulta_rh": (True, False),  # cualquier rol en el departamento
+        "coord": (True, True),  # sin pertenecer al departamento
+        "gerencia": (False, False),
+        "jefe_sso": (False, True),
+        "consulta_sso": (False, True),
+        "resp_sso": (False, True),
+        "sin_dpto": (False, False),
+    }
+)
+def test_can_be_responsible(actor, expected):
+    assert (p.can_be_responsible(actor, RH), p.can_be_responsible(actor, SSO)) == expected
+
+
+def test_plant_coordinator_can_be_responsible_without_membership():
+    assert COORD.memberships == {}
+    assert p.can_be_responsible(COORD, CAL)
+
+
+# ---------- Actor inactivo: nada ----------
+
+BOOL_CHECKS = {
+    "is_plant_coordinator": p.is_plant_coordinator,
+    "can_view_department": lambda a: p.can_view_department(a, SSO),
+    "can_manage_plans": p.can_manage_plans,
+    "can_manage_users": p.can_manage_users,
+    "can_manage_user": lambda a: p.can_manage_user(a, SIN_DPTO),
+    "can_assign_global_role": lambda a: p.can_assign_global_role(a, GlobalRole.USUARIO),
+    "can_assign_dept_role": lambda a: p.can_assign_dept_role(a, DeptRole.RESPONSABLE),
+    "can_be_responsible": lambda a: p.can_be_responsible(a, SSO),
+    "can_download_original_file": p.can_download_original_file,
+}
+STRONG_ACTORS = {
+    "admin": Actor(GlobalRole.ADMIN, {SSO: DeptRole.JEFE}),
+    "coord": Actor(GlobalRole.COORDINADOR_PLANTA, {SSO: DeptRole.JEFE}),
+    "gerencia": GERENCIA,
+    "jefe_sso": JEFE_SSO,
+}
+
+
+@pytest.mark.parametrize("actor_name", list(STRONG_ACTORS))
+@pytest.mark.parametrize("check", list(BOOL_CHECKS))
+def test_inactive_actor_has_no_permissions(actor_name, check):
+    actor = STRONG_ACTORS[actor_name]
+    inactive = replace(actor, active=False)
+    assert BOOL_CHECKS[check](inactive) is False
+
+
+@pytest.mark.parametrize("actor_name", list(STRONG_ACTORS))
+def test_inactive_actor_assigns_no_roles(actor_name):
+    inactive = replace(STRONG_ACTORS[actor_name], active=False)
+    assert p.assignable_global_roles(inactive) == set()
+    assert p.assignable_dept_roles(inactive) == set()
+
+
+def test_inactive_checks_cover_every_public_function():
+    public = {n for n in dir(p) if n.startswith(("is_", "can_"))}
+    assert public == set(BOOL_CHECKS)
+
+
+def test_the_strong_actors_do_have_permissions_when_active():
+    """Control: sin esto, el test de inactivos pasaría también con funciones que siempre devuelven False."""
+    for check in BOOL_CHECKS.values():
+        assert any(check(a) for a in STRONG_ACTORS.values())
