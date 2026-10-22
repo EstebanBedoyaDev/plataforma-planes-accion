@@ -89,7 +89,7 @@ class UserDepartment(Base):
 
 
 class ResponsibleAlias(Base):
-    """Nombres libres de los Excel ('Fredy', 'Leonardo ') -> usuario. Lo usa el importador."""
+    """Nombres libres de los Excel ('Ana', 'Pedro ') -> usuario. Lo usa el importador."""
 
     __tablename__ = "responsible_aliases"
     id: Mapped[int] = mapped_column(primary_key=True)

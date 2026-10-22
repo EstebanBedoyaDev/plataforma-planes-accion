@@ -22,6 +22,17 @@ pytestmark = [
 ]
 
 
+def _assert_single_responsible(p) -> str:
+    """Estructura de responsables sin escribir nombres reales: uno por archivo, en cada fila, normalizado."""
+    names = {a.responsible_raw for a in p.actions}
+    assert all(a.responsible_raw for a in p.actions)
+    assert len(names) == 1
+    assert p.unresolved_responsibles == sorted(names)
+    (name,) = names
+    assert name == name.strip() and "  " not in name
+    return name
+
+
 def test_rh_structure():
     p = parse_file(RH, as_of=AS_OF)
     assert p.department_name == "RECURSOS HUMANOS"
@@ -36,7 +47,7 @@ def test_rh_structure():
     assert first.action_text.startswith("Socializar y publicar")
     assert first.expected_evidence is None
     assert all(a.start_date == date(2026, 9, 17) for a in p.actions)  # =$J$4 resuelto
-    assert p.unresolved_responsibles == ["Leonardo"]  # 'Leonardo ' con espacio, normalizado
+    _assert_single_responsible(p)  # en el Excel viene con espacio final; el parseo lo normaliza
 
 
 def test_rh_detects_stale_status():
@@ -59,10 +70,13 @@ def test_sso_structure_and_overdue():
     assert all(a.status_raw == "Sin Empezar" for a in p.actions)
     assert any("9 actividad(es) vencidas" in w for w in p.warnings)
     assert p.summary["proximo_vencimiento"] == "2026-10-15"
+    _assert_single_responsible(p)
 
 
-def test_alias_resolution():
-    p = parse_file(SSO, as_of=AS_OF, responsible_aliases={"fredy": 7})
+@pytest.mark.parametrize("variant", [str, lambda n: f"  {n.upper()} "])
+def test_alias_resolution(variant):
+    name = _assert_single_responsible(parse_file(SSO, as_of=AS_OF))
+    p = parse_file(SSO, as_of=AS_OF, responsible_aliases={variant(name): 7})
     assert p.unresolved_responsibles == []
     assert {a.responsible_user_id for a in p.actions} == {7}
 
