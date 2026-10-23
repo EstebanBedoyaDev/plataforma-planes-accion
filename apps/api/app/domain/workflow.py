@@ -1,8 +1,11 @@
 """Máquina de estados del flujo de una acción.
 
 responsable: pendiente -> en_progreso -> en_revision (al subir evidencia)
-coordinador: en_revision -> completada (aprueba) | en_progreso (rechaza)
-coordinador/admin: cualquier estado abierto -> cancelada (con motivo)
+coordinador de planta: en_revision -> completada (aprueba) | en_progreso (rechaza)
+coordinador de planta: cualquier estado abierto -> cancelada; reabre y reactiva (con motivo)
+Nadie hace esas transiciones sobre su propia acción, y quien subió evidencia de la acción no la aprueba ni la rechaza.
+Las transiciones no reservadas no comprueban quién las hace: el servicio de acciones valida que el actor sea el
+responsable (S1 · PR 3).
 """
 
 from __future__ import annotations
@@ -13,17 +16,23 @@ ALLOWED: dict[Status, set[Status]] = {
     Status.PENDIENTE: {Status.EN_PROGRESO, Status.EN_REVISION, Status.CANCELADA},
     Status.EN_PROGRESO: {Status.EN_REVISION, Status.PENDIENTE, Status.CANCELADA},
     Status.EN_REVISION: {Status.COMPLETADA, Status.EN_PROGRESO, Status.CANCELADA},
-    Status.COMPLETADA: {Status.EN_PROGRESO},  # reapertura (solo coordinador/admin, con motivo)
-    Status.CANCELADA: {Status.PENDIENTE},  # reactivación (solo coordinador/admin, con motivo)
+    Status.COMPLETADA: {Status.EN_PROGRESO},  # reapertura (solo coordinador de planta, con motivo)
+    Status.CANCELADA: {Status.PENDIENTE},  # reactivación (solo coordinador de planta, con motivo)
 }
 
-# Transiciones que exigen rol de coordinador o admin.
-COORDINATOR_ONLY: set[tuple[Status, Status]] = {
+# Transiciones reservadas al coordinador de planta (aprobar, rechazar, reabrir, reactivar, cancelar).
+PLANT_COORDINATOR_ONLY: set[tuple[Status, Status]] = {
     (Status.EN_REVISION, Status.COMPLETADA),
     (Status.EN_REVISION, Status.EN_PROGRESO),
     (Status.COMPLETADA, Status.EN_PROGRESO),
     (Status.CANCELADA, Status.PENDIENTE),
     *((s, Status.CANCELADA) for s in (Status.PENDIENTE, Status.EN_PROGRESO, Status.EN_REVISION)),
+}
+
+# Aprobar y rechazar evidencia: no las hace quien subió cualquier evidencia de la acción.
+REVIEW: set[tuple[Status, Status]] = {
+    (Status.EN_REVISION, Status.COMPLETADA),
+    (Status.EN_REVISION, Status.EN_PROGRESO),
 }
 
 # Transiciones que exigen un comentario (queda en el historial).
@@ -43,18 +52,22 @@ def check_transition(
     current: Status,
     target: Status,
     *,
-    is_coordinator: bool,
+    is_plant_coordinator: bool,
     has_pending_evidence: bool,
     comment: str | None,
-    actor_is_responsible: bool,  # obligatorio: nadie aprueba su propia acción
+    actor_is_responsible: bool,  # obligatorio: nadie gestiona su propia acción
+    actor_uploaded_any_evidence: bool,  # obligatorio: en cualquier ciclo, incluidas las rechazadas
 ) -> None:
     if target not in ALLOWED[current]:
         raise TransitionError(f"Transición no permitida: {current} -> {target}")
-    if (current, target) in COORDINATOR_ONLY and not is_coordinator:
-        raise TransitionError("Solo un coordinador o administrador puede hacer esta transición")
+    reserved = (current, target) in PLANT_COORDINATOR_ONLY
+    if reserved and not is_plant_coordinator:
+        raise TransitionError("Solo un coordinador de planta puede hacer esta transición")
+    if reserved and actor_is_responsible:
+        raise TransitionError("Nadie puede aprobar, rechazar, cancelar, reabrir ni reactivar su propia acción")
+    if (current, target) in REVIEW and actor_uploaded_any_evidence:
+        raise TransitionError("Quien subió evidencia de esta acción no puede aprobarla ni rechazarla")
     if target == Status.EN_REVISION and not has_pending_evidence:
         raise TransitionError("Para enviar a revisión hay que adjuntar al menos una evidencia")
-    if target == Status.COMPLETADA and actor_is_responsible:
-        raise TransitionError("Quien ejecuta la acción no puede aprobar su propia evidencia")
     if (current, target) in REQUIRES_COMMENT and not (comment and comment.strip()):
         raise TransitionError("Esta transición requiere un comentario")

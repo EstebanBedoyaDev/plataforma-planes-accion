@@ -1,0 +1,107 @@
+"""Permisos por rol (docs/reglas-negocio.md §2.1 y §9). Puro, sin BD: el servicio arma el `Actor`.
+
+- Coordinador de planta (global): ve todos los departamentos, gestiona planes y acciones, crea usuarios
+  y asigna solo roles de departamento. Es el único que descarga el archivo original del importador.
+- Gerencia (global): consulta todos los departamentos.
+- Admin (global): gestiona usuarios y asigna cualquier rol; ve un departamento solo si tiene membresía
+  en él (para soporte se le da "consulta", que queda en audit_log). No aprueba (ver workflow.py) ni puede
+  ser responsable de acciones.
+- Roles de departamento (jefe, responsable, consulta): ven su departamento.
+Un actor inactivo no tiene ningún permiso.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from enum import StrEnum
+
+
+class GlobalRole(StrEnum):
+    ADMIN = "admin"
+    COORDINADOR_PLANTA = "coordinador_planta"
+    GERENCIA = "gerencia"
+    USUARIO = "usuario"
+
+
+class DeptRole(StrEnum):
+    JEFE = "jefe"
+    RESPONSABLE = "responsable"
+    CONSULTA = "consulta"
+
+
+@dataclass(frozen=True)
+class Actor:
+    global_role: GlobalRole
+    memberships: Mapping[int, DeptRole] = field(default_factory=dict)  # department_id -> rol
+    active: bool = True
+
+
+# Roles que el coordinador de planta puede asignar; los globales solo los asigna el admin.
+COORDINATOR_ASSIGNABLE_DEPT_ROLES = frozenset({DeptRole.RESPONSABLE, DeptRole.JEFE, DeptRole.CONSULTA})
+
+
+def is_plant_coordinator(a: Actor) -> bool:
+    return a.active and a.global_role == GlobalRole.COORDINADOR_PLANTA
+
+
+def _is_admin(a: Actor) -> bool:
+    return a.active and a.global_role == GlobalRole.ADMIN
+
+
+def can_view_department(a: Actor, department_id: int) -> bool:
+    if not a.active:
+        return False
+    if a.global_role in (GlobalRole.COORDINADOR_PLANTA, GlobalRole.GERENCIA):
+        return True
+    return department_id in a.memberships
+
+
+def can_manage_plans(a: Actor) -> bool:
+    """Crear y editar planes y acciones, e importar (propuesta por defecto, PENDIENTE del cliente)."""
+    return is_plant_coordinator(a)
+
+
+def can_download_original_file(a: Actor) -> bool:
+    return is_plant_coordinator(a)
+
+
+def can_manage_users(a: Actor) -> bool:
+    return _is_admin(a) or is_plant_coordinator(a)
+
+
+def can_manage_user(a: Actor, target: Actor) -> bool:
+    """Crear, editar o desactivar a `target`. El coordinador de planta solo a usuarios sin rol global."""
+    if _is_admin(a):
+        return True
+    return is_plant_coordinator(a) and target.global_role == GlobalRole.USUARIO
+
+
+def assignable_global_roles(a: Actor) -> set[GlobalRole]:
+    return set(GlobalRole) if _is_admin(a) else set()
+
+
+def assignable_dept_roles(a: Actor) -> set[DeptRole]:
+    if _is_admin(a):
+        return set(DeptRole)
+    if is_plant_coordinator(a):
+        return set(COORDINATOR_ASSIGNABLE_DEPT_ROLES)
+    return set()
+
+
+def can_assign_global_role(a: Actor, role: GlobalRole) -> bool:
+    return role in assignable_global_roles(a)
+
+
+def can_assign_dept_role(a: Actor, role: DeptRole) -> bool:
+    return role in assignable_dept_roles(a)
+
+
+def can_be_responsible(candidate: Actor, department_id: int) -> bool:
+    """Ser responsable no es un rol: miembro activo del departamento (cualquier rol) o coordinador de planta.
+
+    El admin nunca, aunque tenga membresía: la de soporte es solo de consulta.
+    """
+    if candidate.global_role == GlobalRole.ADMIN:
+        return False
+    return is_plant_coordinator(candidate) or (candidate.active and department_id in candidate.memberships)

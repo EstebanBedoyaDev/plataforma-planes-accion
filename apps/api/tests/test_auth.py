@@ -56,7 +56,7 @@ def user(db):
     u = User(email="ana@planta.test", full_name="Ana López", password_hash=hash_password(PASSWORD))
     db.add_all([sso, u])
     db.flush()
-    db.add(UserDepartment(user_id=u.id, department_id=sso.id, role="coordinador"))
+    db.add(UserDepartment(user_id=u.id, department_id=sso.id, role="jefe"))
     db.commit()
     return u
 
@@ -96,7 +96,7 @@ def test_login_ok_sets_httponly_cookie_and_me_works(db, user):
         "nombre": "Ana López",
         "email": "ana@planta.test",
         "rol_global": "usuario",
-        "departamentos": [{"id": 1, "codigo": "SSO", "nombre": "Seguridad y Salud Ocupacional", "rol": "coordinador"}],
+        "departamentos": [{"id": 1, "codigo": "SSO", "nombre": "Seguridad y Salud Ocupacional", "rol": "jefe"}],
     }
     assert r.json() == me.json()
 

@@ -13,6 +13,6 @@ print("-- Generado desde app/models.py (referencia; en el proyecto real usar Ale
 for t in Base.metadata.sorted_tables:
     ddl = str(CreateTable(t).compile(dialect=mysql.dialect())).strip()
     print(ddl + " ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;\n")
-    for ix in t.indexes:
+    for ix in sorted(t.indexes, key=lambda ix: ix.name):  # t.indexes es un set: orden estable entre ejecuciones
         print(str(CreateIndex(ix).compile(dialect=mysql.dialect())).strip() + ";")
     print()

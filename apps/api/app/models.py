@@ -60,7 +60,9 @@ class Department(TimestampMixin, Base):
     code: Mapped[str] = mapped_column(String(20), unique=True)  # RH, SSO, CAL…
     name: Mapped[str] = mapped_column(String(120))
     site: Mapped[str | None] = mapped_column(String(120))  # planta / sede (multi-sede a futuro)
-    warn_days: Mapped[int] = mapped_column(Integer, default=7)  # umbral "por vencer" propio
+    warn_days: Mapped[int] = mapped_column(
+        Integer, default=7
+    )  # umbral "por vencer"; provisional (PENDIENTE, reglas-negocio §3)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
@@ -70,20 +72,25 @@ class User(TimestampMixin, Base):
     email: Mapped[str | None] = mapped_column(String(190), unique=True)  # None = pendiente de invitación
     full_name: Mapped[str] = mapped_column(String(160))
     password_hash: Mapped[str | None] = mapped_column(String(255))
+    # Un solo valor por usuario (nadie es a la vez admin y coordinador de planta). Ser responsable de acciones
+    # no es un rol: ver app/domain/permissions.py.
     global_role: Mapped[str] = mapped_column(
-        Enum("admin", "gerencia", "usuario", name="global_role"), default="usuario"
+        Enum("admin", "coordinador_planta", "gerencia", "usuario", name="global_role"), default="usuario"
     )
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     memberships: Mapped[list[UserDepartment]] = relationship(back_populates="user")
 
 
 class UserDepartment(Base):
-    """Rol POR departamento: una persona puede ser coordinadora en SSO y responsable en Calidad."""
+    """Rol POR departamento: una persona puede ser jefa en SSO y responsable en Calidad.
+
+    Ninguno aprueba: eso lo hace el coordinador de planta (`users.global_role`).
+    """
 
     __tablename__ = "user_departments"
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
     department_id: Mapped[int] = mapped_column(ForeignKey("departments.id"), primary_key=True)
-    role: Mapped[str] = mapped_column(Enum("coordinador", "responsable", "consulta", name="dept_role"))
+    role: Mapped[str] = mapped_column(Enum("jefe", "responsable", "consulta", name="dept_role"))
     user: Mapped[User] = relationship(back_populates="memberships")
     department: Mapped[Department] = relationship()
 
