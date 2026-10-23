@@ -79,9 +79,13 @@ rechaza:
     `audit_log` y revoca las sesiones del usuario afectado (`revoke_all_sessions`, misma transacción).
   - Gestión de usuarios: el coordinador de planta crea usuarios y asigna solo `responsable`, `jefe` y `consulta`;
     coordinador de planta, `gerencia` y `admin` solo los asigna el admin (tests de que el coordinador no puede).
+  - **PR 3 — guardas del servicio de usuarios:** no se puede desactivar ni degradar (quitarle `admin` de
+    `global_role`) al **último admin activo**, y **nadie se desactiva a sí mismo**. La guarda va en el servicio
+    (necesita contar admins activos en BD, no es de `permissions.py`), con tests de ambos casos.
   - Asignación de acciones: el responsable debe ser un usuario activo que pertenezca al departamento de la
     acción (cualquier rol en él), salvo un coordinador de planta activo, que puede serlo en cualquier departamento sin
-    pertenecer a él (tests de ambos casos). No se cambia el responsable de una acción `en_revision`: se valida en
+    pertenecer a él (tests de ambos casos), y **nunca un admin**, aunque tenga membresía (el servicio usa
+    `permissions.can_be_responsible`, con test). No se cambia el responsable de una acción `en_revision`: se valida en
     el servicio de acciones (no es una transición de `check_transition`; test: reasignar en `en_revision` → error).
   - Permisos y `app/domain/workflow.py`: hoy deja aprobar, rechazar, cancelar, reabrir y reactivar a
     "coordinador o administrador" (docstring, comentarios y mensaje de error). Pasa a: solo coordinador de planta;

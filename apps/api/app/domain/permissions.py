@@ -4,7 +4,8 @@
   y asigna solo roles de departamento. Es el único que descarga el archivo original del importador.
 - Gerencia (global): consulta todos los departamentos.
 - Admin (global): gestiona usuarios y asigna cualquier rol; ve un departamento solo si tiene membresía
-  en él (para soporte se le da "consulta", que queda en audit_log). No aprueba (ver workflow.py).
+  en él (para soporte se le da "consulta", que queda en audit_log). No aprueba (ver workflow.py) ni puede
+  ser responsable de acciones.
 - Roles de departamento (jefe, responsable, consulta): ven su departamento.
 Un actor inactivo no tiene ningún permiso.
 """
@@ -97,5 +98,10 @@ def can_assign_dept_role(a: Actor, role: DeptRole) -> bool:
 
 
 def can_be_responsible(candidate: Actor, department_id: int) -> bool:
-    """Ser responsable no es un rol: miembro activo del departamento (cualquier rol) o coordinador de planta."""
+    """Ser responsable no es un rol: miembro activo del departamento (cualquier rol) o coordinador de planta.
+
+    El admin nunca, aunque tenga membresía: la de soporte es solo de consulta.
+    """
+    if candidate.global_role == GlobalRole.ADMIN:
+        return False
     return is_plant_coordinator(candidate) or (candidate.active and department_id in candidate.memberships)

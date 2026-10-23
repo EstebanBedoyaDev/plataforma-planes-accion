@@ -23,3 +23,7 @@ target-version = "py312"
 select = ["E", "F", "I", "B", "UP", "DTZ", "C4"]
 # B008: patrón estándar de FastAPI. DTZ007: fechas de Excel son DATE sin zona.
 ignore = ["B008", "DTZ007"]
+
+[tool.ruff.lint.isort]
+# Fijo: sin esto, un import de un módulo de app/ que aún no existe (tests primero) se ordena como de terceros.
+known-first-party = ["app"]

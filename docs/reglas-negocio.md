@@ -39,11 +39,11 @@ Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora
 | Rol | Alcance | Qué hace |
 |---|---|---|
 | **Coordinador de planta** (`global_role`) | todos los departamentos | define las actividades, las asigna a responsables y es el **único** rol que aprueba, rechaza, cancela, reabre o reactiva acciones |
-| Gerencia (`global_role`) | todos los departamentos | consulta (resúmenes) |
+| Gerencia (`global_role`) | todos los departamentos | consulta en lectura de todos los departamentos; el acceso a evidencias sensibles se define en S4 |
 | Administrador (`global_role`) | sistema; ve planes solo de los departamentos donde tiene membresía | gestiona usuarios, departamentos y configuración; **no** aprueba, rechaza, cancela, reabre ni reactiva acciones |
 | Jefe de departamento (rol por departamento) | su departamento | solo ve el avance de su departamento |
 | Consulta (rol por departamento) | su departamento | solo lectura |
-| Responsable (rol por departamento) | su departamento | miembro operativo; como cualquier usuario activo del departamento, puede tener acciones de ese departamento |
+| Responsable (rol por departamento) | su departamento | miembro operativo; como cualquier usuario activo del departamento (salvo un admin), puede tener acciones de ese departamento |
 
 - **`global_role` tiene un solo valor por usuario** (`admin`, `gerencia`, coordinador de planta o `usuario`):
   nadie es a la vez admin y coordinador de planta.
@@ -61,11 +61,14 @@ Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora
   membresía `consulta` en ese departamento, y esa asignación queda en `audit_log` como cualquier cambio de rol.
 - **Usuario inactivo: ningún permiso** (ni ver, ni gestionar, ni ser responsable de acciones nuevas).
 - **Gestión de usuarios:** el admin crea, edita y desactiva a cualquier usuario. El coordinador de planta solo a
-  usuarios con `global_role` = `usuario`, nunca a un admin, a gerencia ni a otro coordinador de planta.
+  usuarios con `global_role` = `usuario`, nunca a un admin, a gerencia ni a otro coordinador de planta. No se
+  puede desactivar ni degradar al **último admin activo**, y **nadie se desactiva a sí mismo** (guarda del
+  servicio de usuarios).
 - Reglas implementadas en `app/domain/permissions.py` (puro); los servicios las aplican a partir de S1 · PR 3.
 - **Ser responsable de una acción no es un rol:** se puede asignar una acción a cualquier usuario activo que
   pertenezca al departamento de la acción (con cualquier rol en él). Un **coordinador de planta** activo puede ser
-  responsable en **cualquier** departamento sin pertenecer a él.
+  responsable en **cualquier** departamento sin pertenecer a él. Un **admin nunca** puede ser responsable, aunque
+  tenga membresía en el departamento, con cualquier rol (la de soporte es solo de consulta).
 - **Asignación de roles:** un coordinador de planta puede crear usuarios y asignar **solo** los roles de
   departamento `responsable`, `jefe` y `consulta`. Los roles globales coordinador de planta, `gerencia` y `admin`
   los asigna **solo el admin**. Todo cambio de rol queda en `audit_log` (diff) y **revoca todas las sesiones**
@@ -165,6 +168,10 @@ evidencia. No se usa en los planes actuales (son planes de cierre de hallazgos, 
   sesión), `password_change`, `deactivate` y `sessions_revoked` (cuántas y por qué). `audit_log` guarda solo el id
   del intento y el motivo: correo e IP quedan únicamente en `login_attempts`. Nunca se guarda la contraseña, el
   hash ni el token.
+- **Migraciones y `audit_log`**: las migraciones de esquema (Alembic) no escriben en `audit_log`; su rastro es
+  `alembic_version` más el historial de git (p. ej. el renombre de "coordinador" a "jefe" en S1). Una migración
+  que cambie **datos de negocio** en producción sí debe registrar sus filas en `audit_log` con actor "sistema"
+  (`user_id` NULL), con el diff de cada cambio.
 - **IP real del cliente**: `X-Forwarded-For` solo se acepta si la conexión viene de un proxy de
   `TRUSTED_PROXIES`; se toma la última IP de la cadena que no sea un proxy de confianza. El proxy debe escribir
   solo la IP (sin puerto ni corchetes): un valor ilegible hace que se use la IP del proxy.

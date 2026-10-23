@@ -3,10 +3,10 @@
 from dataclasses import replace
 
 import pytest
-from app.domain.permissions import Actor, DeptRole, GlobalRole
 
 from app.domain import permissions as p
 from app.domain.condition import Status as S
+from app.domain.permissions import Actor, DeptRole, GlobalRole
 from app.domain.workflow import TransitionError, check_transition
 
 RH, SSO, CAL = 1, 2, 3
@@ -181,7 +181,7 @@ def test_coordinator_assigns_department_roles(role):
 @cases(
     {
         "admin": (False, False),
-        "admin_consulta_rh": (True, False),  # cualquier rol en el departamento
+        "admin_consulta_rh": (False, False),  # el admin nunca, aunque tenga membresía de soporte
         "coord": (True, True),  # sin pertenecer al departamento
         "gerencia": (False, False),
         "jefe_sso": (False, True),
@@ -192,6 +192,13 @@ def test_coordinator_assigns_department_roles(role):
 )
 def test_can_be_responsible(actor, expected):
     assert (p.can_be_responsible(actor, RH), p.can_be_responsible(actor, SSO)) == expected
+
+
+@pytest.mark.parametrize("role", list(DeptRole))
+def test_admin_is_never_responsible_whatever_its_membership(role):
+    admin = Actor(GlobalRole.ADMIN, {SSO: role})
+    assert not p.can_be_responsible(admin, SSO)
+    assert p.can_view_department(admin, SSO)  # la membresía sí le da lectura
 
 
 def test_plant_coordinator_can_be_responsible_without_membership():
