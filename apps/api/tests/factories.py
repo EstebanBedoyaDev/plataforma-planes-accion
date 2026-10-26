@@ -1,0 +1,62 @@
+"""Datos ficticios mínimos para tests con BD (correos solo en dominios reservados)."""
+
+from datetime import date
+from itertools import count
+
+from sqlalchemy.orm import Session
+
+from app.domain.condition import Status
+from app.models import Action, Department, Plan, User, UserDepartment
+
+_seq = count(1)
+AS_OF = date(2026, 10, 11)
+
+
+def dept(db: Session, code: str, *, active: bool = True) -> Department:
+    d = Department(code=code, name=f"Departamento {code}", active=active)
+    db.add(d)
+    db.commit()
+    return d
+
+
+def user(
+    db: Session,
+    global_role: str = "usuario",
+    memberships: dict[Department, str] | None = None,
+    *,
+    active: bool = True,
+    name: str | None = None,
+) -> User:
+    n = next(_seq)
+    u = User(
+        email=f"persona{n}@example.com",
+        full_name=name or f"Persona {n}",
+        global_role=global_role,
+        active=active,
+        password_hash="x",  # nunca se usa para login en estos tests
+    )
+    db.add(u)
+    db.flush()
+    for d, role in (memberships or {}).items():
+        db.add(UserDepartment(user_id=u.id, department_id=d.id, role=role))
+    db.commit()
+    db.refresh(u)
+    return u
+
+
+def action(db: Session, department: Department, responsible: User, status: Status = Status.PENDIENTE) -> Action:
+    plan = Plan(department_id=department.id, title=f"Plan {department.code}", start_date=AS_OF)
+    db.add(plan)
+    db.flush()
+    a = Action(
+        plan_id=plan.id,
+        seq=next(_seq),
+        action_text="Actualizar el procedimiento",
+        responsible_id=responsible.id,
+        due_date=AS_OF,
+        original_due_date=AS_OF,
+        status=status,
+    )
+    db.add(a)
+    db.commit()
+    return a

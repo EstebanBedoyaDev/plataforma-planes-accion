@@ -17,6 +17,7 @@ ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
 
 # Solo para desarrollo: coincide con infra/docker-compose.yml. En producción DATABASE_URL es obligatorio.
 DEV_DATABASE_URL = "mysql+pymysql://planes:planes_dev@localhost:3306/planes?charset=utf8mb4"
+DEV_PUBLIC_URL = "http://localhost:5173"  # Vite (make web); en producción PUBLIC_URL es obligatorio
 MIN_SECRET_KEY_LEN = 32
 SECRET_KEY_HELP = 'genera una con: python -c "import secrets; print(secrets.token_urlsafe(48))"'
 
@@ -32,6 +33,8 @@ class Settings(BaseSettings):
 
     env: Literal["development", "production"] = "development"
     database_url: str = DEV_DATABASE_URL
+    # URL del frontend: base de los enlaces de invitación.
+    public_url: str = DEV_PUBLIC_URL
     # Por confirmar con el cliente (país de la planta). Guatemala = America/Guatemala (UTC-6).
     plant_tz: str = "America/Guatemala"
     # Obligatoria en TODOS los entornos (ENV vale "development" por defecto: nunca una clave fija de respaldo).
@@ -56,6 +59,11 @@ class Settings(BaseSettings):
             return [part.strip() for part in v.split(",") if part.strip()]
         return v
 
+    @field_validator("public_url")
+    @classmethod
+    def _strip_slash(cls, v: str) -> str:
+        return v.strip().rstrip("/")
+
     @field_validator("plant_tz")
     @classmethod
     def _valid_tz(cls, v: str) -> str:
@@ -75,6 +83,8 @@ class Settings(BaseSettings):
             )
         if self.env == "production" and self.database_url == DEV_DATABASE_URL:
             raise ValueError("ENV=production requiere definir DATABASE_URL (ver apps/api/.env.example)")
+        if self.env == "production" and self.public_url == DEV_PUBLIC_URL:
+            raise ValueError("ENV=production requiere definir PUBLIC_URL (ver apps/api/.env.example)")
         return self
 
     @property

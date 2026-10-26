@@ -14,6 +14,8 @@ from pwdlib import PasswordHash
 from app.config import get_settings, utcnow
 
 ALGORITHM = "HS256"
+MIN_PASSWORD_LEN = 12
+MAX_PASSWORD_LEN = 1024  # tope: argon2 sobre textos enormes es un DoS
 _hasher = PasswordHash.recommended()  # argon2id
 
 

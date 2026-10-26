@@ -1,0 +1,150 @@
+from datetime import UTC, datetime
+
+from fastapi import APIRouter, Depends, status
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy.orm import Session
+
+from app.db import get_db
+from app.deps import current_user
+from app.domain.permissions import DeptRole, GlobalRole
+from app.models import User
+from app.routers.auth import DepartmentRoleOut
+from app.services import invitations
+from app.services import users as service
+
+router = APIRouter(prefix="/api/v1/users", tags=["usuarios"])
+
+
+class UserOut(BaseModel):
+    id: int
+    nombre: str
+    email: str | None
+    rol_global: str
+    activo: bool
+    invitacion_pendiente: bool  # aún no ha creado su contraseña
+    departamentos: list[DepartmentRoleOut]
+
+    @classmethod
+    def of(cls, user: User) -> "UserOut":
+        return cls(
+            id=user.id,
+            nombre=user.full_name,
+            email=user.email,
+            rol_global=user.global_role,
+            activo=user.active,
+            invitacion_pendiente=user.password_hash is None,
+            departamentos=[
+                DepartmentRoleOut(id=m.department.id, codigo=m.department.code, nombre=m.department.name, rol=m.role)
+                for m in sorted(user.memberships, key=lambda m: m.department.code)
+            ],
+        )
+
+
+class InvitationOut(BaseModel):
+    enlace_invitacion: str  # se muestra una sola vez; en BD solo queda el hash del token
+    vence: datetime
+
+    @classmethod
+    def of(cls, token: str, expires_at: datetime) -> "InvitationOut":
+        return cls(enlace_invitacion=invitations.link(token), vence=expires_at.replace(tzinfo=UTC))
+
+
+class UserCreatedOut(InvitationOut):
+    usuario: UserOut
+
+
+class MembershipIn(BaseModel):
+    departamento_id: int
+    rol: DeptRole
+
+
+def _as_mapping(items: list[MembershipIn]) -> dict[int, DeptRole]:
+    return {m.departamento_id: m.rol for m in items}
+
+
+def _no_repeated_departments(items: list[MembershipIn]) -> list[MembershipIn]:
+    if len({m.departamento_id for m in items}) != len(items):
+        raise ValueError("Un departamento aparece más de una vez")
+    return items
+
+
+class UserIn(BaseModel):
+    email: str = Field(min_length=3, max_length=190)
+    nombre: str = Field(min_length=1, max_length=160)
+    rol_global: GlobalRole = GlobalRole.USUARIO
+    departamentos: list[MembershipIn] = []
+
+    _check_departments = field_validator("departamentos")(_no_repeated_departments)
+
+
+class UserPatch(BaseModel):
+    email: str | None = Field(None, min_length=3, max_length=190)
+    nombre: str | None = Field(None, min_length=1, max_length=160)
+    rol_global: GlobalRole | None = None
+
+
+class MembershipsIn(BaseModel):
+    departamentos: list[MembershipIn]
+
+    _check_departments = field_validator("departamentos")(_no_repeated_departments)
+
+
+@router.get("")
+def list_users(user: User = Depends(current_user), db: Session = Depends(get_db)) -> list[UserOut]:
+    return [UserOut.of(u) for u in service.list_users(db, user)]
+
+
+@router.get("/{user_id}")
+def get_user(user_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)) -> UserOut:
+    return UserOut.of(service.get_user(db, user, user_id))
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+def create_user(body: UserIn, user: User = Depends(current_user), db: Session = Depends(get_db)) -> UserCreatedOut:
+    created, token, expires_at = service.create_user(
+        db,
+        user,
+        email=body.email,
+        full_name=body.nombre,
+        global_role=body.rol_global,
+        memberships=_as_mapping(body.departamentos),
+    )
+    invitation = InvitationOut.of(token, expires_at)
+    return UserCreatedOut(usuario=UserOut.of(created), **invitation.model_dump())
+
+
+@router.patch("/{user_id}")
+def update_user(
+    user_id: int, body: UserPatch, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> UserOut:
+    target = service.get_user(db, user, user_id)
+    updated = service.update_user(
+        db, user, target, full_name=body.nombre, email=body.email, global_role=body.rol_global
+    )
+    return UserOut.of(updated)
+
+
+@router.put("/{user_id}/departamentos")
+def set_departments(
+    user_id: int, body: MembershipsIn, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> UserOut:
+    target = service.get_user(db, user, user_id)
+    return UserOut.of(service.set_memberships(db, user, target, _as_mapping(body.departamentos)))
+
+
+@router.post("/{user_id}/desactivar")
+def deactivate(user_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)) -> UserOut:
+    return UserOut.of(service.deactivate(db, user, service.get_user(db, user, user_id)))
+
+
+@router.post("/{user_id}/reactivar")
+def reactivate(user_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)) -> UserOut:
+    return UserOut.of(service.reactivate(db, user, service.get_user(db, user, user_id)))
+
+
+@router.post("/{user_id}/invitacion")
+def reissue_invitation(
+    user_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> InvitationOut:
+    token, expires_at = service.reissue_invitation(db, user, service.get_user(db, user, user_id))
+    return InvitationOut.of(token, expires_at)

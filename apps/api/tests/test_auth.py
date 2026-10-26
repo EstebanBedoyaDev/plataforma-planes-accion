@@ -7,17 +7,15 @@ import jwt
 import pytest
 from fastapi.testclient import TestClient
 from freezegun import freeze_time
-from sqlalchemy import create_engine, select
+from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
 from app.config import get_settings
-from app.db import get_db
 from app.main import app
-from app.models import AuditLog, Base, Department, LoginAttempt, User, UserDepartment, UserSession
+from app.models import AuditLog, Department, LoginAttempt, User, UserDepartment, UserSession
 from app.security import create_token, hash_password
 from app.services import auth as auth_service
+from app.services import users as users_service
 
 PASSWORD = "contraseña-segura-123"
 GENERIC = "Correo o contraseña incorrectos"
@@ -31,23 +29,6 @@ def _utc(*args: int) -> datetime:
 
 
 FAR_FUTURE = _utc(2099, 1, 1)
-
-
-@pytest.fixture
-def db():
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    Base.metadata.create_all(engine)
-    session_factory = sessionmaker(engine, expire_on_commit=False)
-
-    def _get_db():
-        with session_factory() as s:
-            yield s
-
-    app.dependency_overrides[get_db] = _get_db
-    with session_factory() as s:
-        yield s
-    app.dependency_overrides.clear()
-    engine.dispose()
 
 
 @pytest.fixture
@@ -301,6 +282,7 @@ def test_logout_without_session_is_ok(db):
 def test_cookie_is_secure_in_production(db, user, monkeypatch):
     monkeypatch.setenv("ENV", "production")
     monkeypatch.setenv("DATABASE_URL", "mysql+pymysql://u:p@db:3306/planes")
+    monkeypatch.setenv("PUBLIC_URL", "https://planes.example.com")
     get_settings.cache_clear()
     try:
         r = _login(_client())
@@ -426,7 +408,7 @@ def test_deactivate_user_revokes_all_sessions(db, user):
     c = _client()
     assert _login(c).status_code == 200
     token = _session_cookie(c)
-    auth_service.deactivate_user(db, user, actor_id=admin.id)
+    users_service.deactivate(db, admin, user)
     # aunque alguien reactivara al usuario, la sesión antigua sigue revocada
     user.active = True
     db.commit()

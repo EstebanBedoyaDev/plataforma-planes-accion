@@ -69,9 +69,10 @@ class Department(TimestampMixin, Base):
 class User(TimestampMixin, Base):
     __tablename__ = "users"
     id: Mapped[int] = mapped_column(primary_key=True)
-    email: Mapped[str | None] = mapped_column(String(190), unique=True)  # None = pendiente de invitación
-    full_name: Mapped[str] = mapped_column(String(160))
+    email: Mapped[str | None] = mapped_column(String(190), unique=True)
+    # None = invitado que aún no crea su contraseña (ver UserInvitation) o usuario sin acceso
     password_hash: Mapped[str | None] = mapped_column(String(255))
+    full_name: Mapped[str] = mapped_column(String(160))
     # Un solo valor por usuario (nadie es a la vez admin y coordinador de planta). Ser responsable de acciones
     # no es un rol: ver app/domain/permissions.py.
     global_role: Mapped[str] = mapped_column(
@@ -93,6 +94,24 @@ class UserDepartment(Base):
     role: Mapped[str] = mapped_column(Enum("jefe", "responsable", "consulta", name="dept_role"))
     user: Mapped[User] = relationship(back_populates="memberships")
     department: Mapped[Department] = relationship()
+
+
+class UserInvitation(Base):
+    """Enlace personal de un solo uso para que un usuario nuevo cree su contraseña (vence en 72 h).
+
+    Solo se guarda el hash (sha256) del token: el enlace se muestra una vez a quien crea al usuario.
+    """
+
+    __tablename__ = "user_invitations"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime)  # UTC, lo fija el servicio con utcnow()
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime)  # al emitir otra o desactivar al usuario
+    user: Mapped[User] = relationship(foreign_keys=[user_id])
 
 
 class ResponsibleAlias(Base):

@@ -101,7 +101,12 @@ def test_admin_cannot_approve_reject_cancel_reopen_or_reactivate(cur, tgt):
         )
 
 
-# ---------- Gestión de usuarios y roles ----------
+# ---------- Gestión de departamentos, usuarios y roles ----------
+
+
+@cases({k: k in {"admin", "admin_consulta_rh"} for k in ALL_ACTORS})
+def test_only_admin_manages_departments(actor, expected):
+    assert p.can_manage_departments(actor) is expected
 
 
 @cases({k: k in {"admin", "admin_consulta_rh", "coord"} for k in ALL_ACTORS})
@@ -212,6 +217,7 @@ BOOL_CHECKS = {
     "is_plant_coordinator": p.is_plant_coordinator,
     "can_view_department": lambda a: p.can_view_department(a, SSO),
     "can_manage_plans": p.can_manage_plans,
+    "can_manage_departments": p.can_manage_departments,
     "can_manage_users": p.can_manage_users,
     "can_manage_user": lambda a: p.can_manage_user(a, SIN_DPTO),
     "can_assign_global_role": lambda a: p.can_assign_global_role(a, GlobalRole.USUARIO),
