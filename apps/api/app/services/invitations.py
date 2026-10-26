@@ -39,11 +39,15 @@ def link(token: str) -> str:
 
 
 def revoke_pending(db: Session, user_id: int, now: datetime) -> int:
-    """Revoca las invitaciones sin usar del usuario. Sin commit."""
+    """Revoca las invitaciones sin usar del usuario; devuelve cuántas. Sin commit (quien llama lo audita).
+
+    Lectura con bloqueo: ve también una invitación confirmada por otra transacción mientras se esperaba el
+    bloqueo del usuario (si no, quedaría vigente).
+    """
     pending = db.scalars(
-        select(UserInvitation).where(
-            UserInvitation.user_id == user_id, UserInvitation.used_at.is_(None), UserInvitation.revoked_at.is_(None)
-        )
+        select(UserInvitation)
+        .where(UserInvitation.user_id == user_id, UserInvitation.used_at.is_(None), UserInvitation.revoked_at.is_(None))
+        .with_for_update()
     ).all()
     for inv in pending:
         inv.revoked_at = now
@@ -54,7 +58,7 @@ def issue(db: Session, user: User, *, actor_id: int | None, now: datetime | None
     """Nueva invitación (revoca las anteriores). Devuelve (token, vence en UTC). Sin commit; el token nunca va
     al diff de audit_log."""
     now = now or utcnow()
-    revoke_pending(db, user.id, now)
+    revoked = revoke_pending(db, user.id, now)
     token = secrets.token_urlsafe(32)
     inv = UserInvitation(
         user_id=user.id,
@@ -71,7 +75,7 @@ def issue(db: Session, user: User, *, actor_id: int | None, now: datetime | None
         entity_id=inv.id,
         event="create",
         user_id=actor_id,
-        diff={"user_id": user.id, "vence": inv.expires_at.isoformat()},
+        diff={"user_id": user.id, "vence": inv.expires_at.isoformat(), "revocadas": revoked},
     )
     return token, inv.expires_at
 
@@ -86,15 +90,25 @@ def validate_password(password: str) -> None:
 def accept(db: Session, token: str, password: str, now: datetime | None = None) -> User:
     """Crea la contraseña del invitado y consume el enlace. Con commit.
 
-    Una contraseña inválida no consume el enlace. Bloqueo de fila sobre la invitación y el usuario: dos
+    Una contraseña inválida no consume el enlace. Bloquea primero al usuario y luego la invitación, el mismo
+    orden que `users.deactivate` y `users.reissue_invitation` (si no, se bloquearían mutuamente); dos
     aceptaciones simultáneas del mismo enlace no fijan dos contraseñas.
     """
     validate_password(password)
     now = now or utcnow()
-    inv = db.scalar(select(UserInvitation).where(UserInvitation.token_hash == _hash(token)).with_for_update())
+    token_hash = _hash(token)
+    user_id = db.scalar(select(UserInvitation.user_id).where(UserInvitation.token_hash == token_hash))
+    if user_id is None:
+        raise InvalidInvitation
+    user = db.scalar(select(User).where(User.id == user_id).with_for_update().execution_options(populate_existing=True))
+    inv = db.scalar(
+        select(UserInvitation)
+        .where(UserInvitation.token_hash == token_hash)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     if inv is None or inv.used_at is not None or inv.revoked_at is not None or inv.expires_at <= now:
         raise InvalidInvitation
-    user = db.scalar(select(User).where(User.id == inv.user_id).with_for_update())
     if user is None or not user.active or user.password_hash is not None:
         raise InvalidInvitation
     user.password_hash = hash_password(password)

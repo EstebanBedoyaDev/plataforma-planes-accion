@@ -40,10 +40,27 @@ def _require(allowed: bool) -> None:
         raise Forbidden
 
 
-def _lock_target(db: Session, target: User) -> None:
+def _lock_target(db: Session, target: User) -> dict[int, UserDepartment]:
+    """Bloquea al objetivo y devuelve sus membresías leídas con bloqueo.
+
+    En REPEATABLE READ una lectura sin bloqueo usa la instantánea de la primera lectura de la transacción (la de
+    `get_user`), anterior al bloqueo; por eso todo lo que se decide después se lee con FOR UPDATE.
+    """
     if target.global_role == GlobalRole.ADMIN:
         _active_admin_ids(db)
     db.refresh(target, with_for_update=True)
+    rows = db.scalars(
+        select(UserDepartment)
+        .where(UserDepartment.user_id == target.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return {m.department_id: m for m in rows}
+
+
+def _locked_actor(target: User, current: Mapping[int, UserDepartment], **changes) -> Actor:
+    changes.setdefault("memberships", {d: m.role for d, m in current.items()})
+    return actor_of(target, **changes)
 
 
 def _active_admin_ids(db: Session) -> list[int]:
@@ -72,6 +89,7 @@ def ensure_keeps_open_actions(db: Session, target: User, resulting: Actor) -> No
         .join(Plan, Action.plan_id == Plan.id)
         .where(Action.responsible_id == target.id, Action.status.in_(OPEN_STATUSES))
         .order_by(Action.id)
+        .with_for_update(of=Action)  # una asignación simultánea no se cuela entre la guarda y el commit
     ).all()
     blocked = [r for r in rows if not p.can_be_responsible(resulting, r.department_id)]
     if blocked:
@@ -201,15 +219,15 @@ def update_user(
     """Nombre, correo y rol global. Cambiar el rol global solo lo hace el admin; revoca las sesiones."""
     a = actor_of(actor)
     _require(p.can_manage_users(a))
-    _lock_target(db, target)
-    _require(p.can_manage_user(a, actor_of(target)))
+    current = _lock_target(db, target)
+    _require(p.can_manage_user(a, _locked_actor(target, current)))
 
     new_role = GlobalRole(global_role) if global_role is not None else None
     if new_role == target.global_role:
         new_role = None
     if new_role is not None:
         _require(p.can_assign_global_role(a, new_role))
-        _require(p.can_manage_user(a, actor_of(target, global_role=new_role)))
+        _require(p.can_manage_user(a, _locked_actor(target, current, global_role=new_role)))
 
     changes: dict[str, list] = {}
     if full_name is not None and (name := _valid_name(full_name)) != target.full_name:
@@ -220,7 +238,7 @@ def update_user(
     if new_role is not None:
         if new_role != GlobalRole.ADMIN:
             ensure_not_last_admin(db, target)
-        ensure_keeps_open_actions(db, target, actor_of(target, global_role=new_role))
+        ensure_keeps_open_actions(db, target, _locked_actor(target, current, global_role=new_role))
 
     if changes:
         for field, (_, value) in changes.items():
@@ -237,17 +255,20 @@ def update_user(
         )
         target.global_role = new_role.value
         _revoke(db, target, actor, "cambio_rol")
-    return _commit(db, target)
+    try:
+        return _commit(db, target)
+    except IntegrityError as e:  # otro proceso tomó el correo entre la comprobación y el commit
+        db.rollback()
+        raise Conflict(f"Ya existe un usuario con el correo {changes['email'][1]}") from e
 
 
 def set_memberships(db: Session, actor: User, target: User, memberships: Mapping[int, str]) -> User:
     """Reemplaza las membresías de `target` por `memberships` ({department_id: rol})."""
     a = actor_of(actor)
     _require(p.can_manage_users(a))
-    _lock_target(db, target)
-    _require(p.can_manage_user(a, actor_of(target)))
+    current = _lock_target(db, target)
+    _require(p.can_manage_user(a, _locked_actor(target, current)))
 
-    current = {m.department_id: m for m in target.memberships}
     before = {dept_id: m.role for dept_id, m in current.items()}
     after = {int(k): DeptRole(v).value for k, v in memberships.items()}
     if before == after:
@@ -256,7 +277,7 @@ def set_memberships(db: Session, actor: User, target: User, memberships: Mapping
     touched_roles = {before[d] for d in changed if d in before} | {after[d] for d in changed if d in after}
     _require(all(p.can_assign_dept_role(a, DeptRole(r)) for r in touched_roles))
     _active_departments(db, {d for d in changed if d in after})
-    ensure_keeps_open_actions(db, target, actor_of(target, memberships=after))
+    ensure_keeps_open_actions(db, target, _locked_actor(target, current, memberships=after))
 
     for dept_id in changed:
         if dept_id not in after:
@@ -283,18 +304,18 @@ def deactivate(db: Session, actor: User, target: User) -> User:
     _require(p.can_manage_users(a))
     if actor.id == target.id:
         raise Conflict(SELF_DEACTIVATION)
-    _lock_target(db, target)
-    _require(p.can_manage_user(a, actor_of(target)))
+    current = _lock_target(db, target)
+    _require(p.can_manage_user(a, _locked_actor(target, current)))
     if not target.active:
         return target
     ensure_not_last_admin(db, target)
-    ensure_keeps_open_actions(db, target, actor_of(target, active=False))
+    ensure_keeps_open_actions(db, target, _locked_actor(target, current, active=False))
 
     target.active = False
-    invitations.revoke_pending(db, target.id, utcnow())
-    audit.record(
-        db, entity="user", entity_id=target.id, event="deactivate", user_id=actor.id, diff={"active": [True, False]}
-    )
+    diff: dict = {"active": [True, False]}
+    if revoked := invitations.revoke_pending(db, target.id, utcnow()):
+        diff["invitaciones_revocadas"] = revoked
+    audit.record(db, entity="user", entity_id=target.id, event="deactivate", user_id=actor.id, diff=diff)
     _revoke(db, target, actor, "desactivacion")
     return _commit(db, target)
 
@@ -302,8 +323,8 @@ def deactivate(db: Session, actor: User, target: User) -> User:
 def reactivate(db: Session, actor: User, target: User) -> User:
     a = actor_of(actor)
     _require(p.can_manage_users(a))
-    _lock_target(db, target)
-    _require(p.can_manage_user(a, actor_of(target)))
+    current = _lock_target(db, target)
+    _require(p.can_manage_user(a, _locked_actor(target, current)))
     if target.active:
         return target
     target.active = True
@@ -318,8 +339,8 @@ def reissue_invitation(db: Session, actor: User, target: User) -> tuple[str, dat
     """Nuevo enlace (el anterior deja de valer) para quien aún no creó su contraseña. Devuelve (token, vence)."""
     a = actor_of(actor)
     _require(p.can_manage_users(a))
-    _lock_target(db, target)
-    _require(p.can_manage_user(a, actor_of(target)))
+    current = _lock_target(db, target)
+    _require(p.can_manage_user(a, _locked_actor(target, current)))
     if target.password_hash is not None:
         raise Conflict("Este usuario ya tiene contraseña: la invitación es solo para quien aún no la ha creado")
     if not target.active:

@@ -227,6 +227,16 @@ def test_deactivation_revokes_pending_invitations(db, org):
     svc.deactivate(db, org["admin"], user)
     db.expire_all()
     assert db.scalars(select(UserInvitation)).one().revoked_at is not None
+    [log] = _audit(db, "deactivate")
+    assert log.diff == {"active": [True, False], "invitaciones_revocadas": 1}
+
+
+def test_email_taken_concurrently_on_update_is_conflict(db, org, monkeypatch):
+    """Otro proceso toma el correo entre la comprobación y el commit: 409, no 500."""
+    taken = org["coord"].email
+    monkeypatch.setattr(svc, "_valid_email", lambda *_, **__: taken)
+    with pytest.raises(Conflict, match="Ya existe un usuario"):
+        svc.update_user(db, org["admin"], org["resp"], email="libre@example.com")
 
 
 # ---------- guarda: responsable de acciones abiertas ----------
@@ -288,5 +298,6 @@ def test_reissue_invitation_revokes_previous_only_without_password(db, org):
     db.expire_all()
     invs = db.scalars(select(UserInvitation).order_by(UserInvitation.id)).all()
     assert [i.revoked_at is not None for i in invs] == [True, False]
+    assert [log.diff["revocadas"] for log in _audit(db, "create") if log.entity == "user_invitation"] == [0, 1]
     with pytest.raises(Conflict, match="ya tiene contraseña"):
         svc.reissue_invitation(db, org["admin"], org["resp"])

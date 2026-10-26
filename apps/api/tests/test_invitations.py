@@ -82,7 +82,8 @@ def test_link_is_single_use(db, invited):
 
 
 @pytest.mark.parametrize(
-    ("elapsed", "ok"), [(timedelta(hours=71, minutes=59), True), (timedelta(hours=72, minutes=1), False)]
+    ("elapsed", "ok"),
+    [(timedelta(hours=71, minutes=59), True), (timedelta(hours=72), False), (timedelta(hours=72, minutes=1), False)],
 )
 def test_link_expires_after_72_hours(db, invited, elapsed, ok):
     _, _, token = invited
