@@ -23,8 +23,9 @@ class Invalid(ServiceError):
 
 
 class Conflict(ServiceError):
-    """Choca con el estado actual. `acciones` lista las que lo impiden (p. ej. acciones abiertas)."""
+    """Choca con el estado actual. `acciones` y `planes` listan lo que lo impide (p. ej. acciones abiertas)."""
 
-    def __init__(self, mensaje: str, acciones: list[dict] | None = None) -> None:
+    def __init__(self, mensaje: str, acciones: list[dict] | None = None, planes: list[dict] | None = None) -> None:
         super().__init__(mensaje)
         self.acciones = acciones or []
+        self.planes = planes or []

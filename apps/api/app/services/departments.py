@@ -3,6 +3,9 @@
 Listado: el admin ve el catálogo completo (incluidos inactivos) porque lo gestiona y asigna membresías; ver el
 catálogo no le da acceso a planes ni acciones. Los demás ven los departamentos activos que `can_view_department`
 les permite.
+
+Guarda: no se desactiva un departamento con planes en borrador o activos, ni con acciones abiertas (409 con la
+lista). Orden de bloqueos: departamento -> sus planes -> sus acciones (el de plans.py y actions.py).
 """
 
 from collections.abc import Mapping
@@ -12,7 +15,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.domain import permissions as p
-from app.models import Department, User
+from app.domain.plans import OPEN_ACTION_STATUSES, PlanStatus
+from app.models import Action, Department, Plan, User
 from app.services import audit
 from app.services.actors import actor_of
 from app.services.errors import Conflict, Forbidden, Invalid, NotFound
@@ -55,6 +59,28 @@ def _flush(db: Session, code: str) -> None:
         raise Conflict(f"Ya existe un departamento con el código {code}") from e
 
 
+def ensure_no_open_work(db: Session, dept: Department) -> None:
+    """Para desactivar `dept`. Bloquea sus planes (una reapertura o un alta de acción simultánea espera)."""
+    plans = db.scalars(select(Plan).where(Plan.department_id == dept.id).order_by(Plan.id).with_for_update()).all()
+    open_plans = [pl for pl in plans if pl.status != PlanStatus.CERRADO]
+    titles = {pl.id: pl.title for pl in plans}
+    open_actions = db.scalars(
+        select(Action)
+        .where(Action.plan_id.in_(titles), Action.status.in_(OPEN_ACTION_STATUSES))
+        .order_by(Action.plan_id, Action.seq)
+        .with_for_update()
+    ).all()
+    if open_plans or open_actions:
+        raise Conflict(
+            f"El departamento tiene {len(open_plans)} planes sin cerrar y {len(open_actions)} acciones abiertas. "
+            "Ciérralos antes de desactivarlo.",
+            acciones=[
+                {"id": a.id, "plan_id": a.plan_id, "plan": titles[a.plan_id], "seq": a.seq} for a in open_actions
+            ],
+            planes=[{"id": pl.id, "titulo": pl.title, "estado": pl.status} for pl in open_plans],
+        )
+
+
 def list_visible(db: Session, actor: User) -> list[Department]:
     a = actor_of(actor)
     depts = db.scalars(select(Department).order_by(Department.code)).all()
@@ -87,7 +113,7 @@ def create(
 def update(db: Session, actor: User, dept_id: int, changes: Mapping[str, object]) -> Department:
     """`changes` solo con los campos enviados (FIELDS). Sin cambios efectivos no se audita nada."""
     _require_manage(actor)
-    dept = db.get(Department, dept_id, with_for_update=True)
+    dept = db.get(Department, dept_id, with_for_update=True, populate_existing=True)
     if dept is None:
         raise NotFound("Departamento no encontrado")
     diff: dict[str, list] = {}
@@ -96,6 +122,8 @@ def update(db: Session, actor: User, dept_id: int, changes: Mapping[str, object]
             diff[field] = [getattr(dept, field), value]
     if not diff:
         return dept
+    if diff.get("active") == [True, False]:
+        ensure_no_open_work(db, dept)
     if "code" in diff:
         _ensure_code_free(db, diff["code"][1], exclude_id=dept.id)
     for field, (_, value) in diff.items():

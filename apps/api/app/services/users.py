@@ -21,8 +21,8 @@ from sqlalchemy.orm import Session
 
 from app.config import utcnow
 from app.domain import permissions as p
-from app.domain.condition import Status
 from app.domain.permissions import Actor, DeptRole, GlobalRole
+from app.domain.plans import OPEN_ACTION_STATUSES
 from app.models import Action, Department, Plan, User, UserDepartment
 from app.services import audit, invitations
 from app.services.actors import actor_of
@@ -30,7 +30,6 @@ from app.services.auth import EMAIL_RE, normalize_email
 from app.services.errors import Conflict, Forbidden, Invalid, NotFound
 from app.services.sessions import revoke_all_sessions
 
-OPEN_STATUSES = (Status.PENDIENTE, Status.EN_PROGRESO, Status.EN_REVISION)
 LAST_ADMIN = "No se puede desactivar ni quitar el rol de administrador al último administrador activo"
 SELF_DEACTIVATION = "No puedes desactivarte a ti mismo"
 
@@ -87,7 +86,7 @@ def ensure_keeps_open_actions(db: Session, target: User, resulting: Actor) -> No
     rows = db.execute(
         select(Action.id, Action.plan_id, Action.seq, Plan.title, Plan.department_id)
         .join(Plan, Action.plan_id == Plan.id)
-        .where(Action.responsible_id == target.id, Action.status.in_(OPEN_STATUSES))
+        .where(Action.responsible_id == target.id, Action.status.in_(OPEN_ACTION_STATUSES))
         .order_by(Action.id)
         .with_for_update(of=Action)  # una asignación simultánea no se cuela entre la guarda y el commit
     ).all()

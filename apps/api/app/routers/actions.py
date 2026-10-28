@@ -1,0 +1,168 @@
+from datetime import date
+from typing import Literal
+
+from fastapi import APIRouter, Depends, Query, status
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from sqlalchemy.orm import Session
+
+from app.config import plant_today
+from app.db import get_db
+from app.deps import current_user
+from app.domain.dates import shortcut_due_date
+from app.models import Action, User
+from app.services import actions as service
+from app.validation_errors import ReglaInvalida
+
+router = APIRouter(tags=["acciones"])
+
+FindingType = Literal["nc_mayor", "nc_menor", "observacion", "nc_interna", "mejora"]
+Priority = Literal["alta", "media", "baja"]
+Months = Literal[1, 2, 3]
+
+# Nombre del campo en la API -> columna del modelo
+API_FIELDS = {
+    "hallazgo": "finding",
+    "accion": "action_text",
+    "evidencia_esperada": "expected_evidence",
+    "tipo_hallazgo": "finding_type",
+    "prioridad": "priority",
+    "fecha_inicio": "start_date",
+    "fecha_limite": "due_date",
+    "responsable_id": "responsible_id",
+}
+# Campos que aceptan null (vaciarlos); en los demás null se ignora
+NULLABLE = {"hallazgo", "evidencia_esperada", "tipo_hallazgo", "fecha_inicio", "responsable_id"}
+
+
+class PersonOut(BaseModel):
+    id: int
+    nombre: str
+
+
+class ActionOut(BaseModel):
+    id: int
+    plan_id: int
+    seq: int
+    hallazgo: str | None
+    accion: str
+    evidencia_esperada: str | None
+    tipo_hallazgo: str | None
+    prioridad: str
+    responsable: PersonOut | None
+    fecha_inicio: date | None
+    fecha_limite: date
+    fecha_limite_original: date
+    estado: str
+    avance: int | None
+
+    @classmethod
+    def of(cls, a: Action) -> "ActionOut":
+        return cls(
+            id=a.id,
+            plan_id=a.plan_id,
+            seq=a.seq,
+            hallazgo=a.finding,
+            accion=a.action_text,
+            evidencia_esperada=a.expected_evidence,
+            tipo_hallazgo=a.finding_type,
+            prioridad=a.priority,
+            responsable=PersonOut(id=a.responsible.id, nombre=a.responsible.full_name) if a.responsible else None,
+            fecha_inicio=a.start_date,
+            fecha_limite=a.due_date,
+            fecha_limite_original=a.original_due_date,
+            estado=a.status,
+            avance=a.progress_pct,
+        )
+
+
+class ActionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    accion: str = Field(min_length=1, max_length=5000)
+    hallazgo: str | None = Field(None, max_length=5000)
+    evidencia_esperada: str | None = Field(None, max_length=5000)
+    tipo_hallazgo: FindingType | None = None
+    prioridad: Priority = "media"
+    responsable_id: int | None = None
+    fecha_inicio: date | None = None
+    fecha_limite: date | None = None
+    plazo_meses: Months | None = None  # atajo +1/+2/+3 meses desde fecha_inicio o hoy en la planta
+
+    @model_validator(mode="after")
+    def _date_or_shortcut(self) -> "ActionIn":
+        if (self.fecha_limite is None) == (self.plazo_meses is None):
+            raise ReglaInvalida("Indica la fecha límite o un atajo de plazo (+1, +2 o +3 meses), no ambos")
+        return self
+
+
+class ActionPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")  # fecha_limite_original, estado… no se editan aquí
+
+    accion: str | None = Field(None, min_length=1, max_length=5000)
+    hallazgo: str | None = Field(None, max_length=5000)
+    evidencia_esperada: str | None = Field(None, max_length=5000)
+    tipo_hallazgo: FindingType | None = None
+    prioridad: Priority | None = None
+    responsable_id: int | None = None
+    fecha_inicio: date | None = None
+    fecha_limite: date | None = None
+    motivo: str | None = Field(None, max_length=1000)  # obligatorio si cambia fecha_limite
+
+
+class ProgressIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    avance: int = Field(ge=0, le=100)
+
+
+class ShortcutOut(BaseModel):
+    fecha_limite: date
+    hoy_planta: date
+
+
+@router.get("/api/v1/actions/plazo-sugerido")
+def suggested_due_date(
+    meses: int = Query(ge=1, le=3, description="Atajo +1, +2 o +3 meses"),
+    inicio: date | None = Query(None, description="Fecha de inicio; si falta, hoy en la planta"),
+    _: User = Depends(current_user),
+) -> ShortcutOut:
+    today = plant_today()
+    return ShortcutOut(fecha_limite=shortcut_due_date(inicio, today=today, months=meses), hoy_planta=today)
+
+
+@router.post("/api/v1/plans/{plan_id}/actions", status_code=status.HTTP_201_CREATED)
+def create_action(
+    plan_id: int, body: ActionIn, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> ActionOut:
+    action = service.create(
+        db,
+        user,
+        plan_id,
+        today=plant_today(),
+        action_text=body.accion,
+        due_date=body.fecha_limite,
+        months=body.plazo_meses,
+        finding=body.hallazgo,
+        expected_evidence=body.evidencia_esperada,
+        finding_type=body.tipo_hallazgo,
+        priority=body.prioridad,
+        start_date=body.fecha_inicio,
+        responsible_id=body.responsable_id,
+    )
+    return ActionOut.of(action)
+
+
+@router.patch("/api/v1/actions/{action_id}")
+def update_action(
+    action_id: int, body: ActionPatch, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> ActionOut:
+    sent = body.model_dump(exclude_unset=True)
+    changes = {API_FIELDS[k]: v for k, v in sent.items() if k in API_FIELDS and (v is not None or k in NULLABLE)}
+    return ActionOut.of(service.update(db, user, action_id, changes, reason=body.motivo))
+
+
+@router.patch("/api/v1/actions/{action_id}/avance")
+def update_progress(
+    action_id: int, body: ProgressIn, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> ActionOut:
+    return ActionOut.of(service.update_progress(db, user, action_id, body.avance))

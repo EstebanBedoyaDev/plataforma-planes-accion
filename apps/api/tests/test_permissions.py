@@ -68,6 +68,27 @@ def test_only_plant_coordinator_manages_plans_and_actions(actor, expected):
 
 
 @cases({k: k == "coord" for k in ALL_ACTORS})
+def test_only_plant_coordinator_edits_actions_of_others(actor, expected):
+    assert p.can_edit_action(actor, actor_is_responsible=False) is expected
+
+
+@cases(dict.fromkeys(ALL_ACTORS, False))
+def test_nobody_edits_own_action(actor, expected):
+    """Las acciones propias del coordinador de planta las gestiona otro coordinador (§2.1)."""
+    assert p.can_edit_action(actor, actor_is_responsible=True) is expected
+
+
+@cases({k: k == "coord" for k in ALL_ACTORS})
+def test_progress_of_others_only_plant_coordinator(actor, expected):
+    assert p.can_update_progress(actor, actor_is_responsible=False) is expected
+
+
+@cases(dict.fromkeys(ALL_ACTORS, True))
+def test_responsible_updates_own_progress(actor, expected):
+    assert p.can_update_progress(actor, actor_is_responsible=True) is expected
+
+
+@cases({k: k == "coord" for k in ALL_ACTORS})
 def test_only_plant_coordinator_downloads_original_file(actor, expected):
     assert p.can_download_original_file(actor) is expected
 
@@ -224,6 +245,8 @@ BOOL_CHECKS = {
     "can_assign_dept_role": lambda a: p.can_assign_dept_role(a, DeptRole.RESPONSABLE),
     "can_be_responsible": lambda a: p.can_be_responsible(a, SSO),
     "can_download_original_file": p.can_download_original_file,
+    "can_edit_action": lambda a: p.can_edit_action(a, actor_is_responsible=False),
+    "can_update_progress": lambda a: p.can_update_progress(a, actor_is_responsible=True),
 }
 STRONG_ACTORS = {
     "admin": Actor(GlobalRole.ADMIN, {SSO: DeptRole.JEFE}),

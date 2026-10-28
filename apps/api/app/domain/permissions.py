@@ -1,7 +1,7 @@
 """Permisos por rol (docs/reglas-negocio.md §2.1 y §9). Puro, sin BD: el servicio arma el `Actor`.
 
-- Coordinador de planta (global): ve todos los departamentos, gestiona planes y acciones, crea usuarios
-  y asigna solo roles de departamento. Es el único que descarga el archivo original del importador.
+- Coordinador de planta (global): ve todos los departamentos, gestiona planes y acciones (salvo las propias),
+  crea usuarios y asigna solo roles de departamento. Es el único que descarga el archivo original del importador.
 - Gerencia (global): consulta todos los departamentos.
 - Admin (global): gestiona departamentos y usuarios y asigna cualquier rol; ve los planes de un departamento
   solo si tiene membresía en él (para soporte se le da "consulta", que queda en audit_log). No aprueba (ver
@@ -110,3 +110,13 @@ def can_be_responsible(candidate: Actor, department_id: int) -> bool:
     if candidate.global_role == GlobalRole.ADMIN:
         return False
     return is_plant_coordinator(candidate) or (candidate.active and department_id in candidate.memberships)
+
+
+def can_edit_action(a: Actor, *, actor_is_responsible: bool) -> bool:
+    """Editar campos y reasignar. Las acciones propias del coordinador de planta las gestiona otro coordinador."""
+    return can_manage_plans(a) and not actor_is_responsible
+
+
+def can_update_progress(a: Actor, *, actor_is_responsible: bool) -> bool:
+    """El avance (`progress_pct`) lo actualiza el responsable de la acción o quien puede editarla."""
+    return a.active and (actor_is_responsible or can_edit_action(a, actor_is_responsible=False))
