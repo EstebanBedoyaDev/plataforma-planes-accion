@@ -64,7 +64,14 @@ Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora
   usuarios con `global_role` = `usuario`, nunca a un admin, a gerencia ni a otro coordinador de planta. No se
   puede desactivar ni degradar al **último admin activo**, y **nadie se desactiva a sí mismo** (guarda del
   servicio de usuarios).
-- Reglas implementadas en `app/domain/permissions.py` (puro); los servicios las aplican a partir de S1 · PR 3.
+- **No se desactiva a nadie, ni se le quita una membresía, ni se le cambia el rol global** (p. ej. a admin, o de
+  coordinador de planta a `usuario`) si con el cambio ya no podría ser responsable de alguna de sus acciones
+  abiertas (pendiente, en progreso o en revisión). El error lista esas acciones: primero se reasignan.
+- **Departamentos:** solo el admin los crea, edita y desactiva (con diff en `audit_log`). El admin ve el catálogo
+  completo de departamentos (también los inactivos) para gestionarlo; eso no le da acceso a sus planes. Los demás
+  ven los departamentos activos que les permite `can_view_department`.
+- Reglas implementadas en `app/domain/permissions.py` (puro) y aplicadas en `app/services/users.py` y
+  `app/services/departments.py`.
 - **Ser responsable de una acción no es un rol:** se puede asignar una acción a cualquier usuario activo que
   pertenezca al departamento de la acción (con cualquier rol en él). Un **coordinador de planta** activo puede ser
   responsable en **cualquier** departamento sin pertenecer a él. Un **admin nunca** puede ser responsable, aunque
@@ -180,6 +187,15 @@ evidencia. No se usa en los planes actuales (son planes de cierre de hallazgos, 
   comparten la IP del proxy y el tope por IP los bloquea juntos. Con `ENV=production` y `TRUSTED_PROXIES` vacío
   la API arranca pero registra una advertencia al iniciar.
 - Administradores iniciales solo por consola (`make create-admin`), contraseña de 12+ caracteres.
+- **Alta por invitación** (admin y coordinadores de planta): el usuario nace sin contraseña y se genera un enlace
+  personal de un solo uso que vence en **72 h**, donde la persona crea su contraseña (12+ caracteres). En BD se
+  guarda solo el hash (sha256) del token; el enlace se devuelve una vez en la respuesta para copiarlo (el envío
+  por correo llega en S6). El token va en el fragmento (`PUBLIC_URL/invitacion#token`) y se envía en el cuerpo
+  al aceptar, así no queda en logs de acceso. Emitir un enlace nuevo invalida el anterior; desactivar al usuario
+  también. Cualquier fallo al aceptar da el mismo error genérico. `PUBLIC_URL` es obligatoria en producción.
+- Todo cambio de rol global, membresía o estado activo deja diff en `audit_log` y revoca todas las sesiones del
+  usuario en la misma transacción (motivos `cambio_rol`, `cambio_departamentos`, `desactivacion`,
+  `reactivacion`; al aceptar una invitación, `invitacion`).
 - **Pendiente (sprint de despliegue):** job programado que purgue `login_attempts` con más de 90 días (guarda
   correo e IP, datos personales), `user_sessions` vencidas o revocadas y `login_locks` sin uso en la ventana.
 

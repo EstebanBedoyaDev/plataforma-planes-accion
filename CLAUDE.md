@@ -47,11 +47,13 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
 - Estado actual del repo: dominio puro (`condition.py`, `workflow.py`, `permissions.py`, `dates.py`), importador, modelos, configuración (`app/config.py`, pydantic-settings,
   `apps/api/.env`), sesión (`app/db.py`), Alembic (`apps/api/migrations/`), auth (`app/security.py`,
   `app/deps.py`, `app/services/auth.py`, `app/services/sessions.py`, `app/client_ip.py`, `app/routers/auth.py`),
-  `app/services/audit.py` y el esqueleto de `apps/web` (login, ruta protegida, inicio). `sql/schema_mysql.sql`
+  `app/services/audit.py`, departamentos y usuarios con alta por invitación (`app/services/departments.py`,
+  `users.py`, `invitations.py`, `actors.py`; routers homónimos) y el esqueleto de `apps/web` (login, ruta
+  protegida, inicio). `sql/schema_mysql.sql`
   es solo referencia.
 - `SECRET_KEY` es obligatoria en TODO entorno (mín. 32): nunca una clave fija de respaldo (`ENV` vale
   `development` por defecto). Tests: `tests/conftest.py`; CI: variable del job. `ENV=production` exige además
-  `DATABASE_URL`; el default de `DATABASE_URL` es solo para desarrollo.
+  `DATABASE_URL` y `PUBLIC_URL` (base de los enlaces de invitación); sus defaults son solo para desarrollo.
 - Rutas protegidas: `user: User = Depends(current_user)` (`app/deps.py`); 401 "Sesión no válida o expirada".
   La sesión vive en `user_sessions` (`jti` del JWT): todo cambio que deba cerrar sesiones (desactivar, cambiar
   contraseña, cambios de permisos futuros) llama a `sessions.revoke_all_sessions` en la misma transacción.
@@ -59,8 +61,11 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
   atomicidad del bloqueo en REPEATABLE READ). `TRUSTED_PROXIES` y `LOGIN_TRUSTED_NETWORKS` son requisito del despliegue.
 - Escrituras en `audit_log` solo vía `app/services/audit.record(...)` (sin commit; va en la transacción del cambio).
   Nunca contraseñas, hashes ni tokens en `diff`.
-- Tests de API con BD: SQLite en memoria (`StaticPool`) + `app.dependency_overrides[get_db]` (ver `tests/test_auth.py`).
-- Routers delgados; lógica en `app/domain/` (puro, sin BD) y `app/services/` (con BD).
+- Tests de API con BD: fixtures `db` (SQLite en memoria, `StaticPool`, `dependency_overrides[get_db]`) y
+  `login_as(user)` en `tests/conftest.py`; datos ficticios con `tests/factories.py`.
+- Routers delgados; lógica en `app/domain/` (puro, sin BD) y `app/services/` (con BD). Los servicios lanzan
+  `app/services/errors.py` (`Forbidden`, `NotFound`, `Conflict`, `Invalid`); `app/main.py` los traduce a HTTP.
+  Permisos: `actor_of(user)` (`app/services/actors.py`) → funciones de `permissions.py`.
 - Todo texto visible al usuario en español. Código, nombres de variables y commits en inglés o español,
   pero consistentes dentro de cada archivo.
 - Tests primero para reglas de fechas y transiciones. Usar fechas fijas (`AS_OF = date(2026, 10, 11)`).

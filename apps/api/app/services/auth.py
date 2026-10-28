@@ -1,4 +1,5 @@
-"""Login, bloqueo por intentos fallidos (email+IP y por IP) y gestión de usuarios. Todo intento queda en audit_log.
+"""Login, bloqueo por intentos fallidos (email+IP y por IP), alta por consola y cambio de contraseña.
+Todo intento queda en audit_log. La gestión de usuarios (alta por invitación, roles) está en app/services/users.py.
 
 El email y la IP viven solo en login_attempts (purga a 90 días); audit_log guarda el id del intento y el motivo,
 así el dato personal no queda para siempre en la bitácora.
@@ -10,6 +11,7 @@ verificar la contraseña y registrar el intento no se intercalan con otra petici
 
 import hashlib
 import hmac
+import re
 from datetime import datetime, timedelta
 
 from sqlalchemy import Executable, func, select, text
@@ -31,6 +33,7 @@ MYSQL_LOCK_ERRORS = {1205, 1213}  # lock wait timeout, deadlock
 LOCK_WAIT_SECONDS = 5
 
 MAX_EMAIL_LEN = 190  # users.email / login_attempts.email
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 class InvalidCredentials(Exception):
@@ -130,7 +133,7 @@ def _record_attempt(db: Session, email: str, ip: str, outcome: str, now: datetim
 
 
 def _still_valid(db: Session, user: User) -> bool:
-    """Relee el usuario con bloqueo de fila: si `set_password`/`deactivate_user` confirmaron mientras se verificaba
+    """Relee el usuario con bloqueo de fila: si `set_password` o `users.deactivate` confirmaron mientras se verificaba
     la contraseña, no se crea una sesión que su `revoke_all_sessions` ya no vería."""
     row = db.execute(select(User.password_hash, User.active).where(User.id == user.id).with_for_update()).one()
     return row.password_hash == user.password_hash and row.active
@@ -244,16 +247,4 @@ def set_password(db: Session, user: User, password: str, *, actor_id: int | None
     user.password_hash = hash_password(password)
     audit.record(db, entity="user", entity_id=user.id, event="password_change", user_id=actor_id)
     revoke_all_sessions(db, user.id, actor_id=actor_id, motivo="cambio_contrasena")
-    db.commit()
-
-
-def deactivate_user(db: Session, user: User, *, actor_id: int | None) -> None:
-    """Desactiva al usuario y revoca todas sus sesiones (misma transacción)."""
-    _lock_user_row(db, user)
-    if user.active:
-        user.active = False
-        audit.record(
-            db, entity="user", entity_id=user.id, event="deactivate", user_id=actor_id, diff={"active": [True, False]}
-        )
-    revoke_all_sessions(db, user.id, actor_id=actor_id, motivo="desactivacion")
     db.commit()

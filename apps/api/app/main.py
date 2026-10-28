@@ -1,11 +1,14 @@
 import logging
 from datetime import date
 
-from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi.responses import JSONResponse
 
 from app.config import deployment_warnings, get_settings, plant_today
 from app.importers.excel_plan import ColumnProfile, ImportError_, parse_workbook
-from app.routers import auth
+from app.routers import auth, departments, invitations, users
+from app.services.errors import Conflict, Forbidden, Invalid, NotFound, ServiceError
+from app.services.invitations import InvalidInvitation
 
 MAX_UPLOAD = 10 * 1024 * 1024
 
@@ -22,6 +25,20 @@ log_deployment_warnings()
 
 app = FastAPI(title="Plataforma de Planes de Acción", version="0.1.0")
 app.include_router(auth.router)
+app.include_router(departments.router)
+app.include_router(users.router)
+app.include_router(invitations.router)
+
+# Errores de los servicios -> HTTP. 409 incluye `acciones` cuando hay acciones que impiden el cambio.
+ERROR_STATUS = {Forbidden: 403, NotFound: 404, Conflict: 409, Invalid: 422, InvalidInvitation: 400}
+
+
+@app.exception_handler(ServiceError)
+def service_error(_: Request, exc: ServiceError) -> JSONResponse:
+    content: dict = {"detail": exc.mensaje}
+    if isinstance(exc, Conflict) and exc.acciones:
+        content["acciones"] = exc.acciones
+    return JSONResponse(content, status_code=ERROR_STATUS.get(type(exc), 400))
 
 
 @app.get("/api/v1/health")

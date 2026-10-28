@@ -3,16 +3,13 @@
 La contraseña se pide con getpass (no se muestra al escribir) y nunca se imprime ni se registra.
 """
 
-import re
 import sys
 from getpass import getpass
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.services.auth import EmailAlreadyExists, create_user, normalize_email
-
-MIN_PASSWORD_LEN = 12
-EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+from app.security import MIN_PASSWORD_LEN
+from app.services.auth import EMAIL_RE, EmailAlreadyExists, create_user, normalize_email
 
 
 def _ask_email() -> str:

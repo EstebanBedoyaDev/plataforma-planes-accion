@@ -46,8 +46,8 @@ CREATE TABLE standards (
 CREATE TABLE users (
 	id INTEGER NOT NULL AUTO_INCREMENT, 
 	email VARCHAR(190), 
-	full_name VARCHAR(160) NOT NULL, 
 	password_hash VARCHAR(255), 
+	full_name VARCHAR(160) NOT NULL, 
 	global_role ENUM('admin','coordinador_planta','gerencia','usuario') NOT NULL, 
 	active BOOL NOT NULL, 
 	created_at DATETIME NOT NULL DEFAULT (now()), 
@@ -116,6 +116,23 @@ CREATE TABLE user_departments (
 	CONSTRAINT fk_user_departments_department_id_departments FOREIGN KEY(department_id) REFERENCES departments (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+
+CREATE TABLE user_invitations (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	user_id INTEGER NOT NULL, 
+	token_hash VARCHAR(64) NOT NULL, 
+	created_by INTEGER, 
+	created_at DATETIME NOT NULL, 
+	expires_at DATETIME NOT NULL, 
+	used_at DATETIME, 
+	revoked_at DATETIME, 
+	CONSTRAINT pk_user_invitations PRIMARY KEY (id), 
+	CONSTRAINT fk_user_invitations_user_id_users FOREIGN KEY(user_id) REFERENCES users (id), 
+	CONSTRAINT uq_user_invitations_token_hash UNIQUE (token_hash), 
+	CONSTRAINT fk_user_invitations_created_by_users FOREIGN KEY(created_by) REFERENCES users (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE INDEX ix_user_invitations_user_id ON user_invitations (user_id);
 
 CREATE TABLE user_sessions (
 	id VARCHAR(36) NOT NULL, 

@@ -5,11 +5,20 @@ import pytest
 from freezegun import freeze_time
 from pydantic import ValidationError
 
-from app.config import DEV_DATABASE_URL, Settings, deployment_warnings, get_settings, plant_today, utcnow
+from app.config import (
+    DEV_DATABASE_URL,
+    DEV_PUBLIC_URL,
+    Settings,
+    deployment_warnings,
+    get_settings,
+    plant_today,
+    utcnow,
+)
 
 ENV_VARS = (
     "ENV",
     "DATABASE_URL",
+    "PUBLIC_URL",
     "PLANT_TZ",
     "SECRET_KEY",
     "SESSION_HOURS",
@@ -40,6 +49,7 @@ def test_development_defaults(clean_env):
     s = _settings()
     assert s.env == "development"
     assert s.database_url == DEV_DATABASE_URL
+    assert s.public_url == DEV_PUBLIC_URL
     assert s.plant_tz == "America/Guatemala"
     assert s.session_hours == 8
     assert (s.login_max_attempts, s.login_window_minutes) == (5, 15)
@@ -97,8 +107,21 @@ def test_production_rejects_dev_database_url(clean_env):
 def test_production_ok_with_all_values(clean_env):
     clean_env.setenv("ENV", "production")
     clean_env.setenv("DATABASE_URL", "mysql+pymysql://u:p@db:3306/x")
+    clean_env.setenv("PUBLIC_URL", "https://planes.example.com/")
     clean_env.setenv("SECRET_KEY", "s" * 40)
-    assert _settings().env == "production"
+    s = _settings()
+    assert s.env == "production"
+    assert s.public_url == "https://planes.example.com"  # sin barra final: base de los enlaces
+
+
+@pytest.mark.parametrize("value", [None, DEV_PUBLIC_URL])
+def test_production_requires_public_url(clean_env, value):
+    clean_env.setenv("ENV", "production")
+    clean_env.setenv("DATABASE_URL", "mysql+pymysql://u:p@db:3306/x")
+    if value:
+        clean_env.setenv("PUBLIC_URL", value)
+    with pytest.raises(ValidationError, match="PUBLIC_URL"):
+        _settings()
 
 
 @freeze_time("2026-10-12 03:00:00")  # UTC: ya es 12; en Guatemala (UTC-6) aún es 11
@@ -145,6 +168,7 @@ def test_invalid_network_fails(clean_env, value):
 def test_production_without_trusted_proxies_starts_with_warning(clean_env, caplog):
     clean_env.setenv("ENV", "production")
     clean_env.setenv("DATABASE_URL", "mysql+pymysql://u:p@db:3306/x")
+    clean_env.setenv("PUBLIC_URL", "https://planes.example.com")
     s = _settings()  # arranca igual
     assert any("TRUSTED_PROXIES" in w for w in deployment_warnings(s))
     clean_env.setenv("TRUSTED_PROXIES", "10.9.0.1")
@@ -158,6 +182,7 @@ def test_development_has_no_deployment_warnings(clean_env):
 def test_startup_logs_deployment_warnings(clean_env, caplog):
     clean_env.setenv("ENV", "production")
     clean_env.setenv("DATABASE_URL", "mysql+pymysql://u:p@db:3306/x")
+    clean_env.setenv("PUBLIC_URL", "https://planes.example.com")
     from app.main import log_deployment_warnings
 
     with caplog.at_level(logging.WARNING, logger="app"):

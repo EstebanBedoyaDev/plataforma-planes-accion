@@ -3,9 +3,9 @@
 - Coordinador de planta (global): ve todos los departamentos, gestiona planes y acciones, crea usuarios
   y asigna solo roles de departamento. Es el único que descarga el archivo original del importador.
 - Gerencia (global): consulta todos los departamentos.
-- Admin (global): gestiona usuarios y asigna cualquier rol; ve un departamento solo si tiene membresía
-  en él (para soporte se le da "consulta", que queda en audit_log). No aprueba (ver workflow.py) ni puede
-  ser responsable de acciones.
+- Admin (global): gestiona departamentos y usuarios y asigna cualquier rol; ve los planes de un departamento
+  solo si tiene membresía en él (para soporte se le da "consulta", que queda en audit_log). No aprueba (ver
+  workflow.py) ni puede ser responsable de acciones.
 - Roles de departamento (jefe, responsable, consulta): ven su departamento.
 Un actor inactivo no tiene ningún permiso.
 """
@@ -64,6 +64,11 @@ def can_manage_plans(a: Actor) -> bool:
 
 def can_download_original_file(a: Actor) -> bool:
     return is_plant_coordinator(a)
+
+
+def can_manage_departments(a: Actor) -> bool:
+    """Crear, editar y desactivar departamentos (catálogo; no da acceso a sus planes)."""
+    return _is_admin(a)
 
 
 def can_manage_users(a: Actor) -> bool:
