@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 
 from app.config import deployment_warnings, get_settings, plant_today
 from app.importers.excel_plan import ColumnProfile, ImportError_, parse_workbook
-from app.routers import auth, departments, invitations, users
+from app.routers import actions, auth, departments, invitations, plans, users
 from app.services.errors import Conflict, Forbidden, Invalid, NotFound, ServiceError
 from app.services.invitations import InvalidInvitation
 from app.validation_errors import traducir
@@ -30,16 +30,21 @@ app.include_router(auth.router)
 app.include_router(departments.router)
 app.include_router(users.router)
 app.include_router(invitations.router)
+app.include_router(plans.router)
+app.include_router(actions.router)
 
-# Errores de los servicios -> HTTP. 409 incluye `acciones` cuando hay acciones que impiden el cambio.
+# Errores de los servicios -> HTTP. 409 incluye `acciones` / `planes` cuando hay algo que impide el cambio.
 ERROR_STATUS = {Forbidden: 403, NotFound: 404, Conflict: 409, Invalid: 422, InvalidInvitation: 400}
 
 
 @app.exception_handler(ServiceError)
 def service_error(_: Request, exc: ServiceError) -> JSONResponse:
     content: dict = {"detail": exc.mensaje}
-    if isinstance(exc, Conflict) and exc.acciones:
-        content["acciones"] = exc.acciones
+    if isinstance(exc, Conflict):
+        if exc.acciones:
+            content["acciones"] = exc.acciones
+        if exc.planes:
+            content["planes"] = exc.planes
     return JSONResponse(content, status_code=ERROR_STATUS.get(type(exc), 400))
 
 

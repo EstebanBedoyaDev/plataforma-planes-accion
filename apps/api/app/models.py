@@ -211,6 +211,7 @@ class Action(TimestampMixin, Base):
     parent_action_id: Mapped[int | None] = mapped_column(ForeignKey("actions.id"))
 
     plan: Mapped[Plan] = relationship(back_populates="actions")
+    responsible: Mapped[User | None] = relationship(foreign_keys=[responsible_id])
     evidences: Mapped[list[Evidence]] = relationship(back_populates="action")
 
 

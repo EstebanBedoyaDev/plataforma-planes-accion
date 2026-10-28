@@ -1,0 +1,183 @@
+"""Planes (docs/reglas-negocio.md §2): solo el coordinador de planta los crea y edita; cada cambio deja diff en
+audit_log. Los planes no se borran.
+
+- Estados: borrador -> activo -> cerrado, y cerrado -> activo con motivo (app/domain/plans.py).
+- Cerrar exige que todas las acciones estén completadas o canceladas (409 con la lista).
+- Un plan cerrado está congelado: solo se puede reabrir. El departamento no cambia tras crear el plan.
+- Listado y detalle: `can_view_department`. Un plan que el actor no puede ver responde 404 (no revela que existe).
+
+Orden de bloqueos: departamento -> plan -> acciones (el mismo que siguen actions.py y departments.py).
+"""
+
+from collections.abc import Mapping
+from datetime import date
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.domain import permissions as p
+from app.domain.condition import Status
+from app.domain.plans import PlanStatus, PlanTransitionError, check_plan_transition, requires_reason
+from app.models import Action, Audit, Department, Plan, User
+from app.services import audit
+from app.services.actors import actor_of
+from app.services.errors import Conflict, Forbidden, Invalid, NotFound
+
+FIELDS = ("title", "start_date", "audit_id", "status")
+NOT_FOUND = "Plan no encontrado"
+CLOSED = "El plan está cerrado: para cambiarlo, primero reábrelo"
+
+
+def _require_manage(actor: User) -> None:
+    if not p.can_manage_plans(actor_of(actor)):
+        raise Forbidden
+
+
+def as_json(value: object) -> object:
+    """Valor apto para el diff de audit_log (JSON): fechas en ISO."""
+    return value.isoformat() if isinstance(value, date) else value
+
+
+def reason_or_none(reason: str | None) -> str | None:
+    return (reason or "").strip() or None
+
+
+def action_ref(a: Action, plan: Plan) -> dict:
+    return {"id": a.id, "plan_id": plan.id, "plan": plan.title, "seq": a.seq}
+
+
+def _clean(db: Session, field: str, value: object) -> object:
+    if field == "title":
+        title = str(value or "").strip()
+        if not title:
+            raise Invalid("El título es obligatorio")
+        return title
+    if field == "start_date" and value is None:
+        raise Invalid("La fecha de inicio es obligatoria")
+    if field == "audit_id" and value is not None and db.get(Audit, value) is None:
+        raise Invalid("La auditoría indicada no existe")
+    if field == "status":
+        try:
+            return PlanStatus(value).value
+        except ValueError as e:
+            raise Invalid("Estado de plan no válido") from e
+    return value
+
+
+def _active_department(db: Session, department_id: int) -> Department:
+    dept = db.get(
+        Department, department_id, with_for_update=True, populate_existing=True
+    )  # una desactivación simultánea espera
+    if dept is None or not dept.active:
+        raise Invalid("El departamento no existe o está inactivo")
+    return dept
+
+
+# ---------- consulta ----------
+
+
+def list_visible(db: Session, actor: User) -> list[Plan]:
+    a = actor_of(actor)
+    plans = db.scalars(select(Plan).order_by(Plan.start_date.desc(), Plan.id.desc()))
+    return [plan for plan in plans if p.can_view_department(a, plan.department_id)]
+
+
+def get(db: Session, actor: User, plan_id: int) -> Plan:
+    plan = db.get(Plan, plan_id)
+    if plan is None or not p.can_view_department(actor_of(actor), plan.department_id):
+        raise NotFound(NOT_FOUND)
+    return plan
+
+
+# ---------- alta ----------
+
+
+def create(
+    db: Session,
+    actor: User,
+    *,
+    department_id: int,
+    title: str,
+    start_date: date,
+    audit_id: int | None = None,
+    status: str = PlanStatus.ACTIVO,
+) -> Plan:
+    _require_manage(actor)
+    values = {f: _clean(db, f, v) for f, v in {"title": title, "start_date": start_date, "audit_id": audit_id}.items()}
+    values["status"] = _clean(db, "status", status)
+    if values["status"] == PlanStatus.CERRADO:
+        raise Invalid("Un plan nuevo empieza en borrador o activo")
+    _active_department(db, department_id)
+    plan = Plan(department_id=department_id, **values)
+    db.add(plan)
+    db.flush()
+    audit.record(
+        db,
+        entity="plan",
+        entity_id=plan.id,
+        event="create",
+        user_id=actor.id,
+        diff={"department_id": [None, department_id], **{f: [None, as_json(v)] for f, v in values.items()}},
+    )
+    db.commit()
+    return plan
+
+
+# ---------- cambios ----------
+
+
+def _ensure_all_actions_closed(db: Session, plan: Plan) -> None:
+    rows = db.scalars(select(Action).where(Action.plan_id == plan.id).order_by(Action.seq).with_for_update()).all()
+    open_ = [a for a in rows if a.status not in (Status.COMPLETADA, Status.CANCELADA)]
+    if open_:
+        raise Conflict(
+            f"El plan tiene {len(open_)} acciones sin completar ni cancelar. Ciérralas antes de cerrar el plan.",
+            acciones=[action_ref(a, plan) for a in open_],
+        )
+
+
+def update(db: Session, actor: User, plan_id: int, changes: Mapping[str, object], *, reason: str | None = None) -> Plan:
+    """`changes` solo con los campos enviados (FIELDS). Sin cambios efectivos no se audita nada.
+
+    `reason` (motivo) es obligatorio para reabrir un plan cerrado y queda en el diff.
+    """
+    _require_manage(actor)
+    if unknown := set(changes) - set(FIELDS):
+        raise Invalid(f"Campos no editables: {', '.join(sorted(unknown))}")
+    plan = db.get(Plan, plan_id)
+    if plan is None:
+        raise NotFound(NOT_FOUND)
+    dept = db.get(Department, plan.department_id, with_for_update=True, populate_existing=True)
+    db.refresh(plan, with_for_update=True)
+
+    new: dict[str, object] = {}
+    for field in FIELDS:
+        if field in changes and (value := _clean(db, field, changes[field])) != getattr(plan, field):
+            new[field] = value
+    if not new:
+        return plan
+    diff: dict[str, object] = {f: [as_json(getattr(plan, f)), as_json(v)] for f, v in new.items()}
+
+    current = PlanStatus(plan.status)
+    if "status" in new:
+        target = PlanStatus(new["status"])
+        try:
+            check_plan_transition(current, target)
+        except PlanTransitionError as e:
+            raise Invalid(str(e)) from e
+        if requires_reason(current, target):
+            if (motivo := reason_or_none(reason)) is None:
+                raise Invalid("Para reabrir un plan cerrado indica el motivo")
+            if not dept.active:
+                raise Conflict("El departamento del plan está inactivo: no se puede reabrir")
+            diff["motivo"] = motivo
+        if target == PlanStatus.CERRADO:
+            _ensure_all_actions_closed(db, plan)
+    elif current == PlanStatus.CERRADO:
+        raise Conflict(CLOSED)
+
+    for field, value in new.items():
+        setattr(plan, field, value)
+    audit.record(db, entity="plan", entity_id=plan.id, event="update", user_id=actor.id, diff=diff)
+    db.commit()
+    return plan

@@ -50,6 +50,9 @@ Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora
 - **Coordinador de planta** lo pueden tener **una o más personas** (titular y suplente). **Cualquier**
   coordinador de planta actúa en todos los departamentos, **excepto sobre sus propias acciones**: esas las
   gestiona otro coordinador de planta.
+  Eso incluye editar sus campos (hallazgo, fechas, prioridad, responsable…) y asignárselas: un coordinador no
+  se asigna una acción a sí mismo ni edita una de la que es responsable; sí actualiza su avance como responsable
+  (`can_edit_action`, `can_update_progress` en `app/domain/permissions.py`).
 - Con esto se resuelve quién aprueba cuando el titular está ausente (el suplente) y quién aprueba las acciones
   del propio coordinador (el otro), **sujeto a que el cliente nombre al suplente** (PENDIENTE, ver
   `plan-trabajo.md`). Mientras haya un solo coordinador de planta, sus propias acciones no se pueden aprobar,
@@ -67,7 +70,8 @@ Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora
 - **No se desactiva a nadie, ni se le quita una membresía, ni se le cambia el rol global** (p. ej. a admin, o de
   coordinador de planta a `usuario`) si con el cambio ya no podría ser responsable de alguna de sus acciones
   abiertas (pendiente, en progreso o en revisión). El error lista esas acciones: primero se reasignan.
-- **Departamentos:** solo el admin los crea, edita y desactiva (con diff en `audit_log`). El admin ve el catálogo
+- **Departamentos:** solo el admin los crea, edita y desactiva (con diff en `audit_log`). No se desactiva un departamento
+  con planes en borrador o activos, ni con acciones abiertas: el error (409) lista esos planes y acciones. El admin ve el catálogo
   completo de departamentos (también los inactivos) para gestionarlo; eso no le da acceso a sus planes. Los demás
   ven los departamentos activos que les permite `can_view_department`.
 - Reglas implementadas en `app/domain/permissions.py` (puro) y aplicadas en `app/services/users.py` y
@@ -96,6 +100,19 @@ Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora
 - **No se cambia el responsable de una acción `en_revision`**: primero se rechaza (vuelve a `en_progreso`) y
   luego se reasigna.
 - El responsable puede devolver una acción de `en_progreso` a `pendiente`.
+- **Las acciones y los planes no se borran** (no hay endpoint DELETE): una acción que ya no aplica se
+  **cancela** (con comentario), así el historial y `audit_log` quedan completos.
+- El responsable de una acción solo actualiza su **avance** (`progress_pct`, 0–100), que no cambia el estado; el
+  resto de campos los edita un coordinador de planta (que no sea el responsable).
+- Acciones **completadas o canceladas** y cualquier acción de un **plan cerrado** no se editan (409): primero se
+  reabre o reactiva la acción, o se reabre el plan.
+
+### 2.3 Estado del plan
+`borrador → activo → cerrado`, y `cerrado → activo` (reapertura). Nada vuelve a `borrador`; cualquier otro cambio
+se rechaza. Lo cambia solo un coordinador de planta (`app/domain/plans.py`, `app/services/plans.py`).
+- **Cerrar** exige que todas sus acciones estén completadas o canceladas; si no, el error (409) las lista.
+- **Reabrir** exige motivo, que queda en el diff de `audit_log`; no se reabre un plan de un departamento inactivo.
+- El departamento de un plan no cambia después de crearlo.
 
 ## 3. Condición (la calcula el sistema, no se guarda)
 | Condición | Regla |

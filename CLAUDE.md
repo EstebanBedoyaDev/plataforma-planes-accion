@@ -48,7 +48,8 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
   `apps/api/.env`), sesión (`app/db.py`), Alembic (`apps/api/migrations/`), auth (`app/security.py`,
   `app/deps.py`, `app/services/auth.py`, `app/services/sessions.py`, `app/client_ip.py`, `app/routers/auth.py`),
   `app/services/audit.py`, departamentos y usuarios con alta por invitación (`app/services/departments.py`,
-  `users.py`, `invitations.py`, `actors.py`; routers homónimos) y el esqueleto de `apps/web` (login, ruta
+  `users.py`, `invitations.py`, `actors.py`; routers homónimos), planes y acciones sin cambios de estado
+  (`app/domain/plans.py`, `app/services/plans.py`, `actions.py`; routers homónimos) y el esqueleto de `apps/web` (login, ruta
   protegida, inicio). `sql/schema_mysql.sql`
   es solo referencia.
 - `SECRET_KEY` es obligatoria en TODO entorno (mín. 32): nunca una clave fija de respaldo (`ENV` vale

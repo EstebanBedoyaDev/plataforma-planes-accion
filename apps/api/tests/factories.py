@@ -44,15 +44,30 @@ def user(
     return u
 
 
-def action(db: Session, department: Department, responsible: User, status: Status = Status.PENDIENTE) -> Action:
-    plan = Plan(department_id=department.id, title=f"Plan {department.code}", start_date=AS_OF)
-    db.add(plan)
-    db.flush()
+def plan(db: Session, department: Department, *, status: str = "activo") -> Plan:
+    p = Plan(department_id=department.id, title=f"Plan {department.code}", start_date=AS_OF, status=status)
+    db.add(p)
+    db.commit()
+    return p
+
+
+def action(
+    db: Session,
+    department: Department,
+    responsible: User | None,
+    status: Status = Status.PENDIENTE,
+    *,
+    plan: Plan | None = None,
+) -> Action:
+    if plan is None:
+        plan = Plan(department_id=department.id, title=f"Plan {department.code}", start_date=AS_OF)
+        db.add(plan)
+        db.flush()
     a = Action(
         plan_id=plan.id,
         seq=next(_seq),
         action_text="Actualizar el procedimiento",
-        responsible_id=responsible.id,
+        responsible_id=responsible.id if responsible else None,
         due_date=AS_OF,
         original_due_date=AS_OF,
         status=status,
