@@ -2,6 +2,7 @@ import logging
 from datetime import date
 
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.config import deployment_warnings, get_settings, plant_today
@@ -9,6 +10,7 @@ from app.importers.excel_plan import ColumnProfile, ImportError_, parse_workbook
 from app.routers import auth, departments, invitations, users
 from app.services.errors import Conflict, Forbidden, Invalid, NotFound, ServiceError
 from app.services.invitations import InvalidInvitation
+from app.validation_errors import traducir
 
 MAX_UPLOAD = 10 * 1024 * 1024
 
@@ -39,6 +41,14 @@ def service_error(_: Request, exc: ServiceError) -> JSONResponse:
     if isinstance(exc, Conflict) and exc.acciones:
         content["acciones"] = exc.acciones
     return JSONResponse(content, status_code=ERROR_STATUS.get(type(exc), 400))
+
+
+# Validación de la petición -> 422 en español, sin devolver nunca el valor recibido (app/validation_errors.py).
+async def validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
+    return JSONResponse({"mensaje": "Datos no válidos", "errores": traducir(exc.errors())}, status_code=422)
+
+
+app.add_exception_handler(RequestValidationError, validation_error)
 
 
 @app.get("/api/v1/health")

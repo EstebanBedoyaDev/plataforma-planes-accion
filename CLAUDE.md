@@ -71,6 +71,11 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
 - Tests primero para reglas de fechas y transiciones. Usar fechas fijas (`AS_OF = date(2026, 10, 11)`).
 - Migraciones con Alembic; nunca editar una migración ya aplicada en otro entorno. Revisar siempre la autogenerada:
   en MySQL el `downgrade` no debe hacer `drop_index` de índices que sostienen FKs (error 1553).
+- 422 de validación: `{"mensaje": "Datos no válidos", "errores": [{"campo", "detalle"}]}` (`app/validation_errors.py`);
+  nunca devolver el valor recibido. Validadores propios lanzan `ReglaInvalida` (texto en español, sin el valor);
+  cualquier otro `ValueError` sale como "Valor no válido". Errores de servicio (`Invalid` incluido, también 422) y
+  del importador siguen como `{"detail": ...}`: no todo 422 trae `errores`. Formularios: marcar campos con
+  `ApiError.errores` (`apps/web/src/api.ts`).
 - Evidencias: nombre en disco = UUID, validar MIME y tamaño, servir solo por endpoint autorizado.
 - Datos personales (salud, maternidad): mínimo necesario, nunca en logs ni en correos.
 
