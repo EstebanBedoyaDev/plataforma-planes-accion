@@ -11,6 +11,7 @@ from app.models import User
 from app.routers.auth import DepartmentRoleOut
 from app.services import invitations
 from app.services import users as service
+from app.validation_errors import ReglaInvalida
 
 router = APIRouter(prefix="/api/v1/users", tags=["usuarios"])
 
@@ -64,7 +65,7 @@ def _as_mapping(items: list[MembershipIn]) -> dict[int, DeptRole]:
 
 def _no_repeated_departments(items: list[MembershipIn]) -> list[MembershipIn]:
     if len({m.departamento_id for m in items}) != len(items):
-        raise ValueError("Un departamento aparece más de una vez")
+        raise ReglaInvalida("Un departamento aparece más de una vez")
     return items
 
 
