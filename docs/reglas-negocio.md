@@ -96,10 +96,25 @@ Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora
 - **Nadie aprueba, rechaza, cancela, reabre ni reactiva su propia acción** (también los coordinadores de
   planta). Propia = el actor es el responsable actual de la acción.
 - Además, **no aprueba ni rechaza quien subió cualquier evidencia de la acción** (en cualquier ciclo, incluidas
-  las rechazadas), aunque no sea el responsable.
+  las rechazadas), aunque no sea el responsable. Tampoco la **cancela mientras tenga evidencia pendiente**, porque
+  cancelar la rechaza (ver abajo); sin evidencia pendiente sí puede cancelarla.
 - **No se cambia el responsable de una acción `en_revision`**: primero se rechaza (vuelve a `en_progreso`) y
   luego se reasigna.
 - El responsable puede devolver una acción de `en_progreso` a `pendiente`.
+- Las transiciones no reservadas (`pendiente ↔ en_progreso`, `→ en_revision`) las hace **solo el responsable
+  actual** de la acción (403 a cualquier otro, también a un coordinador de planta). Una acción **sin responsable**
+  no avanza (409): primero se asigna.
+- **Solo cambian de estado las acciones de un plan activo**: en un plan `borrador` o `cerrado`, 409.
+- Toda transición con comentario (obligatorio u opcional, p. ej. al aprobar) lo guarda en `comments` y en el diff
+  de `audit_log` (evento `transition`), en la misma transacción.
+- Efectos sobre las evidencias (cada cambio con su entrada `evidence`/`review` en `audit_log`): **aprobar** pasa
+  las pendientes a `aprobada`; **rechazar** las pasa a `rechazada` con el comentario; **cancelar** (desde cualquier
+  estado) las pasa a `rechazada` ("Acción cancelada: " + motivo), así al reactivarla una evidencia vieja no
+  cuenta como pendiente.
+- **Reactivar o reabrir** revalida al responsable (`can_be_responsible`, leído con bloqueo): una acción cerrada no
+  impide desactivar a su responsable ni quitarle la membresía. Si ya no puede serlo, la acción vuelve **sin
+  responsable** (`responsible_id` en el diff) y un coordinador de planta la reasigna.
+  Implementado en `app/services/actions.py` (`transition`).
 - **Las acciones y los planes no se borran** (no hay endpoint DELETE): una acción que ya no aplica se
   **cancela** (con comentario), así el historial y `audit_log` quedan completos.
 - El responsable de una acción solo actualiza su **avance** (`progress_pct`, 0–100), que no cambia el estado; el
@@ -126,6 +141,11 @@ se rechaza. Lo cambia solo un coordinador de planta (`app/domain/plans.py`, `app
 | `al_dia` | resto |
 
 `completed_at` = fecha de envío de la evidencia que fue aprobada (la demora del revisor no penaliza) ❓.
+- Enviar a revisión fija `submitted_at` = hoy en la planta. Aprobar fija `completed_at` = `submitted_at`.
+  Rechazar y cancelar en revisión vacían `submitted_at`; reabrir vacía `submitted_at` y `completed_at`; cancelar
+  (fuera de revisión) y reactivar no tocan fechas.
+- ❓ **Provisional (revisar en S3):** una acción importada ya `en_revision` sin `submitted_at` se aprueba con
+  `completed_at` = hoy (fecha de la aprobación).
 
 **PENDIENTE — umbral de "por vencer".** Propuesta al cliente: avisos a **15 y a 3 días** del vencimiento. Falta
 decidir si `por_vencer` empieza a 15 días y qué cambia a 3 (¿solo el aviso por correo o también la condición?) y

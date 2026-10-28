@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.config import plant_today
 from app.db import get_db
 from app.deps import current_user
+from app.domain.condition import Status
 from app.domain.dates import shortcut_due_date
 from app.models import Action, User
 from app.services import actions as service
@@ -18,6 +19,7 @@ router = APIRouter(tags=["acciones"])
 FindingType = Literal["nc_mayor", "nc_menor", "observacion", "nc_interna", "mejora"]
 Priority = Literal["alta", "media", "baja"]
 Months = Literal[1, 2, 3]
+Target = Literal["pendiente", "en_progreso", "en_revision", "completada", "cancelada"]
 
 # Nombre del campo en la API -> columna del modelo
 API_FIELDS = {
@@ -54,6 +56,8 @@ class ActionOut(BaseModel):
     fecha_limite_original: date
     estado: str
     avance: int | None
+    fecha_envio: date | None
+    fecha_cierre: date | None
 
     @classmethod
     def of(cls, a: Action) -> "ActionOut":
@@ -72,6 +76,8 @@ class ActionOut(BaseModel):
             fecha_limite_original=a.original_due_date,
             estado=a.status,
             avance=a.progress_pct,
+            fecha_envio=a.submitted_at,
+            fecha_cierre=a.completed_at,
         )
 
 
@@ -113,6 +119,13 @@ class ProgressIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     avance: int = Field(ge=0, le=100)
+
+
+class TransitionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    destino: Target
+    comentario: str | None = Field(None, max_length=2000)  # obligatorio al rechazar, cancelar, reabrir y reactivar
 
 
 class ShortcutOut(BaseModel):
@@ -166,3 +179,11 @@ def update_progress(
     action_id: int, body: ProgressIn, user: User = Depends(current_user), db: Session = Depends(get_db)
 ) -> ActionOut:
     return ActionOut.of(service.update_progress(db, user, action_id, body.avance))
+
+
+@router.post("/api/v1/actions/{action_id}/transicion")
+def transition_action(
+    action_id: int, body: TransitionIn, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> ActionOut:
+    action = service.transition(db, user, action_id, Status(body.destino), comment=body.comentario, today=plant_today())
+    return ActionOut.of(action)

@@ -72,6 +72,20 @@ def test_evidence_uploader_can_still_cancel_reopen_reactivate(cur, tgt):
     ok(cur, tgt, is_plant_coordinator=True, actor_uploaded_any_evidence=True, comment="motivo")
 
 
+@pytest.mark.parametrize(("cur", "tgt"), CANCELS)
+def test_evidence_uploader_cannot_cancel_with_pending_evidence(cur, tgt):
+    # Cancelar rechaza las evidencias pendientes: quien subió evidencia no lo hace.
+    with pytest.raises(TransitionError, match="subió evidencia"):
+        ok(
+            cur,
+            tgt,
+            is_plant_coordinator=True,
+            actor_uploaded_any_evidence=True,
+            has_pending_evidence=True,
+            comment="m",
+        )
+
+
 def test_rejection_requires_comment():
     for blank in (None, "", "   "):
         with pytest.raises(TransitionError, match="comentario"):
