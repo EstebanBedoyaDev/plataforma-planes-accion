@@ -3,9 +3,10 @@
 responsable: pendiente -> en_progreso -> en_revision (al subir evidencia)
 coordinador de planta: en_revision -> completada (aprueba) | en_progreso (rechaza)
 coordinador de planta: cualquier estado abierto -> cancelada; reabre y reactiva (con motivo)
-Nadie hace esas transiciones sobre su propia acción, y quien subió evidencia de la acción no la aprueba ni la rechaza.
-Las transiciones no reservadas no comprueban quién las hace: el servicio de acciones valida que el actor sea el
-responsable (S1 · PR 3).
+Nadie hace esas transiciones sobre su propia acción, y quien subió evidencia de la acción no la aprueba, no la
+rechaza ni la cancela mientras tenga evidencia pendiente (cancelar la rechazaría).
+Las transiciones no reservadas no comprueban quién las hace: el servicio de acciones (`actions.transition`)
+valida que el actor sea el responsable.
 """
 
 from __future__ import annotations
@@ -45,7 +46,11 @@ REQUIRES_COMMENT: set[tuple[Status, Status]] = {
 
 
 class TransitionError(ValueError):
-    pass
+    """La transición no es válida (no permitida, falta evidencia o comentario): 422 en la API."""
+
+
+class TransitionForbidden(TransitionError):
+    """El actor no puede hacer esta transición (rol, acción propia, subió evidencia): 403 en la API."""
 
 
 def check_transition(
@@ -62,11 +67,15 @@ def check_transition(
         raise TransitionError(f"Transición no permitida: {current} -> {target}")
     reserved = (current, target) in PLANT_COORDINATOR_ONLY
     if reserved and not is_plant_coordinator:
-        raise TransitionError("Solo un coordinador de planta puede hacer esta transición")
+        raise TransitionForbidden("Solo un coordinador de planta puede hacer esta transición")
     if reserved and actor_is_responsible:
-        raise TransitionError("Nadie puede aprobar, rechazar, cancelar, reabrir ni reactivar su propia acción")
-    if (current, target) in REVIEW and actor_uploaded_any_evidence:
-        raise TransitionError("Quien subió evidencia de esta acción no puede aprobarla ni rechazarla")
+        raise TransitionForbidden("Nadie puede aprobar, rechazar, cancelar, reabrir ni reactivar su propia acción")
+    # Cancelar con evidencia pendiente la rechaza (app/services/actions.py): cuenta como revisión.
+    reviews_evidence = (current, target) in REVIEW or (target == Status.CANCELADA and has_pending_evidence)
+    if reviews_evidence and actor_uploaded_any_evidence:
+        raise TransitionForbidden(
+            "Quien subió evidencia de esta acción no puede aprobarla, rechazarla ni cancelarla con evidencia pendiente"
+        )
     if target == Status.EN_REVISION and not has_pending_evidence:
         raise TransitionError("Para enviar a revisión hay que adjuntar al menos una evidencia")
     if (current, target) in REQUIRES_COMMENT and not (comment and comment.strip()):

@@ -1,6 +1,5 @@
 """Acciones (docs/reglas-negocio.md §1, §1.1 y §2): alta y edición por el coordinador de planta; el responsable
-solo actualiza el avance de las suyas. Cada cambio deja diff en audit_log. Las acciones no se borran (se cancelan,
-PR 4b); los cambios de estado no van aquí.
+solo actualiza el avance de las suyas. Cada cambio deja diff en audit_log. Las acciones no se borran: se cancelan.
 
 - `seq` = siguiente del plan, con el plan bloqueado (FOR UPDATE): dos altas simultáneas no chocan.
 - Plazo: `due_date` explícita o atajo +1/+2/+3 meses (app/domain/dates.py) desde `start_date` o `today` (hoy en
@@ -10,8 +9,15 @@ PR 4b); los cambios de estado no van aquí.
   coordinador no se asigna acciones ni edita las suyas: las gestiona otro coordinador (`can_edit_action`).
 - Acciones completadas o canceladas y las de un plan cerrado están congeladas (409).
 
-Orden de bloqueos: plan -> candidato a responsable (usuario y membresías) -> acción. Es compatible con el de
-users.py (usuario -> sus acciones) y con el de plans.py / departments.py (departamento -> plan -> acciones).
+- Cambios de estado (`transition`): reglas en app/domain/workflow.py; solo en planes activos. Las transiciones no
+  reservadas las hace solo el responsable actual. Fechas (§3): enviar fija `submitted_at` = hoy; aprobar fija
+  `completed_at` = `submitted_at` (la demora del revisor no penaliza); rechazar, cancelar en revisión y reabrir
+  vacían las fechas que correspondan. Aprobar, rechazar o cancelar resuelve las evidencias pendientes. Reactivar o
+  reabrir deja la acción sin responsable si el suyo ya no puede serlo (inactivo, sin membresía, admin).
+
+Orden de bloqueos: plan -> candidato a responsable (usuario y membresías) -> acción -> sus evidencias. Es
+compatible con el de users.py (usuario -> sus acciones) y con el de plans.py / departments.py (departamento -> plan
+-> acciones). La subida de evidencias (S4) debe bloquear plan -> acción antes de insertar.
 """
 
 from collections.abc import Mapping
@@ -21,11 +27,13 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.config import utcnow
 from app.domain import permissions as p
 from app.domain.condition import Status
 from app.domain.dates import shortcut_due_date
 from app.domain.plans import PlanStatus
-from app.models import Action, Plan, User, UserDepartment
+from app.domain.workflow import ALLOWED, PLANT_COORDINATOR_ONLY, TransitionError, TransitionForbidden, check_transition
+from app.models import Action, Comment, Evidence, Plan, User, UserDepartment
 from app.services import audit
 from app.services.actors import actor_of
 from app.services.errors import Conflict, Forbidden, Invalid, NotFound
@@ -44,6 +52,8 @@ FIELDS = (
 FINDING_TYPES = ("nc_mayor", "nc_menor", "observacion", "nc_interna", "mejora")
 PRIORITIES = ("alta", "media", "baja")
 NOT_FOUND = "Acción no encontrada"
+# Reactivar y reabrir: vuelven a abrir la acción, con su responsable revalidado
+REVIVE = {(Status.CANCELADA, Status.PENDIENTE), (Status.COMPLETADA, Status.EN_PROGRESO)}
 SELF_ASSIGN = "No puedes asignarte una acción: la asigna y la gestiona otro coordinador de planta"
 
 
@@ -69,24 +79,31 @@ def _check_dates(start_date: date | None, due_date: date) -> None:
         raise Invalid("La fecha de inicio no puede ser posterior a la fecha límite")
 
 
-def _check_responsible(db: Session, actor: User, candidate_id: int | None, department_id: int) -> None:
-    """Valida el candidato leído con bloqueo: una desactivación o un cambio de membresía simultáneo espera."""
-    if candidate_id is None:
-        return
-    if candidate_id == actor.id:
-        raise Forbidden(SELF_ASSIGN)
+def _lock_candidate(db: Session, user_id: int) -> p.Actor | None:
+    """El usuario y sus membresías leídos con bloqueo: una desactivación o un cambio de membresía simultáneo espera."""
     candidate = db.scalar(
-        select(User).where(User.id == candidate_id).with_for_update().execution_options(populate_existing=True)
+        select(User).where(User.id == user_id).with_for_update().execution_options(populate_existing=True)
     )
     if candidate is None:
-        raise Invalid("El responsable indicado no existe")
+        return None
     memberships = db.scalars(
         select(UserDepartment)
         .where(UserDepartment.user_id == candidate.id)
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    resulting = actor_of(candidate, memberships={m.department_id: m.role for m in memberships})
+    return actor_of(candidate, memberships={m.department_id: m.role for m in memberships})
+
+
+def _check_responsible(db: Session, actor: User, candidate_id: int | None, department_id: int) -> None:
+    """Valida el candidato leído con bloqueo (`_lock_candidate`)."""
+    if candidate_id is None:
+        return
+    if candidate_id == actor.id:
+        raise Forbidden(SELF_ASSIGN)
+    resulting = _lock_candidate(db, candidate_id)
+    if resulting is None:
+        raise Invalid("El responsable indicado no existe")
     if not p.can_be_responsible(resulting, department_id):
         raise Invalid(
             "El responsable debe ser un usuario activo del departamento del plan o un coordinador de planta "
@@ -250,5 +267,121 @@ def update_progress(db: Session, actor: User, action_id: int, progress_pct: int)
     diff = {"progress_pct": [action.progress_pct, progress_pct]}
     action.progress_pct = progress_pct
     audit.record(db, entity="action", entity_id=action.id, event="progress", user_id=actor.id, diff=diff)
+    db.commit()
+    return action
+
+
+# ---------- estado ----------
+
+
+def _review_pending(
+    db: Session, actor: User, action: Action, evidences: list[Evidence], outcome: str, comment: str | None
+) -> None:
+    """Resuelve las evidencias pendientes del ciclo actual (aprobada o rechazada), con su entrada en audit_log."""
+    now = utcnow()
+    for ev in evidences:
+        if ev.review_status != "pendiente":
+            continue
+        ev.review_status, ev.reviewed_by, ev.reviewed_at = outcome, actor.id, now
+        diff: dict[str, object] = {
+            "action_id": action.id,
+            "review_status": ["pendiente", outcome],
+            "reviewed_by": [None, actor.id],
+        }
+        if comment is not None:
+            diff["review_comment"] = [ev.review_comment, comment]
+            ev.review_comment = comment
+        audit.record(db, entity="evidence", entity_id=ev.id, event="review", user_id=actor.id, diff=diff)
+
+
+def transition(db: Session, actor: User, action_id: int, target: Status, *, comment: str | None, today: date) -> Action:
+    """Cambia el estado de la acción. `today` = hoy en la planta (lo pasa el router). Con commit."""
+    comment = reason_or_none(comment)
+    action = db.get(Action, action_id)
+    if action is None:
+        raise NotFound(NOT_FOUND)
+    plan = db.get(Plan, action.plan_id, with_for_update=True, populate_existing=True)
+    # Reactivar o reabrir: el responsable pudo dejar de ser válido mientras la acción estaba cerrada (las cerradas no
+    # frenan desactivaciones ni cambios de membresía). Se valida antes de bloquear la acción (orden de bloqueos).
+    checked_id, still_valid = None, True
+    if (action.status, target) in REVIVE and action.responsible_id is not None:
+        checked_id = action.responsible_id
+        candidate = _lock_candidate(db, checked_id)
+        still_valid = candidate is not None and p.can_be_responsible(candidate, plan.department_id)
+    db.refresh(action, with_for_update=True)
+    if (action.status, target) in REVIVE and action.responsible_id not in (None, checked_id):
+        raise Conflict("La acción cambió mientras se procesaba; vuelve a intentarlo")
+    a, own = actor_of(actor), action.responsible_id == actor.id
+    if not own and not p.can_view_department(a, plan.department_id):
+        raise NotFound(NOT_FOUND)  # como en plans.get: no revela que existe
+    current = action.status
+    if target not in ALLOWED[current]:
+        raise Invalid(f"Transición no permitida: {current} -> {target}")
+    if (current, target) not in PLANT_COORDINATOR_ONLY:
+        if action.responsible_id is None:
+            raise Conflict("La acción no tiene responsable: primero asígnala")
+        if not own:
+            raise Forbidden("Solo el responsable de la acción puede cambiar su estado")
+
+    evidences = list(
+        db.scalars(
+            select(Evidence)
+            .where(Evidence.action_id == action.id)
+            .order_by(Evidence.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    )
+    try:
+        check_transition(
+            current,
+            target,
+            is_plant_coordinator=p.is_plant_coordinator(a),
+            has_pending_evidence=any(ev.review_status == "pendiente" for ev in evidences),
+            comment=comment,
+            actor_is_responsible=own,
+            actor_uploaded_any_evidence=any(ev.uploaded_by == actor.id for ev in evidences),
+        )
+    except TransitionForbidden as e:
+        raise Forbidden(str(e)) from e
+    except TransitionError as e:
+        raise Invalid(str(e)) from e
+    if plan.status != PlanStatus.ACTIVO:  # después del permiso, como en `_ensure_can_edit`
+        raise Conflict("Solo se cambia el estado de las acciones de un plan activo")
+
+    dates: dict[str, date | None] = {}  # fechas de negocio (§3)
+    if target == Status.EN_REVISION:
+        dates["submitted_at"] = today
+    elif (current, target) == (Status.EN_REVISION, Status.COMPLETADA):
+        # Importadas ya en revisión pueden no tener fecha de envío: se usa hoy (§3, a revisar en S3).
+        dates["completed_at"] = action.submitted_at or today
+        _review_pending(db, actor, action, evidences, "aprobada", None)
+    elif target == Status.CANCELADA:  # una evidencia pendiente no debe contar al reactivar
+        if current == Status.EN_REVISION:
+            dates["submitted_at"] = None
+        _review_pending(db, actor, action, evidences, "rechazada", f"Acción cancelada: {comment}")
+    elif current == Status.EN_REVISION:  # rechazo (-> en_progreso)
+        dates["submitted_at"] = None
+        _review_pending(db, actor, action, evidences, "rechazada", comment)
+    elif current == Status.COMPLETADA:  # reapertura
+        dates["completed_at"] = None
+        dates["submitted_at"] = None
+    changes: dict[str, object] = dict(dates)
+    if not still_valid:  # queda sin responsable: el coordinador la reasigna
+        changes["responsible_id"] = None
+
+    diff: dict[str, object] = {"status": [current.value, target.value]}
+    for field, value in changes.items():
+        if getattr(action, field) != value:
+            diff[field] = [as_json(getattr(action, field)), as_json(value)]
+            setattr(action, field, value)
+    action.status = target
+    if comment is not None:
+        note_row = Comment(action_id=action.id, user_id=actor.id, body=comment)
+        db.add(note_row)
+        db.flush()
+        diff["comentario"] = comment
+        diff["comment_id"] = note_row.id
+    audit.record(db, entity="action", entity_id=action.id, event="transition", user_id=actor.id, diff=diff)
     db.commit()
     return action

@@ -2,11 +2,12 @@
 
 from datetime import date
 from itertools import count
+from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
 from app.domain.condition import Status
-from app.models import Action, Department, Plan, User, UserDepartment
+from app.models import Action, Department, Evidence, Plan, User, UserDepartment
 
 _seq = count(1)
 AS_OF = date(2026, 10, 11)
@@ -75,3 +76,20 @@ def action(
     db.add(a)
     db.commit()
     return a
+
+
+def evidence(db: Session, action: Action, uploaded_by: User, *, review_status: str = "pendiente") -> Evidence:
+    """Solo la fila: la subida real de archivos llega en S4."""
+    e = Evidence(
+        action_id=action.id,
+        file_name="evidencia.pdf",
+        storage_key=str(uuid4()),
+        mime_type="application/pdf",
+        size_bytes=1024,
+        sha256="0" * 64,
+        uploaded_by=uploaded_by.id,
+        review_status=review_status,
+    )
+    db.add(e)
+    db.commit()
+    return e
