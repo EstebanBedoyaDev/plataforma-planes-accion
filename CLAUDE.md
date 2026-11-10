@@ -50,11 +50,13 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
   `apps/api/.env`), sesión (`app/db.py`), Alembic (`apps/api/migrations/`), auth (`app/security.py`,
   `app/deps.py`, `app/services/auth.py`, `app/services/sessions.py`, `app/client_ip.py`, `app/routers/auth.py`),
   `app/services/audit.py`, departamentos y usuarios con alta por invitación (`app/services/departments.py`,
-  `users.py`, `invitations.py`, `actors.py`; routers homónimos), planes y acciones sin cambios de estado
-  (`app/domain/plans.py`, `app/services/plans.py`, `actions.py`; routers homónimos) `make seed` (`app/cli/seed.py`) y en `apps/web`: login,
-  ruta protegida, menú, departamentos, usuarios e `/invitacion`. `sql/schema_mysql.sql` es solo referencia.
-- Frontend sin reglas de permisos propias: el menú y los botones salen de `permisos` de `/auth/me` y de
-  `gestionable` de cada usuario (calculados con `permissions.py`); la UI solo oculta. Códigos internos (roles,
+  `users.py`, `invitations.py`, `actors.py`; routers homónimos), planes y acciones
+  (`app/domain/plans.py`, `app/services/plans.py`, `actions.py`; routers homónimos), transiciones de estado y lo que
+  la UI puede ofrecer (`workflow.available_targets`, `actions.capabilities`), `make seed` (`app/cli/seed.py`) y en `apps/web`: login,
+  ruta protegida, menú, departamentos, usuarios, `/invitacion`, planes (`/planes`, `/planes/:id`: lista, detalle,
+  formularios y cambios de estado) e inicio con "Por revisar" y "Mis acciones abiertas". `sql/schema_mysql.sql` es solo referencia.
+- Frontend sin reglas de permisos propias: el menú y los botones salen de `permisos` de `/auth/me`, de
+  `gestionable` de cada usuario y de `transiciones_disponibles`/`editable` de planes y acciones (calculados con `permissions.py`); la UI solo oculta. Códigos internos (roles,
   estados) siempre con etiquetas de `apps/web/src/labels.ts`; errores con `ErrorAlert` (409 con su lista) y
   `fieldErrors` (422 por campo).
 - `SECRET_KEY` es obligatoria en TODO entorno (mín. 32): nunca una clave fija de respaldo (`ENV` vale

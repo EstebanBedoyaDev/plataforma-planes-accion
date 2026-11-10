@@ -26,7 +26,7 @@ from datetime import date
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, contains_eager, joinedload
 
 from app.config import utcnow
 from app.domain import permissions as p
@@ -200,6 +200,10 @@ def _in_visible_active_plans(db: Session, actor: User, *where) -> list[Action]:
         select(Action)
         .join(Plan, Plan.id == Action.plan_id)
         .where(Plan.status == PlanStatus.ACTIVO, *where)
+        .options(
+            contains_eager(Action.plan).joinedload(Plan.department),
+            joinedload(Action.responsible),
+        )
         .order_by(Action.due_date, Plan.id, Action.seq)
     )
     return [x for x in rows if p.can_view_department(a, x.plan.department_id)]

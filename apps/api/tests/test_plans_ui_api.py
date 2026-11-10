@@ -189,6 +189,12 @@ def test_plan_transitions_for_coordinator(db, org, login_as, status, expected):
     assert got["departamento"] == {"id": org["sso"].id, "codigo": "SSO", "nombre": "Departamento SSO"}
 
 
+def test_no_reopen_offered_in_inactive_department(db, org, login_as):
+    dept = f.dept(db, "CAL", active=False)
+    plan = f.plan(db, dept, status="cerrado")
+    assert _plan_out(login_as(org["coord"]), plan.id)["transiciones_disponibles"] == []
+
+
 @pytest.mark.parametrize("who", ["gerencia", "jefe", "resp", "admin_sso"])
 def test_plans_read_only_for_others(db, org, login_as, who):
     got = _plan_out(login_as(org[who]), org["plan"].id)

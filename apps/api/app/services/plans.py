@@ -12,13 +12,13 @@ Orden de bloqueos: departamento -> plan -> acciones (el mismo que siguen actions
 from collections.abc import Mapping
 from datetime import date
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session, selectinload
 
 from app.domain import permissions as p
 from app.domain.condition import Status
 from app.domain.plans import ALLOWED, PlanStatus, PlanTransitionError, check_plan_transition, requires_reason
-from app.models import Action, Audit, Department, Plan, User
+from app.models import Action, Audit, Department, Plan, User, UserDepartment
 from app.services import audit
 from app.services.actors import actor_of
 from app.services.errors import Conflict, Forbidden, Invalid, NotFound
@@ -105,7 +105,10 @@ def available_targets(actor: User, plan: Plan) -> list[PlanStatus]:
     if not p.can_manage_plans(actor_of(actor)):
         return []
     current = PlanStatus(plan.status)
-    return [t for t in PlanStatus if (current, t) in ALLOWED]
+    targets = [t for t in PlanStatus if (current, t) in ALLOWED]
+    if requires_reason(current, PlanStatus.ACTIVO) and not plan.department.active:  # `update` respondería 409
+        targets.remove(PlanStatus.ACTIVO)
+    return targets
 
 
 def possible_responsibles(db: Session, actor: User, plan_id: int) -> list[User]:
@@ -113,7 +116,18 @@ def possible_responsibles(db: Session, actor: User, plan_id: int) -> list[User]:
     (un coordinador no se asigna acciones). Solo para quien gestiona planes."""
     _require_manage(actor)
     plan = get(db, actor, plan_id)
-    users = db.scalars(select(User).where(User.active.is_(True), User.id != actor.id).order_by(User.full_name))
+    # Prefiltro en SQL (coordinadores de planta o miembros del departamento); la regla la decide el dominio.
+    in_dept = select(UserDepartment.user_id).where(UserDepartment.department_id == plan.department_id)
+    users = db.scalars(
+        select(User)
+        .where(
+            User.active.is_(True),
+            User.id != actor.id,
+            or_(User.global_role == p.GlobalRole.COORDINADOR_PLANTA, User.id.in_(in_dept)),
+        )
+        .options(selectinload(User.memberships))
+        .order_by(User.full_name)
+    )
     return [u for u in users if p.can_be_responsible(actor_of(u), plan.department_id)]
 
 

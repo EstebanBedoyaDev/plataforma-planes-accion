@@ -14,12 +14,16 @@ export function ProgressBar({ value }: { value: number | null }) {
   )
 }
 
-/** Avance manual (0 a 100): editable si la API lo permite (`avance_editable`); si no, solo la barra. */
+/** Avance manual (0 a 100): editable si la API lo permite (`avance_editable`); si no, solo la barra.
+ * La `key` reinicia el campo cuando llega otro valor de la API (p. ej. lo cambió otra persona). */
 export function ProgressControl({ action }: { action: Action }) {
+  if (!action.avance_editable) return <ProgressBar value={action.avance} />
+  return <ProgressEditor key={`${action.id}:${action.avance}`} action={action} />
+}
+
+function ProgressEditor({ action }: { action: Action }) {
   const update = useUpdateProgress()
   const [value, setValue] = useState<number | string>(action.avance ?? 0)
-
-  if (!action.avance_editable) return <ProgressBar value={action.avance} />
 
   const n = typeof value === 'number' ? value : Number.NaN
   const valid = Number.isInteger(n) && n >= 0 && n <= 100
