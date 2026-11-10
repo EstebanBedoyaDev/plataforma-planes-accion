@@ -2,19 +2,31 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { api, ApiError } from './api'
 
+export type GlobalRole = 'admin' | 'coordinador_planta' | 'gerencia' | 'usuario'
+export type DeptRole = 'jefe' | 'responsable' | 'consulta'
+
 export interface DepartmentRole {
   id: number
   codigo: string
   nombre: string
-  rol: 'jefe' | 'responsable' | 'consulta'
+  rol: DeptRole
+}
+
+/** Calculados por la API con las reglas del dominio: la UI solo oculta lo que no aplica. */
+export interface Permisos {
+  gestionar_departamentos: boolean
+  gestionar_usuarios: boolean
+  roles_globales_asignables: GlobalRole[]
+  roles_departamento_asignables: DeptRole[]
 }
 
 export interface Me {
   id: number
   nombre: string
   email: string | null
-  rol_global: 'admin' | 'coordinador_planta' | 'gerencia' | 'usuario'
+  rol_global: GlobalRole
   departamentos: DepartmentRole[]
+  permisos: Permisos
 }
 
 const ME_KEY = ['me'] as const

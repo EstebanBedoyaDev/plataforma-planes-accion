@@ -6,14 +6,37 @@ export interface FieldError {
   detalle: string
 }
 
+// Lo que impide un cambio (409 `{detail, acciones?, planes?}`): p. ej. acciones abiertas o planes sin cerrar.
+export interface ConflictAction {
+  id: number
+  plan_id: number
+  plan: string
+  seq: number
+}
+
+export interface ConflictPlan {
+  id: number
+  titulo: string
+  estado: string
+}
+
 export class ApiError extends Error {
   readonly status: number
   readonly errores: FieldError[]
+  readonly acciones: ConflictAction[]
+  readonly planes: ConflictPlan[]
 
-  constructor(status: number, message: string, errores: FieldError[] = []) {
+  constructor(
+    status: number,
+    message: string,
+    errores: FieldError[] = [],
+    conflict: { acciones?: ConflictAction[]; planes?: ConflictPlan[] } = {},
+  ) {
     super(message)
     this.status = status
     this.errores = errores
+    this.acciones = conflict.acciones ?? []
+    this.planes = conflict.planes ?? []
   }
 }
 
@@ -30,12 +53,45 @@ function isFieldError(e: unknown): e is FieldError {
   )
 }
 
-// Errores de servicio: `{detail}`. Validación (422): `{mensaje, errores: [{campo, detalle}]}`.
+function isConflictAction(e: unknown): e is ConflictAction {
+  return (
+    !!e &&
+    typeof e === 'object' &&
+    'id' in e &&
+    typeof e.id === 'number' &&
+    'plan_id' in e &&
+    typeof e.plan_id === 'number' &&
+    'plan' in e &&
+    typeof e.plan === 'string' &&
+    'seq' in e &&
+    typeof e.seq === 'number'
+  )
+}
+
+function isConflictPlan(e: unknown): e is ConflictPlan {
+  return (
+    !!e &&
+    typeof e === 'object' &&
+    'id' in e &&
+    typeof e.id === 'number' &&
+    'titulo' in e &&
+    typeof e.titulo === 'string' &&
+    'estado' in e &&
+    typeof e.estado === 'string'
+  )
+}
+
+// Errores de servicio: `{detail}` (los 409 pueden traer `acciones` y `planes`).
+// Validación (422): `{mensaje, errores: [{campo, detalle}]}`.
 async function toApiError(res: Response): Promise<ApiError> {
   try {
     const body: unknown = await res.json()
     if (body && typeof body === 'object') {
-      if ('detail' in body && typeof body.detail === 'string') return new ApiError(res.status, body.detail)
+      if ('detail' in body && typeof body.detail === 'string') {
+        const acciones = 'acciones' in body && Array.isArray(body.acciones) ? body.acciones.filter(isConflictAction) : []
+        const planes = 'planes' in body && Array.isArray(body.planes) ? body.planes.filter(isConflictPlan) : []
+        return new ApiError(res.status, body.detail, [], { acciones, planes })
+      }
       if ('mensaje' in body && typeof body.mensaje === 'string') {
         const errores = 'errores' in body && Array.isArray(body.errores) ? body.errores.filter(isFieldError) : []
         const message = errores.length ? `${body.mensaje}: ${errores[0].detalle}` : body.mensaje
