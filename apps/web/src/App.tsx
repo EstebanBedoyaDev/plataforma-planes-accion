@@ -5,6 +5,7 @@ import { DepartmentsPage } from './routes/DepartmentsPage'
 import { HomePage } from './routes/HomePage'
 import { InvitationPage } from './routes/InvitationPage'
 import { LoginPage } from './routes/LoginPage'
+import { PlanDetailPage } from './routes/PlanDetailPage'
 import { PlansPage } from './routes/PlansPage'
 import { RequireAuth } from './routes/RequireAuth'
 import { UsersPage } from './routes/UsersPage'
@@ -20,6 +21,7 @@ export function App() {
           <Route path="departamentos" element={<DepartmentsPage />} />
           <Route path="usuarios" element={<UsersPage />} />
           <Route path="planes" element={<PlansPage />} />
+          <Route path="planes/:id" element={<PlanDetailPage />} />
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
