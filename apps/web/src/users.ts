@@ -1,0 +1,77 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+
+import { api } from './api'
+import type { DepartmentRole, DeptRole, GlobalRole } from './auth'
+
+export interface User {
+  id: number
+  nombre: string
+  email: string | null
+  rol_global: GlobalRole
+  activo: boolean
+  invitacion_pendiente: boolean
+  departamentos: DepartmentRole[]
+  /** La API dice si quien consulta puede editarlo, y si además puede desactivarlo (nunca a sí mismo). */
+  gestionable: boolean
+  desactivable: boolean
+}
+
+export interface Membership {
+  departamento_id: number
+  rol: DeptRole
+}
+
+export interface Invitation {
+  enlace_invitacion: string
+  vence: string // ISO en UTC
+}
+
+export interface UserCreated extends Invitation {
+  usuario: User
+}
+
+export interface UserInput {
+  nombre: string
+  email: string
+  rol_global: GlobalRole
+  departamentos: Membership[]
+}
+
+const KEY = ['users'] as const
+
+export function useUsers(enabled = true) {
+  return useQuery({ queryKey: KEY, queryFn: () => api<User[]>('/api/v1/users'), enabled })
+}
+
+function useUserMutation<V, R>(fn: (vars: V) => Promise<R>) {
+  const qc = useQueryClient()
+  return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries({ queryKey: KEY }) })
+}
+
+export function useCreateUser() {
+  return useUserMutation((body: UserInput) =>
+    api<UserCreated>('/api/v1/users', { method: 'POST', body: JSON.stringify(body) }),
+  )
+}
+
+export function useUpdateUser() {
+  return useUserMutation(({ id, ...changes }: { id: number; nombre?: string; email?: string; rol_global?: GlobalRole }) =>
+    api<User>(`/api/v1/users/${id}`, { method: 'PATCH', body: JSON.stringify(changes) }),
+  )
+}
+
+export function useSetMemberships() {
+  return useUserMutation(({ id, departamentos }: { id: number; departamentos: Membership[] }) =>
+    api<User>(`/api/v1/users/${id}/departamentos`, { method: 'PUT', body: JSON.stringify({ departamentos }) }),
+  )
+}
+
+export function useSetActive() {
+  return useUserMutation(({ id, activo }: { id: number; activo: boolean }) =>
+    api<User>(`/api/v1/users/${id}/${activo ? 'reactivar' : 'desactivar'}`, { method: 'POST' }),
+  )
+}
+
+export function useReissueInvitation() {
+  return useUserMutation((id: number) => api<Invitation>(`/api/v1/users/${id}/invitacion`, { method: 'POST' }))
+}

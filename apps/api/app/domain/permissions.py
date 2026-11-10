@@ -82,6 +82,12 @@ def can_manage_user(a: Actor, target: Actor) -> bool:
     return is_plant_coordinator(a) and target.global_role == GlobalRole.USUARIO
 
 
+def can_deactivate_user(a: Actor, target: Actor, *, is_self: bool) -> bool:
+    """Desactivar a `target`: como `can_manage_user`, pero nadie se desactiva a sí mismo (§2.1). El último admin
+    activo y las acciones abiertas los comprueba el servicio con la BD."""
+    return not is_self and can_manage_user(a, target)
+
+
 def assignable_global_roles(a: Actor) -> set[GlobalRole]:
     return set(GlobalRole) if _is_admin(a) else set()
 

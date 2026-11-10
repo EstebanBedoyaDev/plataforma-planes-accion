@@ -241,6 +241,7 @@ BOOL_CHECKS = {
     "can_manage_departments": p.can_manage_departments,
     "can_manage_users": p.can_manage_users,
     "can_manage_user": lambda a: p.can_manage_user(a, SIN_DPTO),
+    "can_deactivate_user": lambda a: p.can_deactivate_user(a, SIN_DPTO, is_self=False),
     "can_assign_global_role": lambda a: p.can_assign_global_role(a, GlobalRole.USUARIO),
     "can_assign_dept_role": lambda a: p.can_assign_dept_role(a, DeptRole.RESPONSABLE),
     "can_be_responsible": lambda a: p.can_be_responsible(a, SSO),
@@ -280,3 +281,12 @@ def test_the_strong_actors_do_have_permissions_when_active():
     """Control: sin esto, el test de inactivos pasaría también con funciones que siempre devuelven False."""
     for check in BOOL_CHECKS.values():
         assert any(check(a) for a in STRONG_ACTORS.values())
+
+
+def test_can_deactivate_user_never_self():
+    admin, coord = Actor(GlobalRole.ADMIN), Actor(GlobalRole.COORDINADOR_PLANTA)
+    usuario = Actor(GlobalRole.USUARIO)
+    assert p.can_deactivate_user(admin, usuario, is_self=False)
+    assert not p.can_deactivate_user(admin, admin, is_self=True)
+    assert p.can_deactivate_user(coord, usuario, is_self=False)
+    assert not p.can_deactivate_user(coord, admin, is_self=False)

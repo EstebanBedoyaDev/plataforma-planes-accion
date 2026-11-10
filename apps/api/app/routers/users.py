@@ -6,11 +6,13 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.deps import current_user
+from app.domain import permissions as p
 from app.domain.permissions import DeptRole, GlobalRole
 from app.models import User
 from app.routers.auth import DepartmentRoleOut
 from app.services import invitations
 from app.services import users as service
+from app.services.actors import actor_of
 from app.validation_errors import ReglaInvalida
 
 router = APIRouter(prefix="/api/v1/users", tags=["usuarios"])
@@ -24,9 +26,11 @@ class UserOut(BaseModel):
     activo: bool
     invitacion_pendiente: bool  # aún no ha creado su contraseña
     departamentos: list[DepartmentRoleOut]
+    gestionable: bool  # quien consulta puede editarlo (`can_manage_user`); la UI oculta si no
+    desactivable: bool  # además no es él mismo (`can_deactivate_user`); el resto lo decide el servicio
 
     @classmethod
-    def of(cls, user: User) -> "UserOut":
+    def of(cls, user: User, viewer: User) -> "UserOut":
         return cls(
             id=user.id,
             nombre=user.full_name,
@@ -38,6 +42,8 @@ class UserOut(BaseModel):
                 DepartmentRoleOut(id=m.department.id, codigo=m.department.code, nombre=m.department.name, rol=m.role)
                 for m in sorted(user.memberships, key=lambda m: m.department.code)
             ],
+            gestionable=p.can_manage_user(actor_of(viewer), actor_of(user)),
+            desactivable=p.can_deactivate_user(actor_of(viewer), actor_of(user), is_self=viewer.id == user.id),
         )
 
 
@@ -92,12 +98,12 @@ class MembershipsIn(BaseModel):
 
 @router.get("")
 def list_users(user: User = Depends(current_user), db: Session = Depends(get_db)) -> list[UserOut]:
-    return [UserOut.of(u) for u in service.list_users(db, user)]
+    return [UserOut.of(u, user) for u in service.list_users(db, user)]
 
 
 @router.get("/{user_id}")
 def get_user(user_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)) -> UserOut:
-    return UserOut.of(service.get_user(db, user, user_id))
+    return UserOut.of(service.get_user(db, user, user_id), user)
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -111,7 +117,7 @@ def create_user(body: UserIn, user: User = Depends(current_user), db: Session = 
         memberships=_as_mapping(body.departamentos),
     )
     invitation = InvitationOut.of(token, expires_at)
-    return UserCreatedOut(usuario=UserOut.of(created), **invitation.model_dump())
+    return UserCreatedOut(usuario=UserOut.of(created, user), **invitation.model_dump())
 
 
 @router.patch("/{user_id}")
@@ -122,7 +128,7 @@ def update_user(
     updated = service.update_user(
         db, user, target, full_name=body.nombre, email=body.email, global_role=body.rol_global
     )
-    return UserOut.of(updated)
+    return UserOut.of(updated, user)
 
 
 @router.put("/{user_id}/departamentos")
@@ -130,17 +136,17 @@ def set_departments(
     user_id: int, body: MembershipsIn, user: User = Depends(current_user), db: Session = Depends(get_db)
 ) -> UserOut:
     target = service.get_user(db, user, user_id)
-    return UserOut.of(service.set_memberships(db, user, target, _as_mapping(body.departamentos)))
+    return UserOut.of(service.set_memberships(db, user, target, _as_mapping(body.departamentos)), user)
 
 
 @router.post("/{user_id}/desactivar")
 def deactivate(user_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)) -> UserOut:
-    return UserOut.of(service.deactivate(db, user, service.get_user(db, user, user_id)))
+    return UserOut.of(service.deactivate(db, user, service.get_user(db, user, user_id)), user)
 
 
 @router.post("/{user_id}/reactivar")
 def reactivate(user_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)) -> UserOut:
-    return UserOut.of(service.reactivate(db, user, service.get_user(db, user, user_id)))
+    return UserOut.of(service.reactivate(db, user, service.get_user(db, user, user_id)), user)
 
 
 @router.post("/{user_id}/invitacion")

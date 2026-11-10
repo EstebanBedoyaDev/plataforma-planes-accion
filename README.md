@@ -10,6 +10,7 @@ plataforma con condición automática, evidencias con aprobación, alertas y con
     make up                                     # MySQL 8.4 + Mailpit (infra/docker-compose.yml)
     make migrate                                # alembic upgrade head sobre la BD `planes`
     make create-admin                           # pide correo, nombre y contraseña (mín. 12) por consola
+    read -rs SEED_PASSWORD && export SEED_PASSWORD && make seed; unset SEED_PASSWORD   # datos ficticios (solo desarrollo)
     make test                                   # dominio, flujo, importador, auth, API, config y migraciones
     make import-check FILE=apps/api/tests/fixtures/real/SSO.xlsx DATE=2026-10-11
     make api                                    # uvicorn --reload en http://127.0.0.1:8000 (docs en /docs)
@@ -21,7 +22,8 @@ plataforma con condición automática, evidencias con aprobación, alertas y con
   (JWT, SameSite=Lax, `Secure` con `ENV=production`, dura `SESSION_HOURS`, 8 h por defecto).
   Cada login crea una sesión en `user_sessions` (su id va en el JWT como `jti`). `POST /api/v1/auth/logout`
   revoca solo esa sesión en el servidor y borra la cookie; desactivar un usuario o cambiar su contraseña revoca
-  todas (`app/services/sessions.py`). `GET /api/v1/auth/me` devuelve el usuario y sus roles por departamento.
+  todas (`app/services/sessions.py`). `GET /api/v1/auth/me` devuelve el usuario, sus roles por departamento y `permisos` (qué
+  puede ofrecer la UI, calculado en el dominio).
 - Error de login siempre genérico ("Correo o contraseña incorrectos"). 5 fallos en 15 min para el mismo
   correo + IP, o 30 desde una misma IP con cualquier correo (`LOGIN_MAX_ATTEMPTS_PER_IP`), dan 429 hasta que
   salen de la ventana. El conteo es atómico (cerrojo de fila en `login_locks`). Cada intento queda en
@@ -31,6 +33,17 @@ plataforma con condición automática, evidencias con aprobación, alertas y con
 - Rutas protegidas: `Depends(current_user)` de `app/deps.py`.
 - `SECRET_KEY` es obligatoria en todos los entornos (mín. 32 caracteres); sin ella la API, Alembic y
   `make create-admin` no arrancan. Los tests usan su propia clave (`tests/conftest.py`).
+
+## Datos de prueba (`make seed`)
+- Solo desarrollo: se niega con `ENV=production`. Crea departamentos RH, SSO y CAL, un admin, dos coordinadores
+  de planta (titular y suplente), gerencia, un jefe y dos responsables por departamento y un usuario con la
+  invitación pendiente (todos `@example.com`), y planes con acciones en todos los estados (alguna vencida respecto
+  a hoy en la planta). Todo pasa por los servicios y queda en `audit_log`; la evidencia es ficticia (sin archivo,
+  marcada `ficticia` en `audit_log`) hasta que llegue el servicio de evidencias (S4).
+- La contraseña de todos sale de `SEED_PASSWORD` (mín. 12). Para que no quede en el historial del shell:
+  `read -rs SEED_PASSWORD && export SEED_PASSWORD && make seed; unset SEED_PASSWORD`.
+- Es idempotente: si ya existe alguno de sus correos o departamentos, avisa y no crea nada. Si se interrumpe a
+  medias, vacía la BD de desarrollo y vuelve a correrlo.
 
 ## Frontend y prueba desde el celular
 - `make web` levanta Vite en `0.0.0.0:5173`; el proxy envía `/api` a la API, así la cookie es del mismo origen.
