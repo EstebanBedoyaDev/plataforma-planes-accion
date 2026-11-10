@@ -147,3 +147,55 @@ def test_deactivate_then_reactivate(db, org, login_as):
 def test_duplicate_email_is_409(db, org, login_as):
     r = login_as(org["admin"]).post("/api/v1/users", json=_new_user(email=org["resp"].email))
     assert r.status_code == 409
+
+
+# ---------- permisos expuestos para la UI ----------
+
+PERMISOS = {
+    "admin": {
+        "gestionar_departamentos": True,
+        "gestionar_usuarios": True,
+        "roles_globales_asignables": ["admin", "coordinador_planta", "gerencia", "usuario"],
+        "roles_departamento_asignables": ["jefe", "responsable", "consulta"],
+    },
+    "coord": {
+        "gestionar_departamentos": False,
+        "gestionar_usuarios": True,
+        "roles_globales_asignables": [],
+        "roles_departamento_asignables": ["jefe", "responsable", "consulta"],
+    },
+    "gerencia": {
+        "gestionar_departamentos": False,
+        "gestionar_usuarios": False,
+        "roles_globales_asignables": [],
+        "roles_departamento_asignables": [],
+    },
+    "resp": {
+        "gestionar_departamentos": False,
+        "gestionar_usuarios": False,
+        "roles_globales_asignables": [],
+        "roles_departamento_asignables": [],
+    },
+}
+
+
+@pytest.mark.parametrize("who", list(PERMISOS))
+def test_me_exposes_permissions_from_domain(db, org, login_as, who):
+    r = login_as(org[who]).get("/api/v1/auth/me")
+    assert r.status_code == 200
+    assert r.json()["permisos"] == PERMISOS[who]
+
+
+def test_gestionable_depends_on_who_asks(db, org, login_as):
+    as_admin = {u["id"]: u["gestionable"] for u in login_as(org["admin"]).get("/api/v1/users").json()}
+    assert all(as_admin.values())
+    as_coord = {u["id"]: u["gestionable"] for u in login_as(org["coord"]).get("/api/v1/users").json()}
+    assert as_coord[org["resp"].id] and as_coord[org["jefe"].id]
+    assert not any(as_coord[org[k].id] for k in ("admin", "gerencia", "coord"))
+
+
+def test_gestionable_in_detail_and_create_responses(db, org, login_as):
+    c = login_as(org["coord"])
+    assert c.get(f"/api/v1/users/{org['admin'].id}").json()["gestionable"] is False
+    r = c.post("/api/v1/users", json=_new_user(departamentos=[{"departamento_id": org["sso"].id, "rol": "jefe"}]))
+    assert r.status_code == 201 and r.json()["usuario"]["gestionable"] is True

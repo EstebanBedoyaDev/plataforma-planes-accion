@@ -78,6 +78,12 @@ def test_login_ok_sets_httponly_cookie_and_me_works(db, user):
         "email": "ana@planta.test",
         "rol_global": "usuario",
         "departamentos": [{"id": 1, "codigo": "SSO", "nombre": "Seguridad y Salud Ocupacional", "rol": "jefe"}],
+        "permisos": {
+            "gestionar_departamentos": False,
+            "gestionar_usuarios": False,
+            "roles_globales_asignables": [],
+            "roles_departamento_asignables": [],
+        },
     }
     assert r.json() == me.json()
 

@@ -6,9 +6,12 @@ from app.client_ip import resolve_client_ip
 from app.config import get_settings
 from app.db import get_db
 from app.deps import current_user, optional_session
+from app.domain import permissions as p
+from app.domain.permissions import DeptRole, GlobalRole
 from app.models import User, UserSession
 from app.security import clear_session_cookie, create_token, set_session_cookie
 from app.services import auth as auth_service
+from app.services.actors import actor_of
 from app.services.sessions import revoke_session
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
@@ -29,12 +32,34 @@ class DepartmentRoleOut(BaseModel):
     rol: str
 
 
+class PermisosOut(BaseModel):
+    """Lo que la UI puede ofrecer, calculado con app/domain/permissions.py: el frontend no deduce permisos del rol
+    (solo oculta lo que no aplica; el backend vuelve a decidir en cada petición)."""
+
+    gestionar_departamentos: bool
+    gestionar_usuarios: bool
+    roles_globales_asignables: list[GlobalRole]
+    roles_departamento_asignables: list[DeptRole]
+
+    @classmethod
+    def of(cls, user: User) -> "PermisosOut":
+        a = actor_of(user)
+        globales, de_departamento = p.assignable_global_roles(a), p.assignable_dept_roles(a)
+        return cls(
+            gestionar_departamentos=p.can_manage_departments(a),
+            gestionar_usuarios=p.can_manage_users(a),
+            roles_globales_asignables=[r for r in GlobalRole if r in globales],  # orden de declaración
+            roles_departamento_asignables=[r for r in DeptRole if r in de_departamento],
+        )
+
+
 class MeOut(BaseModel):
     id: int
     nombre: str
     email: str | None
     rol_global: str
     departamentos: list[DepartmentRoleOut]
+    permisos: PermisosOut
 
     @classmethod
     def of(cls, user: User) -> "MeOut":
@@ -47,6 +72,7 @@ class MeOut(BaseModel):
                 DepartmentRoleOut(id=m.department.id, codigo=m.department.code, nombre=m.department.name, rol=m.role)
                 for m in sorted(user.memberships, key=lambda m: m.department.code)
             ],
+            permisos=PermisosOut.of(user),
         )
 
 
