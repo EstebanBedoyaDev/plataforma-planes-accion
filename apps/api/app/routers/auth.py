@@ -36,6 +36,8 @@ class PermisosOut(BaseModel):
     """Lo que la UI puede ofrecer, calculado con app/domain/permissions.py: el frontend no deduce permisos del rol
     (solo oculta lo que no aplica; el backend vuelve a decidir en cada petición)."""
 
+    ver_planes: bool  # algún departamento cuyos planes puede ver (menú "Planes")
+    gestionar_planes: bool  # crear y editar planes y acciones
     gestionar_departamentos: bool
     gestionar_usuarios: bool
     roles_globales_asignables: list[GlobalRole]
@@ -46,6 +48,8 @@ class PermisosOut(BaseModel):
         a = actor_of(user)
         globales, de_departamento = p.assignable_global_roles(a), p.assignable_dept_roles(a)
         return cls(
+            ver_planes=p.can_view_any_department(a),
+            gestionar_planes=p.can_manage_plans(a),
             gestionar_departamentos=p.can_manage_departments(a),
             gestionar_usuarios=p.can_manage_users(a),
             roles_globales_asignables=[r for r in GlobalRole if r in globales],  # orden de declaración

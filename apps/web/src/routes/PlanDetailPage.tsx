@@ -1,0 +1,141 @@
+import { Anchor, Button, Group, Loader, Modal, Stack, Text, Title } from '@mantine/core'
+import { useMediaQuery } from '@mantine/hooks'
+import { useState } from 'react'
+import { Link, useOutletContext, useParams } from 'react-router'
+
+import { ApiError } from '../api'
+import type { Me } from '../auth'
+import { ActionForm } from '../components/ActionForm'
+import { ActionCard, ActionDetail, ActionTable } from '../components/ActionViews'
+import { ErrorAlert } from '../components/ConflictDetails'
+import { NoAccess } from '../components/NoAccess'
+import { PlanForm } from '../components/PlanForm'
+import { PlanStatusButtons } from '../components/PlanStatusButtons'
+import { formatDate } from '../labels'
+import { usePlan } from '../plans'
+import { PlanStatusBadge } from './PlansPage'
+
+export function PlanDetailPage() {
+  const me = useOutletContext<Me>()
+  const id = Number(useParams().id)
+  const plan = usePlan(id)
+  const fullScreen = useMediaQuery('(max-width: 36em)')
+  const [viewing, setViewing] = useState<number | null>(null)
+  const [editing, setEditing] = useState<number | 'new' | null>(null)
+  const [editingPlan, setEditingPlan] = useState(false)
+
+  if (!me.permisos.ver_planes) return <NoAccess />
+  if (plan.isPending) return <Loader aria-label="Cargando" />
+  if (plan.isError) {
+    if (plan.error instanceof ApiError && plan.error.status === 404) {
+      return (
+        <Stack gap="sm">
+          <Text>El plan no existe o no tienes acceso a él.</Text>
+          <Anchor component={Link} to="/planes">
+            Volver a planes
+          </Anchor>
+        </Stack>
+      )
+    }
+    return <ErrorAlert error={plan.error} />
+  }
+
+  const p = plan.data
+  // Se busca por id en los datos actuales: tras un cambio, el modal muestra la versión nueva
+  const viewed = p.acciones.find((a) => a.id === viewing) ?? null
+  const edited = typeof editing === 'number' ? (p.acciones.find((a) => a.id === editing) ?? null) : null
+
+  return (
+    <Stack gap="md">
+      <Anchor component={Link} to="/planes" size="sm">
+        ← Planes
+      </Anchor>
+      <Group justify="space-between" align="flex-start">
+        <Stack gap={4}>
+          <Group gap="sm">
+            <Title order={1} size="h2">
+              {p.titulo}
+            </Title>
+            <PlanStatusBadge estado={p.estado} />
+          </Group>
+          <Text size="sm" c="dimmed">
+            {p.departamento.nombre} · desde {formatDate(p.fecha_inicio)} · {p.acciones.length}{' '}
+            {p.acciones.length === 1 ? 'acción' : 'acciones'}
+          </Text>
+        </Stack>
+        <Group gap="xs">
+          {p.editable && (
+            <Button size="sm" variant="default" onClick={() => setEditingPlan(true)}>
+              Editar plan
+            </Button>
+          )}
+          <PlanStatusButtons plan={p} />
+        </Group>
+      </Group>
+      {p.estado === 'borrador' && (
+        <Text size="sm" c="dimmed">
+          Plan en borrador: las acciones no cambian de estado hasta activarlo.
+        </Text>
+      )}
+
+      <Group justify="space-between">
+        <Title order={2} size="h3">
+          Acciones
+        </Title>
+        {p.acciones_creables && <Button onClick={() => setEditing('new')}>Nueva acción</Button>}
+      </Group>
+
+      {p.acciones.length === 0 ? (
+        <Text c="dimmed">El plan aún no tiene acciones.</Text>
+      ) : (
+        <>
+          <ActionTable actions={p.acciones} onOpen={(a) => setViewing(a.id)} />
+          <Stack hiddenFrom="md" gap="sm">
+            {p.acciones.map((a) => (
+              <ActionCard key={a.id} action={a} onOpen={() => setViewing(a.id)} />
+            ))}
+          </Stack>
+        </>
+      )}
+
+      <Modal
+        opened={viewed !== null}
+        onClose={() => setViewing(null)}
+        title={viewed ? `Acción n.º ${viewed.seq}` : ''}
+        size="lg"
+        fullScreen={fullScreen}
+      >
+        {viewed && (
+          <ActionDetail
+            action={viewed}
+            onEdit={() => {
+              setViewing(null)
+              setEditing(viewed.id)
+            }}
+          />
+        )}
+      </Modal>
+
+      <Modal
+        opened={editing !== null}
+        onClose={() => setEditing(null)}
+        title={editing === 'new' ? 'Nueva acción' : `Editar acción n.º ${edited?.seq ?? ''}`}
+        size="lg"
+        fullScreen={fullScreen}
+      >
+        {editing !== null && (editing === 'new' || edited) && (
+          <ActionForm
+            key={editing}
+            planId={p.id}
+            action={editing === 'new' ? null : edited}
+            onDone={() => setEditing(null)}
+          />
+        )}
+      </Modal>
+
+      <Modal opened={editingPlan} onClose={() => setEditingPlan(false)} title="Editar plan" fullScreen={fullScreen}>
+        {editingPlan && <PlanForm plan={p} onDone={() => setEditingPlan(false)} />}
+      </Modal>
+    </Stack>
+  )
+}

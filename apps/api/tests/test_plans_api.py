@@ -56,6 +56,10 @@ def test_coordinator_creates_plan_and_actions(db, org, login_as):
         "fecha_inicio": "2026-10-11",
         "auditoria_id": None,
         "estado": "activo",
+        "departamento": {"id": org["sso"].id, "codigo": "SSO", "nombre": "Departamento SSO"},
+        "transiciones_disponibles": [{"destino": "cerrado", "motivo_obligatorio": False}],
+        "editable": True,
+        "acciones_creables": True,
     }
     a = _new_action(
         c,

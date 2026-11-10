@@ -1,14 +1,16 @@
 from datetime import date
 from typing import Literal
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.deps import current_user
+from app.domain.plans import PlanStatus as PlanState
+from app.domain.plans import requires_reason
 from app.models import Plan, User
-from app.routers.actions import ActionOut
+from app.routers.actions import ActionOut, DepartmentRefOut, PersonOut
 from app.services import plans as service
 
 router = APIRouter(prefix="/api/v1/plans", tags=["planes"])
@@ -19,23 +21,43 @@ PlanStatus = Literal["borrador", "activo", "cerrado"]
 API_FIELDS = {"titulo": "title", "fecha_inicio": "start_date", "auditoria_id": "audit_id", "estado": "status"}
 
 
+class PlanTransitionOut(BaseModel):
+    destino: str
+    motivo_obligatorio: bool
+
+
 class PlanOut(BaseModel):
+    """Con lo que el usuario actual puede hacer: la UI solo oculta lo que no aplica."""
+
     id: int
     departamento_id: int
+    departamento: DepartmentRefOut
     titulo: str
     fecha_inicio: date
     auditoria_id: int | None
     estado: str
+    transiciones_disponibles: list[PlanTransitionOut]
+    editable: bool  # título, fechas (no cerrado)
+    acciones_creables: bool
 
     @classmethod
-    def of(cls, p: Plan) -> "PlanOut":
+    def of(cls, p: Plan, viewer: User) -> "PlanOut":
+        targets = service.available_targets(viewer, p)
+        manage = service.can_manage(viewer) and p.status != PlanState.CERRADO
         return cls(
             id=p.id,
             departamento_id=p.department_id,
+            departamento=DepartmentRefOut.of(p.department),
             titulo=p.title,
             fecha_inicio=p.start_date,
             auditoria_id=p.audit_id,
             estado=p.status,
+            transiciones_disponibles=[
+                PlanTransitionOut(destino=t.value, motivo_obligatorio=requires_reason(PlanState(p.status), t))
+                for t in targets
+            ],
+            editable=manage,
+            acciones_creables=manage,
         )
 
 
@@ -43,8 +65,8 @@ class PlanDetailOut(PlanOut):
     acciones: list[ActionOut]
 
     @classmethod
-    def of(cls, p: Plan) -> "PlanDetailOut":
-        return cls(**PlanOut.of(p).model_dump(), acciones=[ActionOut.of(a) for a in p.actions])
+    def of(cls, p: Plan, viewer: User, db: Session) -> "PlanDetailOut":
+        return cls(**PlanOut.of(p, viewer).model_dump(), acciones=ActionOut.many(db, viewer, list(p.actions)))
 
 
 class PlanIn(BaseModel):
@@ -68,13 +90,28 @@ class PlanPatch(BaseModel):
 
 
 @router.get("")
-def list_plans(user: User = Depends(current_user), db: Session = Depends(get_db)) -> list[PlanOut]:
-    return [PlanOut.of(p) for p in service.list_visible(db, user)]
+def list_plans(
+    departamento_id: int | None = Query(None),
+    estado: PlanStatus | None = Query(None),
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> list[PlanOut]:
+    plans = service.list_visible(
+        db, user, department_id=departamento_id, status=PlanState(estado) if estado is not None else None
+    )
+    return [PlanOut.of(p, user) for p in plans]
 
 
 @router.get("/{plan_id}")
 def get_plan(plan_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)) -> PlanDetailOut:
-    return PlanDetailOut.of(service.get(db, user, plan_id))
+    return PlanDetailOut.of(service.get(db, user, plan_id), user, db)
+
+
+@router.get("/{plan_id}/responsables-posibles")
+def possible_responsibles(
+    plan_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> list[PersonOut]:
+    return [PersonOut(id=u.id, nombre=u.full_name) for u in service.possible_responsibles(db, user, plan_id)]
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -88,7 +125,7 @@ def create_plan(body: PlanIn, user: User = Depends(current_user), db: Session = 
         audit_id=body.auditoria_id,
         status=body.estado,
     )
-    return PlanOut.of(plan)
+    return PlanOut.of(plan, user)
 
 
 @router.patch("/{plan_id}")
@@ -98,4 +135,4 @@ def update_plan(
     sent = body.model_dump(exclude_unset=True)
     # null solo vale para `auditoria_id`; en los demás campos se ignora
     changes = {API_FIELDS[k]: v for k, v in sent.items() if k in API_FIELDS and (v is not None or k == "auditoria_id")}
-    return PlanOut.of(service.update(db, user, plan_id, changes, reason=body.motivo))
+    return PlanOut.of(service.update(db, user, plan_id, changes, reason=body.motivo), user)

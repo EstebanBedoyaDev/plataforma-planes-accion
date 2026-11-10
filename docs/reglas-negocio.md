@@ -121,6 +121,12 @@ Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora
   resto de campos los edita un coordinador de planta (que no sea el responsable).
 - Acciones **completadas o canceladas** y cualquier acción de un **plan cerrado** no se editan (409): primero se
   reabre o reactiva la acción, o se reabre el plan.
+- **Qué ofrece la interfaz:** la API devuelve en cada acción `transiciones_disponibles` (con
+  `comentario_obligatorio`), `editable`, `avance_editable` y `responsable_editable`, calculados con las mismas reglas
+  (`available_targets` en `app/domain/workflow.py` llama a `check_transition`; `actions.capabilities`). La UI solo
+  oculta; cada cambio se vuelve a validar en el servicio. "Por revisar" (inicio del coordinador de planta) son las
+  acciones en revisión de planes activos que el actor puede aprobar: nunca las propias ni aquellas con evidencia
+  suya. "Mis acciones" son las abiertas de las que es responsable, en planes activos.
 
 ### 2.3 Estado del plan
 `borrador → activo → cerrado`, y `cerrado → activo` (reapertura). Nada vuelve a `borrador`; cualquier otro cambio
@@ -128,6 +134,8 @@ se rechaza. Lo cambia solo un coordinador de planta (`app/domain/plans.py`, `app
 - **Cerrar** exige que todas sus acciones estén completadas o canceladas; si no, el error (409) las lista.
 - **Reabrir** exige motivo, que queda en el diff de `audit_log`; no se reabre un plan de un departamento inactivo.
 - El departamento de un plan no cambia después de crearlo.
+- La API devuelve en cada plan `transiciones_disponibles` (con `motivo_obligatorio`) para quien gestiona planes;
+  cerrar se ofrece aunque haya acciones abiertas: el 409 las lista.
 
 ## 3. Condición (la calcula el sistema, no se guarda)
 | Condición | Regla |

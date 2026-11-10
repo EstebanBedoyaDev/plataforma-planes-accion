@@ -6,7 +6,8 @@ coordinador de planta: cualquier estado abierto -> cancelada; reabre y reactiva 
 Nadie hace esas transiciones sobre su propia acción, y quien subió evidencia de la acción no la aprueba, no la
 rechaza ni la cancela mientras tenga evidencia pendiente (cancelar la rechazaría).
 Las transiciones no reservadas no comprueban quién las hace: el servicio de acciones (`actions.transition`)
-valida que el actor sea el responsable.
+valida que el actor sea el responsable. `available_targets` (lo que la UI ofrece) aplica esa misma regla y
+`check_transition`, así no hay una segunda copia de las reglas.
 """
 
 from __future__ import annotations
@@ -80,3 +81,41 @@ def check_transition(
         raise TransitionError("Para enviar a revisión hay que adjuntar al menos una evidencia")
     if (current, target) in REQUIRES_COMMENT and not (comment and comment.strip()):
         raise TransitionError("Esta transición requiere un comentario")
+
+
+def requires_comment(current: Status, target: Status) -> bool:
+    return (current, target) in REQUIRES_COMMENT
+
+
+def available_targets(
+    current: Status,
+    *,
+    is_plant_coordinator: bool,
+    has_responsible: bool,
+    actor_is_responsible: bool,
+    has_pending_evidence: bool,
+    actor_uploaded_any_evidence: bool,
+) -> list[Status]:
+    """Destinos que el actor puede elegir ahora (en el orden de `Status`), sin contar el comentario: la UI lo pide
+    cuando `requires_comment`. Las no reservadas, solo el responsable actual (como `actions.transition`). No mira
+    el estado del plan: eso lo decide el servicio."""
+    out: list[Status] = []
+    for target in Status:
+        if target not in ALLOWED[current]:
+            continue
+        if (current, target) not in PLANT_COORDINATOR_ONLY and not (has_responsible and actor_is_responsible):
+            continue
+        try:
+            check_transition(
+                current,
+                target,
+                is_plant_coordinator=is_plant_coordinator,
+                has_pending_evidence=has_pending_evidence,
+                comment="(comentario)",  # se exige aparte, al confirmar
+                actor_is_responsible=actor_is_responsible,
+                actor_uploaded_any_evidence=actor_uploaded_any_evidence,
+            )
+        except TransitionError:  # incluye TransitionForbidden
+            continue
+        out.append(target)
+    return out
