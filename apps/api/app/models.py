@@ -171,6 +171,7 @@ class Plan(TimestampMixin, Base):
     title: Mapped[str] = mapped_column(String(255))
     start_date: Mapped[date] = mapped_column(Date)
     status: Mapped[str] = mapped_column(Enum("borrador", "activo", "cerrado", name="plan_status"), default="activo")
+    department: Mapped[Department] = relationship()  # solo ORM (sin cambio de esquema)
     actions: Mapped[list[Action]] = relationship(back_populates="plan", order_by="Action.seq")
 
 

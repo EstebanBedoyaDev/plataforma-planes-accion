@@ -153,24 +153,32 @@ def test_duplicate_email_is_409(db, org, login_as):
 
 PERMISOS = {
     "admin": {
+        "ver_planes": False,
+        "gestionar_planes": False,
         "gestionar_departamentos": True,
         "gestionar_usuarios": True,
         "roles_globales_asignables": ["admin", "coordinador_planta", "gerencia", "usuario"],
         "roles_departamento_asignables": ["jefe", "responsable", "consulta"],
     },
     "coord": {
+        "ver_planes": True,
+        "gestionar_planes": True,
         "gestionar_departamentos": False,
         "gestionar_usuarios": True,
         "roles_globales_asignables": [],
         "roles_departamento_asignables": ["jefe", "responsable", "consulta"],
     },
     "gerencia": {
+        "ver_planes": True,
+        "gestionar_planes": False,
         "gestionar_departamentos": False,
         "gestionar_usuarios": False,
         "roles_globales_asignables": [],
         "roles_departamento_asignables": [],
     },
     "resp": {
+        "ver_planes": True,
+        "gestionar_planes": False,
         "gestionar_departamentos": False,
         "gestionar_usuarios": False,
         "roles_globales_asignables": [],

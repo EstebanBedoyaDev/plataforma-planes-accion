@@ -246,6 +246,7 @@ BOOL_CHECKS = {
     "can_assign_dept_role": lambda a: p.can_assign_dept_role(a, DeptRole.RESPONSABLE),
     "can_be_responsible": lambda a: p.can_be_responsible(a, SSO),
     "can_download_original_file": p.can_download_original_file,
+    "can_view_any_department": p.can_view_any_department,
     "can_edit_action": lambda a: p.can_edit_action(a, actor_is_responsible=False),
     "can_update_progress": lambda a: p.can_update_progress(a, actor_is_responsible=True),
 }
@@ -290,3 +291,23 @@ def test_can_deactivate_user_never_self():
     assert not p.can_deactivate_user(admin, admin, is_self=True)
     assert p.can_deactivate_user(coord, usuario, is_self=False)
     assert not p.can_deactivate_user(coord, admin, is_self=False)
+
+
+# ---------- Menú "Planes" ----------
+
+
+@cases(
+    {
+        "admin": False,  # sin membresía no ve planes
+        "admin_consulta_rh": True,
+        "coord": True,
+        "gerencia": True,
+        "jefe_sso": True,
+        "consulta_sso": True,
+        "resp_sso": True,
+        "sin_dpto": False,
+    }
+)
+def test_can_view_any_department(actor, expected):
+    assert p.can_view_any_department(actor) is expected
+    assert p.can_view_any_department(replace(actor, active=False)) is False

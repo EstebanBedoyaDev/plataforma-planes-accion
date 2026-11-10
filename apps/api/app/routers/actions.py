@@ -10,7 +10,8 @@ from app.db import get_db
 from app.deps import current_user
 from app.domain.condition import Status
 from app.domain.dates import shortcut_due_date
-from app.models import Action, User
+from app.domain.workflow import requires_comment
+from app.models import Action, Department, Plan, User
 from app.services import actions as service
 from app.validation_errors import ReglaInvalida
 
@@ -41,7 +42,24 @@ class PersonOut(BaseModel):
     nombre: str
 
 
+class DepartmentRefOut(BaseModel):
+    id: int
+    codigo: str
+    nombre: str
+
+    @classmethod
+    def of(cls, d: Department) -> "DepartmentRefOut":
+        return cls(id=d.id, codigo=d.code, nombre=d.name)
+
+
+class TransitionOptionOut(BaseModel):
+    destino: str
+    comentario_obligatorio: bool
+
+
 class ActionOut(BaseModel):
+    """Con lo que el usuario actual puede hacer (`actions.capabilities`): la UI solo oculta lo que no aplica."""
+
     id: int
     plan_id: int
     seq: int
@@ -58,9 +76,13 @@ class ActionOut(BaseModel):
     avance: int | None
     fecha_envio: date | None
     fecha_cierre: date | None
+    transiciones_disponibles: list[TransitionOptionOut]
+    editable: bool
+    avance_editable: bool
+    responsable_editable: bool
 
     @classmethod
-    def of(cls, a: Action) -> "ActionOut":
+    def of(cls, a: Action, caps: service.Caps) -> "ActionOut":
         return cls(
             id=a.id,
             plan_id=a.plan_id,
@@ -78,7 +100,46 @@ class ActionOut(BaseModel):
             avance=a.progress_pct,
             fecha_envio=a.submitted_at,
             fecha_cierre=a.completed_at,
+            transiciones_disponibles=[
+                TransitionOptionOut(destino=t.value, comentario_obligatorio=requires_comment(Status(a.status), t))
+                for t in caps.transiciones
+            ],
+            editable=caps.editable,
+            avance_editable=caps.avance_editable,
+            responsable_editable=caps.responsable_editable,
         )
+
+    @classmethod
+    def one(cls, db: Session, user: User, a: Action) -> "ActionOut":
+        db.refresh(a)
+        return cls.of(a, service.capabilities(db, user, [a])[a.id])
+
+    @classmethod
+    def many(cls, db: Session, user: User, actions: list[Action]) -> list["ActionOut"]:
+        caps = service.capabilities(db, user, actions)
+        return [cls.of(a, caps[a.id]) for a in actions]
+
+
+class PlanRefOut(BaseModel):
+    id: int
+    titulo: str
+    estado: str
+    departamento: DepartmentRefOut
+
+    @classmethod
+    def of(cls, p: Plan) -> "PlanRefOut":
+        return cls(id=p.id, titulo=p.title, estado=p.status, departamento=DepartmentRefOut.of(p.department))
+
+
+class ActionWithPlanOut(ActionOut):
+    plan: PlanRefOut
+
+
+def _with_plan(db: Session, user: User, actions: list[Action]) -> list[ActionWithPlanOut]:
+    return [
+        ActionWithPlanOut(**out.model_dump(), plan=PlanRefOut.of(a.plan))
+        for a, out in zip(actions, ActionOut.many(db, user, actions), strict=True)
+    ]
 
 
 class ActionIn(BaseModel):
@@ -143,6 +204,18 @@ def suggested_due_date(
     return ShortcutOut(fecha_limite=shortcut_due_date(inicio, today=today, months=meses), hoy_planta=today)
 
 
+@router.get("/api/v1/actions/mias")
+def my_actions(user: User = Depends(current_user), db: Session = Depends(get_db)) -> list[ActionWithPlanOut]:
+    """Acciones abiertas del usuario actual en planes activos que puede ver."""
+    return _with_plan(db, user, service.list_mine(db, user))
+
+
+@router.get("/api/v1/actions/por-revisar")
+def actions_to_review(user: User = Depends(current_user), db: Session = Depends(get_db)) -> list[ActionWithPlanOut]:
+    """Acciones en revisión que el usuario actual puede aprobar o rechazar."""
+    return _with_plan(db, user, service.list_to_review(db, user))
+
+
 @router.post("/api/v1/plans/{plan_id}/actions", status_code=status.HTTP_201_CREATED)
 def create_action(
     plan_id: int, body: ActionIn, user: User = Depends(current_user), db: Session = Depends(get_db)
@@ -162,7 +235,7 @@ def create_action(
         start_date=body.fecha_inicio,
         responsible_id=body.responsable_id,
     )
-    return ActionOut.of(action)
+    return ActionOut.one(db, user, action)
 
 
 @router.patch("/api/v1/actions/{action_id}")
@@ -171,14 +244,14 @@ def update_action(
 ) -> ActionOut:
     sent = body.model_dump(exclude_unset=True)
     changes = {API_FIELDS[k]: v for k, v in sent.items() if k in API_FIELDS and (v is not None or k in NULLABLE)}
-    return ActionOut.of(service.update(db, user, action_id, changes, reason=body.motivo))
+    return ActionOut.one(db, user, service.update(db, user, action_id, changes, reason=body.motivo))
 
 
 @router.patch("/api/v1/actions/{action_id}/avance")
 def update_progress(
     action_id: int, body: ProgressIn, user: User = Depends(current_user), db: Session = Depends(get_db)
 ) -> ActionOut:
-    return ActionOut.of(service.update_progress(db, user, action_id, body.avance))
+    return ActionOut.one(db, user, service.update_progress(db, user, action_id, body.avance))
 
 
 @router.post("/api/v1/actions/{action_id}/transicion")
@@ -186,4 +259,4 @@ def transition_action(
     action_id: int, body: TransitionIn, user: User = Depends(current_user), db: Session = Depends(get_db)
 ) -> ActionOut:
     action = service.transition(db, user, action_id, Status(body.destino), comment=body.comentario, today=plant_today())
-    return ActionOut.of(action)
+    return ActionOut.one(db, user, action)

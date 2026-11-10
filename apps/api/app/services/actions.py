@@ -20,7 +20,8 @@ compatible con el de users.py (usuario -> sus acciones) y con el de plans.py / d
 -> acciones). La subida de evidencias (S4) debe bloquear plan -> acción antes de insertar.
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from datetime import date
 
 from sqlalchemy import select
@@ -31,8 +32,15 @@ from app.config import utcnow
 from app.domain import permissions as p
 from app.domain.condition import Status
 from app.domain.dates import shortcut_due_date
-from app.domain.plans import PlanStatus
-from app.domain.workflow import ALLOWED, PLANT_COORDINATOR_ONLY, TransitionError, TransitionForbidden, check_transition
+from app.domain.plans import OPEN_ACTION_STATUSES, PlanStatus
+from app.domain.workflow import (
+    ALLOWED,
+    PLANT_COORDINATOR_ONLY,
+    TransitionError,
+    TransitionForbidden,
+    available_targets,
+    check_transition,
+)
 from app.models import Action, Comment, Evidence, Plan, User, UserDepartment
 from app.services import audit
 from app.services.actors import actor_of
@@ -117,11 +125,101 @@ def _ensure_can_edit(a: p.Actor, actor: User, plan: Plan, action: Action) -> Non
     _ensure_editable(plan, action)
 
 
+def _frozen(plan: Plan, action: Action) -> bool:
+    return plan.status == PlanStatus.CERRADO or action.status in (Status.COMPLETADA, Status.CANCELADA)
+
+
 def _ensure_editable(plan: Plan, action: Action) -> None:
     if plan.status == PlanStatus.CERRADO:
         raise Conflict("El plan está cerrado: sus acciones no se pueden modificar")
     if action.status in (Status.COMPLETADA, Status.CANCELADA):
         raise Conflict("La acción está completada o cancelada: para cambiarla, primero reábrela o reactívala")
+
+
+# ---------- lo que la UI puede ofrecer ----------
+
+
+@dataclass(frozen=True)
+class Caps:
+    """Lo que `actor` puede hacer ahora con una acción, con las mismas reglas que aplican los cambios. La UI solo
+    oculta lo que no aplica; cada petición se vuelve a decidir en el servicio."""
+
+    transiciones: tuple[Status, ...]
+    editable: bool  # campos y responsable (`update`)
+    avance_editable: bool  # `update_progress`
+    responsable_editable: bool  # además, no en revisión (§2.2)
+
+
+def capabilities(db: Session, actor: User, actions: Iterable[Action]) -> dict[int, Caps]:
+    """Una consulta de evidencias para todas las acciones. Sin bloqueos: es solo para mostrar."""
+    actions = list(actions)
+    a = actor_of(actor)
+    coord = p.is_plant_coordinator(a)
+    pending: set[int] = set()
+    uploaded: set[int] = set()
+    if actions:
+        for action_id, uploader, review in db.execute(
+            select(Evidence.action_id, Evidence.uploaded_by, Evidence.review_status).where(
+                Evidence.action_id.in_([x.id for x in actions])
+            )
+        ):
+            if review == "pendiente":
+                pending.add(action_id)
+            if uploader == actor.id:
+                uploaded.add(action_id)
+    out: dict[int, Caps] = {}
+    for action in actions:
+        plan, own = action.plan, action.responsible_id == actor.id
+        visible = own or p.can_view_department(a, plan.department_id)
+        targets: tuple[Status, ...] = ()
+        if visible and plan.status == PlanStatus.ACTIVO:
+            targets = tuple(
+                available_targets(
+                    Status(action.status),
+                    is_plant_coordinator=coord,
+                    has_responsible=action.responsible_id is not None,
+                    actor_is_responsible=own,
+                    has_pending_evidence=action.id in pending,
+                    actor_uploaded_any_evidence=action.id in uploaded,
+                )
+            )
+        frozen = _frozen(plan, action)
+        editable = visible and not frozen and p.can_edit_action(a, actor_is_responsible=own)
+        out[action.id] = Caps(
+            transiciones=targets,
+            editable=editable,
+            avance_editable=visible and not frozen and p.can_update_progress(a, actor_is_responsible=own),
+            responsable_editable=editable and action.status != Status.EN_REVISION,
+        )
+    return out
+
+
+def _in_visible_active_plans(db: Session, actor: User, *where) -> list[Action]:
+    a = actor_of(actor)
+    rows = db.scalars(
+        select(Action)
+        .join(Plan, Plan.id == Action.plan_id)
+        .where(Plan.status == PlanStatus.ACTIVO, *where)
+        .order_by(Action.due_date, Plan.id, Action.seq)
+    )
+    return [x for x in rows if p.can_view_department(a, x.plan.department_id)]
+
+
+def list_mine(db: Session, actor: User) -> list[Action]:
+    """Acciones abiertas de las que `actor` es responsable, en planes activos que puede ver."""
+    return _in_visible_active_plans(
+        db, actor, Action.responsible_id == actor.id, Action.status.in_(OPEN_ACTION_STATUSES)
+    )
+
+
+def list_to_review(db: Session, actor: User) -> list[Action]:
+    """Acciones en revisión que `actor` puede aprobar ahora (no las propias ni las que tienen evidencia suya)."""
+    if not p.is_plant_coordinator(actor_of(actor)):
+        return []
+    rows = _in_visible_active_plans(db, actor, Action.status == Status.EN_REVISION)
+    caps = capabilities(db, actor, rows)
+    rows = [x for x in rows if Status.COMPLETADA in caps[x.id].transiciones]
+    return sorted(rows, key=lambda x: (x.submitted_at is None, x.submitted_at or date.min, x.plan_id, x.seq))
 
 
 # ---------- alta ----------

@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.domain import permissions as p
 from app.domain.condition import Status
-from app.domain.plans import PlanStatus, PlanTransitionError, check_plan_transition, requires_reason
+from app.domain.plans import ALLOWED, PlanStatus, PlanTransitionError, check_plan_transition, requires_reason
 from app.models import Action, Audit, Department, Plan, User
 from app.services import audit
 from app.services.actors import actor_of
@@ -28,8 +28,12 @@ NOT_FOUND = "Plan no encontrado"
 CLOSED = "El plan está cerrado: para cambiarlo, primero reábrelo"
 
 
+def can_manage(actor: User) -> bool:
+    return p.can_manage_plans(actor_of(actor))
+
+
 def _require_manage(actor: User) -> None:
-    if not p.can_manage_plans(actor_of(actor)):
+    if not can_manage(actor):
         raise Forbidden
 
 
@@ -76,10 +80,17 @@ def _active_department(db: Session, department_id: int) -> Department:
 # ---------- consulta ----------
 
 
-def list_visible(db: Session, actor: User) -> list[Plan]:
+def list_visible(
+    db: Session, actor: User, *, department_id: int | None = None, status: PlanStatus | None = None
+) -> list[Plan]:
+    """Filtros opcionales; nunca amplían lo que el actor puede ver."""
     a = actor_of(actor)
-    plans = db.scalars(select(Plan).order_by(Plan.start_date.desc(), Plan.id.desc()))
-    return [plan for plan in plans if p.can_view_department(a, plan.department_id)]
+    query = select(Plan).order_by(Plan.start_date.desc(), Plan.id.desc())
+    if department_id is not None:
+        query = query.where(Plan.department_id == department_id)
+    if status is not None:
+        query = query.where(Plan.status == status.value)
+    return [plan for plan in db.scalars(query) if p.can_view_department(a, plan.department_id)]
 
 
 def get(db: Session, actor: User, plan_id: int) -> Plan:
@@ -87,6 +98,23 @@ def get(db: Session, actor: User, plan_id: int) -> Plan:
     if plan is None or not p.can_view_department(actor_of(actor), plan.department_id):
         raise NotFound(NOT_FOUND)
     return plan
+
+
+def available_targets(actor: User, plan: Plan) -> list[PlanStatus]:
+    """Cambios de estado que la UI ofrece. Cerrar se ofrece aunque haya acciones abiertas: el 409 las lista."""
+    if not p.can_manage_plans(actor_of(actor)):
+        return []
+    current = PlanStatus(plan.status)
+    return [t for t in PlanStatus if (current, t) in ALLOWED]
+
+
+def possible_responsibles(db: Session, actor: User, plan_id: int) -> list[User]:
+    """Usuarios que pueden ser responsables en el departamento del plan (`can_be_responsible`), sin el propio actor
+    (un coordinador no se asigna acciones). Solo para quien gestiona planes."""
+    _require_manage(actor)
+    plan = get(db, actor, plan_id)
+    users = db.scalars(select(User).where(User.active.is_(True), User.id != actor.id).order_by(User.full_name))
+    return [u for u in users if p.can_be_responsible(actor_of(u), plan.department_id)]
 
 
 # ---------- alta ----------

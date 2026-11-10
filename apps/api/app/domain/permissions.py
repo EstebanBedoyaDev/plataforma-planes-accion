@@ -57,6 +57,11 @@ def can_view_department(a: Actor, department_id: int) -> bool:
     return department_id in a.memberships
 
 
+def can_view_any_department(a: Actor) -> bool:
+    """Hay algún departamento cuyos planes puede ver (menú "Planes")."""
+    return a.active and (a.global_role in (GlobalRole.COORDINADOR_PLANTA, GlobalRole.GERENCIA) or bool(a.memberships))
+
+
 def can_manage_plans(a: Actor) -> bool:
     """Crear y editar planes y acciones, e importar (propuesta por defecto, PENDIENTE del cliente)."""
     return is_plant_coordinator(a)

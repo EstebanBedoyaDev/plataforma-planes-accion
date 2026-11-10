@@ -79,6 +79,8 @@ def test_login_ok_sets_httponly_cookie_and_me_works(db, user):
         "rol_global": "usuario",
         "departamentos": [{"id": 1, "codigo": "SSO", "nombre": "Seguridad y Salud Ocupacional", "rol": "jefe"}],
         "permisos": {
+            "ver_planes": True,
+            "gestionar_planes": False,
             "gestionar_departamentos": False,
             "gestionar_usuarios": False,
             "roles_globales_asignables": [],
