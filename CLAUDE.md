@@ -18,6 +18,8 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
 - `make api`: uvicorn con reload (127.0.0.1:8000) · `make web`: Vite (0.0.0.0:5173, proxy `/api`) ·
   `make create-admin`: alta de administrador por consola (getpass, mín. 12 caracteres)
 - Frontend (`apps/web`): `npm run lint` (oxlint), `npm run typecheck`, `npm run build`; CI los corre en el job `web`
+- `make seed`: datos ficticios de desarrollo (se niega con `ENV=production`; idempotente). Contraseña por
+  variable, sin dejarla en el historial: `read -rs SEED_PASSWORD && export SEED_PASSWORD && make seed; unset SEED_PASSWORD`
 - `make migrate`: `alembic upgrade head` · `make revision MSG="..."`: autogenera migración · `make db-shell`: consola MySQL
 - Tests marcados `mysql` (`tests/integration/`, fixtures en su `conftest.py`) usan `TEST_DATABASE_URL`
   (`planes_test`); se saltan sin MySQL, en CI son obligatorios (`REQUIRE_MYSQL=1`)

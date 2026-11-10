@@ -1,0 +1,338 @@
+"""Datos ficticios para desarrollo y demos: `make seed` (python -m app.cli.seed).
+
+- Se niega a correr con ENV=production.
+- La contraseña de todos los usuarios activos sale de la variable SEED_PASSWORD (obligatoria, mín. 12); nunca
+  se imprime ni va a audit_log. Uso sin dejarla en el historial del shell:
+  `read -rs SEED_PASSWORD && export SEED_PASSWORD && make seed; unset SEED_PASSWORD`
+- Todo pasa por los servicios (quedan en audit_log). Única excepción: la evidencia ficticia (el servicio de
+  evidencias llega en S4), que se inserta sin archivo en disco y se registra en audit_log con `ficticia: true`.
+- Idempotente: si ya existe alguno de sus correos o códigos de departamento, avisa y no escribe nada.
+- `today` = hoy en la planta (`plant_today()`); los plazos se calculan respecto a él.
+"""
+
+import os
+import sys
+from dataclasses import dataclass
+from datetime import date, timedelta
+from uuid import uuid4
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.config import get_settings, plant_today, utcnow
+from app.domain.condition import Status
+from app.models import Action, Department, Evidence, User
+from app.security import MIN_PASSWORD_LEN
+from app.services import actions, audit, departments, invitations, plans, users
+from app.services.auth import create_user as create_console_user
+
+DEPARTMENTS = (("RH", "Recursos Humanos"), ("SSO", "Seguridad y Salud Ocupacional"), ("CAL", "Calidad"))
+ADMIN = ("admin@example.com", "Administración (prueba)")
+GLOBAL_USERS = (
+    ("coordinacion.titular@example.com", "Coordinación titular (prueba)", "coordinador_planta"),
+    ("coordinacion.suplente@example.com", "Coordinación suplente (prueba)", "coordinador_planta"),
+    ("gerencia@example.com", "Gerencia (prueba)", "gerencia"),
+)
+PENDING = ("pendiente.cal@example.com", "Consulta Calidad (invitación pendiente)", "CAL", "consulta")
+
+
+def _dept_users(code: str) -> list[tuple[str, str, str]]:
+    low = code.lower()
+    return [
+        (f"jefe.{low}@example.com", f"Jefatura {code} (prueba)", "jefe"),
+        (f"responsable1.{low}@example.com", f"Responsable 1 {code} (prueba)", "responsable"),
+        (f"responsable2.{low}@example.com", f"Responsable 2 {code} (prueba)", "responsable"),
+    ]
+
+
+def seed_emails() -> list[str]:
+    emails = [ADMIN[0], *(u[0] for u in GLOBAL_USERS), PENDING[0]]
+    for code, _ in DEPARTMENTS:
+        emails += [u[0] for u in _dept_users(code)]
+    return emails
+
+
+@dataclass(frozen=True)
+class Spec:
+    finding: str
+    action_text: str
+    expected_evidence: str
+    due_in_days: int  # respecto a hoy; negativo = vencida
+    responsible: str  # "r1", "r2" o "suplente"
+    status: Status
+
+
+SPECS: dict[str, list[Spec]] = {
+    "RH": [
+        Spec(
+            "Inducción de personal nuevo sin registro de asistencia",
+            "Implementar registro firmado de asistencia a la inducción",
+            "Formato de asistencia firmado",
+            30,
+            "r1",
+            Status.PENDIENTE,
+        ),
+        Spec(
+            "Política de no discriminación no publicada en planta",
+            "Publicar la política en carteleras y comedor",
+            "Fotografías de las carteleras",
+            3,
+            "r2",
+            Status.EN_PROGRESO,
+        ),
+        Spec(
+            "Contratos de trabajadores temporales sin copia entregada",
+            "Entregar copia del contrato a cada trabajador temporal",
+            "Acuse de recibo firmado",
+            -10,
+            "r1",
+            Status.PENDIENTE,
+        ),
+        Spec(
+            "Procedimiento de quejas sin actualizar",
+            "Actualizar el procedimiento de quejas y socializarlo",
+            "Procedimiento versionado y lista de socialización",
+            20,
+            "r2",
+            Status.EN_REVISION,
+        ),
+        Spec(
+            "Comité de trabajadores sin acta de conformación",
+            "Levantar el acta de conformación del comité",
+            "Acta firmada",
+            10,
+            "r1",
+            Status.COMPLETADA,
+        ),
+        Spec(
+            "Capacitación duplicada en el plan anual",
+            "Unificar las capacitaciones repetidas",
+            "Plan anual corregido",
+            40,
+            "r2",
+            Status.CANCELADA,
+        ),
+    ],
+    "SSO": [
+        Spec(
+            "Extintores con inspección mensual vencida",
+            "Realizar y registrar la inspección mensual de extintores",
+            "Registro de inspección",
+            -5,
+            "r1",
+            Status.EN_PROGRESO,
+        ),
+        Spec(
+            "Matriz de riesgos sin el área de calderas",
+            "Incluir el área de calderas en la matriz de riesgos",
+            "Matriz de riesgos actualizada",
+            15,
+            "r2",
+            Status.EN_REVISION,
+        ),
+        Spec(
+            "Simulacro de evacuación sin informe",
+            "Elaborar el informe del último simulacro",
+            "Informe del simulacro",
+            25,
+            "suplente",
+            Status.PENDIENTE,
+        ),
+        Spec(
+            "Señalización de rutas de evacuación incompleta",
+            "Completar la señalización en bodegas",
+            "Fotografías de la señalización",
+            5,
+            "r2",
+            Status.COMPLETADA,
+        ),
+    ],
+    "CAL": [
+        Spec(
+            "Balanza de recepción sin certificado de calibración",
+            "Calibrar la balanza con un laboratorio acreditado",
+            "Certificado de calibración",
+            45,
+            "r1",
+            Status.PENDIENTE,
+        ),
+        Spec(
+            "Registros de trazabilidad de fruta incompletos",
+            "Completar los registros de origen de la fruta del mes",
+            "Registros completos",
+            12,
+            "r2",
+            Status.EN_PROGRESO,
+        ),
+        Spec(
+            "Muestreo de aceite duplicado",
+            "Eliminar el muestreo duplicado del turno nocturno",
+            "Procedimiento de muestreo corregido",
+            30,
+            "r1",
+            Status.CANCELADA,
+        ),
+    ],
+}
+
+PLAN_START_DAYS_AGO = 60
+
+
+def _fake_evidence(db: Session, action: Action, uploader: User) -> None:
+    """Evidencia sin archivo (el servicio de evidencias llega en S4); queda en audit_log como ficticia."""
+    ev = Evidence(
+        action_id=action.id,
+        file_name="evidencia-ficticia.pdf",
+        storage_key=str(uuid4()),
+        mime_type="application/pdf",
+        size_bytes=0,
+        sha256="0" * 64,
+        uploaded_by=uploader.id,
+        uploaded_at=utcnow(),
+        review_status="pendiente",
+    )
+    db.add(ev)
+    db.flush()
+    audit.record(
+        db,
+        entity="evidence",
+        entity_id=ev.id,
+        event="create",
+        user_id=uploader.id,
+        diff={"action_id": action.id, "file_name": ev.file_name, "ficticia": True},
+    )
+    db.commit()
+
+
+def _drive(db: Session, action: Action, target: Status, *, responsible: User, coordinator: User, today: date) -> None:
+    """Lleva la acción (recién creada, pendiente) a `target` con las transiciones reales."""
+
+    def move(actor: User, to: Status, comment: str | None = None) -> None:
+        actions.transition(db, actor, action.id, to, comment=comment, today=today)
+
+    if target == Status.PENDIENTE:
+        return
+    if target == Status.CANCELADA:
+        move(coordinator, Status.CANCELADA, "Ya no aplica (dato de prueba)")
+        return
+    move(responsible, Status.EN_PROGRESO)
+    if target == Status.EN_PROGRESO:
+        return
+    _fake_evidence(db, action, responsible)
+    move(responsible, Status.EN_REVISION)
+    if target == Status.COMPLETADA:
+        move(coordinator, Status.COMPLETADA)
+
+
+def _existing(db: Session) -> list[str]:
+    found = list(db.scalars(select(User.email).where(User.email.in_(seed_emails()))))
+    found += list(db.scalars(select(Department.code).where(Department.code.in_([c for c, _ in DEPARTMENTS]))))
+    return found
+
+
+def _create_user(
+    db: Session, admin: User, password: str, email: str, name: str, role: str, memberships: dict[int, str]
+) -> User:
+    user, token, _ = users.create_user(
+        db, admin, email=email, full_name=name, global_role=role, memberships=memberships
+    )
+    invitations.accept(db, token, password)
+    return user
+
+
+def run(db: Session, password: str, today: date) -> dict[str, int]:
+    admin = create_console_user(
+        db, email=ADMIN[0], full_name=ADMIN[1], password=password, global_role="admin", actor_id=None
+    )
+    depts = {code: departments.create(db, admin, code=code, name=name) for code, name in DEPARTMENTS}
+
+    globals_ = {email: _create_user(db, admin, password, email, name, role, {}) for email, name, role in GLOBAL_USERS}
+    titular = globals_["coordinacion.titular@example.com"]
+    suplente = globals_["coordinacion.suplente@example.com"]
+
+    responsibles: dict[str, dict[str, User]] = {}
+    for code, dept in depts.items():
+        created = [
+            _create_user(db, admin, password, email, name, "usuario", {dept.id: role})
+            for email, name, role in _dept_users(code)
+        ]
+        responsibles[code] = {"r1": created[1], "r2": created[2], "suplente": suplente}
+
+    email, name, code, role = PENDING
+    users.create_user(db, admin, email=email, full_name=name, global_role="usuario", memberships={depts[code].id: role})
+
+    start = today - timedelta(days=PLAN_START_DAYS_AGO)
+    n_actions = 0
+    for code, specs in SPECS.items():
+        plan = plans.create(
+            db, titular, department_id=depts[code].id, title=f"Plan de acción {code} (prueba)", start_date=start
+        )
+        for spec in specs:
+            responsible = responsibles[code][spec.responsible]
+            action = actions.create(
+                db,
+                titular,
+                plan.id,
+                today=today,
+                finding=spec.finding,
+                action_text=spec.action_text,
+                expected_evidence=spec.expected_evidence,
+                finding_type="nc_menor",
+                start_date=start,
+                due_date=today + timedelta(days=spec.due_in_days),
+                responsible_id=responsible.id,
+            )
+            # El suplente no se aprueba ni se cancela a sí mismo: sus acciones las gestiona el titular.
+            _drive(db, action, spec.status, responsible=responsible, coordinator=titular, today=today)
+            n_actions += 1
+    return {"departamentos": len(depts), "usuarios": len(seed_emails()), "planes": len(SPECS), "acciones": n_actions}
+
+
+def main(session_factory: sessionmaker[Session] | None = None, today: date | None = None) -> int:
+    if get_settings().env == "production":
+        print("make seed solo es para desarrollo: se niega a correr en producción (ENV=production).", file=sys.stderr)
+        return 1
+    password = os.environ.get("SEED_PASSWORD", "")
+    if not password:
+        print(
+            "Falta la variable SEED_PASSWORD. Uso: "
+            "read -rs SEED_PASSWORD && export SEED_PASSWORD && make seed; unset SEED_PASSWORD",
+            file=sys.stderr,
+        )
+        return 1
+    if len(password) < MIN_PASSWORD_LEN:
+        print(f"SEED_PASSWORD debe tener al menos {MIN_PASSWORD_LEN} caracteres.", file=sys.stderr)
+        return 1
+    if session_factory is None:
+        from app.db import SessionLocal
+
+        session_factory = SessionLocal
+    today = today or plant_today()
+
+    with session_factory() as db:
+        if found := _existing(db):
+            print(f"Ya existen datos de prueba ({', '.join(sorted(found))}). No se creó nada.")
+            return 0
+        try:
+            totals = run(db, password, today)
+        except Exception as e:  # los servicios hacen commit por llamada: puede quedar a medias
+            print(
+                f"El seed se interrumpió ({type(e).__name__}: {e}). Pudo quedar a medias: vacía la BD de "
+                "desarrollo y vuelve a correrlo.",
+                file=sys.stderr,
+            )
+            return 1
+
+    print(
+        f"Datos de prueba creados (hoy en la planta: {today.isoformat()}): "
+        + ", ".join(f"{v} {k}" for k, v in totals.items())
+        + "."
+    )
+    print("Usuarios (contraseña: la de SEED_PASSWORD; el último aún no tiene, su invitación está pendiente):")
+    for email in [e for e in seed_emails() if e != PENDING[0]] + [PENDING[0]]:
+        print(f"  {email}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

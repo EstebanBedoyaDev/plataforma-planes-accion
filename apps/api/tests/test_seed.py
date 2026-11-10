@@ -1,0 +1,192 @@
+"""make seed: datos ficticios de desarrollo, por los servicios (audit_log), idempotente y nunca en producción."""
+
+from datetime import date
+from types import SimpleNamespace
+
+import pytest
+from sqlalchemy import create_engine, func, select
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.cli import seed
+from app.domain.condition import Status
+from app.models import Action, AuditLog, Department, Evidence, Plan, User, UserDepartment
+from app.security import verify_password
+
+AS_OF = date(2026, 10, 11)
+PASSWORD = "contraseña-de-prueba-seed"
+
+
+def _factory():
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    from app.models import Base
+
+    Base.metadata.create_all(engine)
+    return engine, sessionmaker(engine, expire_on_commit=False)
+
+
+@pytest.fixture
+def session_factory():
+    engine, factory = _factory()
+    yield factory
+    engine.dispose()
+
+
+@pytest.fixture(scope="module")
+def seeded():
+    """Una sola corrida para las comprobaciones de datos (argon2 por usuario es lento)."""
+    mp = pytest.MonkeyPatch()
+    mp.setenv("SEED_PASSWORD", PASSWORD)
+    engine, factory = _factory()
+    code = seed.main(factory, today=AS_OF)
+    yield code, factory
+    mp.undo()
+    engine.dispose()
+
+
+def _counts(db) -> dict[str, int]:
+    return {m.__name__: db.scalar(select(func.count()).select_from(m)) for m in (User, Department, Plan, Action)}
+
+
+# ---------- guardas ----------
+
+
+def test_refuses_in_production(monkeypatch, capsys, session_factory):
+    monkeypatch.setenv("SEED_PASSWORD", PASSWORD)
+    monkeypatch.setattr(seed, "get_settings", lambda: SimpleNamespace(env="production"))
+    assert seed.main(session_factory, today=AS_OF) == 1
+    assert "producción" in capsys.readouterr().err
+    with session_factory() as db:
+        assert _counts(db)["User"] == 0
+
+
+def test_requires_password(monkeypatch, capsys, session_factory):
+    monkeypatch.delenv("SEED_PASSWORD", raising=False)
+    assert seed.main(session_factory, today=AS_OF) == 1
+    assert "SEED_PASSWORD" in capsys.readouterr().err
+    with session_factory() as db:
+        assert _counts(db)["User"] == 0
+
+
+def test_rejects_short_password(monkeypatch, capsys, session_factory):
+    monkeypatch.setenv("SEED_PASSWORD", "corta")
+    assert seed.main(session_factory, today=AS_OF) == 1
+    err = capsys.readouterr().err
+    assert "12 caracteres" in err and "corta" not in err
+
+
+def test_existing_department_code_aborts_without_writing(monkeypatch, capsys, session_factory):
+    monkeypatch.setenv("SEED_PASSWORD", PASSWORD)
+    with session_factory() as db:
+        db.add(Department(code="RH", name="Recursos Humanos"))
+        db.commit()
+    assert seed.main(session_factory, today=AS_OF) == 0
+    assert "Ya existen datos de prueba" in capsys.readouterr().out
+    with session_factory() as db:
+        assert _counts(db) == {"User": 0, "Department": 1, "Plan": 0, "Action": 0}
+
+
+# ---------- datos creados ----------
+
+
+def test_seed_succeeds(seeded):
+    code, _ = seeded
+    assert code == 0
+
+
+def test_departments(seeded):
+    _, factory = seeded
+    with factory() as db:
+        assert sorted(d.code for d in db.scalars(select(Department))) == ["CAL", "RH", "SSO"]
+
+
+def test_users_roles_and_passwords(seeded):
+    _, factory = seeded
+    with factory() as db:
+        users = list(db.scalars(select(User)))
+        assert all(u.email.endswith("@example.com") for u in users)
+        by_role = {}
+        for u in users:
+            by_role.setdefault(u.global_role, []).append(u)
+        assert len(by_role["admin"]) == 1
+        assert len(by_role["coordinador_planta"]) == 2
+        assert len(by_role["gerencia"]) == 1
+        pending = [u for u in users if u.password_hash is None]
+        assert len(pending) == 1 and pending[0].active
+        others = [u for u in users if u.password_hash is not None]
+        assert all(verify_password(PASSWORD, u.password_hash) for u in others)
+
+        for dept in db.scalars(select(Department)):
+            roles = [m.role for m in db.scalars(select(UserDepartment).where(UserDepartment.department_id == dept.id))]
+            assert roles.count("jefe") == 1, dept.code
+            assert roles.count("responsable") >= 2, dept.code
+
+
+def test_actions_cover_every_status_and_one_overdue(seeded):
+    _, factory = seeded
+    with factory() as db:
+        actions = list(db.scalars(select(Action)))
+        assert {a.status for a in actions} == set(Status)
+        assert any(a.status in (Status.PENDIENTE, Status.EN_PROGRESO) and a.due_date < AS_OF for a in actions)
+        assert all(a.original_due_date == a.due_date for a in actions)
+        assert all(p.status == "activo" for p in db.scalars(select(Plan)))
+
+
+def test_review_and_completed_have_fake_evidence(seeded):
+    _, factory = seeded
+    with factory() as db:
+        in_review = db.scalars(select(Action).where(Action.status == Status.EN_REVISION)).all()
+        assert in_review
+        for a in in_review:
+            [ev] = db.scalars(select(Evidence).where(Evidence.action_id == a.id)).all()
+            assert ev.review_status == "pendiente" and ev.uploaded_by == a.responsible_id
+            assert a.submitted_at == AS_OF
+        done = db.scalars(select(Action).where(Action.status == Status.COMPLETADA)).all()
+        assert done
+        for a in done:
+            [ev] = db.scalars(select(Evidence).where(Evidence.action_id == a.id)).all()
+            assert ev.review_status == "aprobada"
+            assert ev.reviewed_by not in (None, a.responsible_id, ev.uploaded_by)
+            assert a.completed_at == AS_OF
+        evidence_logs = db.scalars(select(AuditLog).where(AuditLog.entity == "evidence", AuditLog.event == "create"))
+        assert all(log.diff["ficticia"] is True for log in evidence_logs)
+
+
+def test_an_action_belongs_to_a_plant_coordinator(seeded):
+    _, factory = seeded
+    with factory() as db:
+        coord_ids = set(db.scalars(select(User.id).where(User.global_role == "coordinador_planta")))
+        assert any(a.responsible_id in coord_ids for a in db.scalars(select(Action)))
+
+
+def test_everything_is_audited(seeded):
+    _, factory = seeded
+    with factory() as db:
+        logs = list(db.scalars(select(AuditLog)))
+        created = {(log.entity, log.entity_id) for log in logs if log.event == "create"}
+        for model, entity in ((User, "user"), (Department, "department"), (Plan, "plan"), (Action, "action")):
+            for obj_id in db.scalars(select(model.id)):
+                assert (entity, obj_id) in created, (entity, obj_id)
+        for ev_id in db.scalars(select(Evidence.id)):
+            assert ("evidence", ev_id) in created
+        transitions = [log for log in logs if log.entity == "action" and log.event == "transition"]
+        assert transitions
+        assert PASSWORD not in str([log.diff for log in logs])
+
+
+def test_password_never_printed(monkeypatch, capsys, session_factory):
+    monkeypatch.setenv("SEED_PASSWORD", PASSWORD)
+    assert seed.main(session_factory, today=AS_OF) == 0
+    out = capsys.readouterr()
+    assert PASSWORD not in out.out + out.err
+    assert "admin@example.com" in out.out
+
+
+def test_second_run_does_not_duplicate(seeded, capsys):
+    _, factory = seeded
+    with factory() as db:
+        before = _counts(db)
+    assert seed.main(factory, today=AS_OF) == 0
+    assert "Ya existen datos de prueba" in capsys.readouterr().out
+    with factory() as db:
+        assert _counts(db) == before

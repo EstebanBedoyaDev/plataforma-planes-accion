@@ -1,7 +1,7 @@
 API=apps/api
 WEB=apps/web
 COMPOSE=docker compose -f infra/docker-compose.yml
-.PHONY: test lint import-check up down schema migrate revision db-shell api web create-admin
+.PHONY: test lint import-check up down schema migrate revision db-shell api web create-admin seed
 test:
 	cd $(API) && python -m pytest -q
 lint:
@@ -27,3 +27,7 @@ web:
 	cd $(WEB) && npm run dev
 create-admin:
 	cd $(API) && python -m app.cli.create_admin
+# Solo desarrollo. Contraseña sin dejarla en el historial:
+#   read -rs SEED_PASSWORD && export SEED_PASSWORD && make seed; unset SEED_PASSWORD
+seed:
+	cd $(API) && python -m app.cli.seed
