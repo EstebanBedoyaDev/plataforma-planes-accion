@@ -1,17 +1,23 @@
 import { Navigate, Route, Routes } from 'react-router'
 
 import { AppLayout } from './routes/AppLayout'
+import { DepartmentsPage } from './routes/DepartmentsPage'
 import { HomePage } from './routes/HomePage'
+import { InvitationPage } from './routes/InvitationPage'
 import { LoginPage } from './routes/LoginPage'
 import { RequireAuth } from './routes/RequireAuth'
+import { UsersPage } from './routes/UsersPage'
 
 export function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/invitacion" element={<InvitationPage />} />
       <Route element={<RequireAuth />}>
         <Route element={<AppLayout />}>
           <Route index element={<HomePage />} />
+          <Route path="departamentos" element={<DepartmentsPage />} />
+          <Route path="usuarios" element={<UsersPage />} />
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

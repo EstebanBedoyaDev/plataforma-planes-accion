@@ -10,6 +10,11 @@ function safeRedirect(state: unknown): string {
   return typeof from === 'string' && from.startsWith('/') && !from.startsWith('//') ? from : '/'
 }
 
+function noticeOf(state: unknown): string | null {
+  const aviso = (state as { aviso?: unknown } | null)?.aviso
+  return typeof aviso === 'string' ? aviso : null
+}
+
 export function LoginPage() {
   const me = useMe()
   const login = useLogin()
@@ -18,6 +23,7 @@ export function LoginPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const target = safeRedirect(location.state)
+  const notice = noticeOf(location.state)
 
   if (me.data) return <Navigate to={target} replace />
 
@@ -39,6 +45,12 @@ export function LoginPage() {
                 Ingresa con tu correo y contraseña
               </Text>
             </div>
+
+            {notice && !login.isError && (
+              <Alert color="verde" variant="light">
+                {notice}
+              </Alert>
+            )}
 
             {login.isError && (
               <Alert color="red" variant="light" role="alert">
