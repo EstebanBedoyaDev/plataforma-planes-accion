@@ -1,0 +1,198 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+
+import { api } from './api'
+
+export type PlanStatus = 'borrador' | 'activo' | 'cerrado'
+export type ActionStatus = 'pendiente' | 'en_progreso' | 'en_revision' | 'completada' | 'cancelada'
+export type FindingType = 'nc_mayor' | 'nc_menor' | 'observacion' | 'nc_interna' | 'mejora'
+export type Priority = 'alta' | 'media' | 'baja'
+
+export interface DepartmentRef {
+  id: number
+  codigo: string
+  nombre: string
+}
+
+export interface Person {
+  id: number
+  nombre: string
+}
+
+/** Lo que el usuario actual puede hacer lo calcula la API: la UI solo oculta lo que no aplica. */
+export interface Plan {
+  id: number
+  departamento_id: number
+  departamento: DepartmentRef
+  titulo: string
+  fecha_inicio: string
+  auditoria_id: number | null
+  estado: PlanStatus
+  transiciones_disponibles: { destino: PlanStatus; motivo_obligatorio: boolean }[]
+  editable: boolean
+  acciones_creables: boolean
+}
+
+export interface Action {
+  id: number
+  plan_id: number
+  seq: number
+  hallazgo: string | null
+  accion: string
+  evidencia_esperada: string | null
+  tipo_hallazgo: FindingType | null
+  prioridad: Priority
+  responsable: Person | null
+  fecha_inicio: string | null
+  fecha_limite: string
+  fecha_limite_original: string
+  estado: ActionStatus
+  avance: number | null
+  fecha_envio: string | null
+  fecha_cierre: string | null
+  transiciones_disponibles: { destino: ActionStatus; comentario_obligatorio: boolean }[]
+  editable: boolean
+  avance_editable: boolean
+  responsable_editable: boolean
+}
+
+export interface PlanDetail extends Plan {
+  acciones: Action[]
+}
+
+export interface ActionWithPlan extends Action {
+  plan: { id: number; titulo: string; estado: PlanStatus; departamento: DepartmentRef }
+}
+
+export interface PlanInput {
+  departamento_id: number
+  titulo: string
+  fecha_inicio: string
+  estado: 'borrador' | 'activo'
+}
+
+export interface ActionInput {
+  hallazgo: string | null
+  accion: string
+  evidencia_esperada: string | null
+  tipo_hallazgo: FindingType | null
+  prioridad: Priority
+  fecha_inicio: string | null
+  responsable_id: number | null
+  fecha_limite: string
+}
+
+const PLANS = ['plans'] as const
+const planKey = (id: number) => ['plan', id] as const
+const MY_ACTIONS = ['actions', 'mias'] as const
+const TO_REVIEW = ['actions', 'por-revisar'] as const
+
+export function usePlans(filters: { departamento_id?: number; estado?: PlanStatus }) {
+  const qs = new URLSearchParams()
+  if (filters.departamento_id) qs.set('departamento_id', String(filters.departamento_id))
+  if (filters.estado) qs.set('estado', filters.estado)
+  const query = qs.toString()
+  return useQuery({
+    queryKey: [...PLANS, filters],
+    queryFn: () => api<Plan[]>(`/api/v1/plans${query ? `?${query}` : ''}`),
+  })
+}
+
+export function usePlan(id: number) {
+  return useQuery({ queryKey: planKey(id), queryFn: () => api<PlanDetail>(`/api/v1/plans/${id}`) })
+}
+
+export function useMyActions() {
+  return useQuery({ queryKey: MY_ACTIONS, queryFn: () => api<ActionWithPlan[]>('/api/v1/actions/mias') })
+}
+
+export function useActionsToReview(enabled: boolean) {
+  return useQuery({
+    queryKey: TO_REVIEW,
+    queryFn: () => api<ActionWithPlan[]>('/api/v1/actions/por-revisar'),
+    enabled,
+  })
+}
+
+export function usePossibleResponsibles(planId: number, enabled: boolean) {
+  return useQuery({
+    queryKey: ['plan', planId, 'responsables-posibles'],
+    queryFn: () => api<Person[]>(`/api/v1/plans/${planId}/responsables-posibles`),
+    enabled,
+  })
+}
+
+/** Atajo +1/+2/+3 meses: lo calcula la API (desde la fecha de inicio o desde hoy en la planta). */
+export function suggestDueDate(months: 1 | 2 | 3, start: string | null) {
+  const qs = new URLSearchParams({ meses: String(months) })
+  if (start) qs.set('inicio', start)
+  return api<{ fecha_limite: string; hoy_planta: string }>(`/api/v1/actions/plazo-sugerido?${qs}`)
+}
+
+/** Tras cualquier cambio: listas de planes, el detalle y las listas de inicio. */
+function useInvalidate() {
+  const qc = useQueryClient()
+  return (planId?: number) => {
+    void qc.invalidateQueries({ queryKey: PLANS })
+    void qc.invalidateQueries({ queryKey: ['actions'] })
+    if (planId !== undefined) void qc.invalidateQueries({ queryKey: planKey(planId) })
+  }
+}
+
+export function useCreatePlan() {
+  const invalidate = useInvalidate()
+  return useMutation({
+    mutationFn: (body: PlanInput) => api<Plan>('/api/v1/plans', { method: 'POST', body: JSON.stringify(body) }),
+    onSuccess: () => invalidate(),
+  })
+}
+
+export function useUpdatePlan() {
+  const invalidate = useInvalidate()
+  return useMutation({
+    mutationFn: ({
+      id,
+      ...changes
+    }: { id: number; titulo?: string; fecha_inicio?: string; estado?: PlanStatus; motivo?: string }) =>
+      api<Plan>(`/api/v1/plans/${id}`, { method: 'PATCH', body: JSON.stringify(changes) }),
+    onSuccess: (plan) => invalidate(plan.id),
+  })
+}
+
+export function useCreateAction() {
+  const invalidate = useInvalidate()
+  return useMutation({
+    mutationFn: ({ planId, ...body }: ActionInput & { planId: number }) =>
+      api<Action>(`/api/v1/plans/${planId}/actions`, { method: 'POST', body: JSON.stringify(body) }),
+    onSuccess: (a) => invalidate(a.plan_id),
+  })
+}
+
+export function useUpdateAction() {
+  const invalidate = useInvalidate()
+  return useMutation({
+    mutationFn: ({ id, ...changes }: Partial<ActionInput> & { id: number; motivo?: string }) =>
+      api<Action>(`/api/v1/actions/${id}`, { method: 'PATCH', body: JSON.stringify(changes) }),
+    onSuccess: (a) => invalidate(a.plan_id),
+  })
+}
+
+export function useUpdateProgress() {
+  const invalidate = useInvalidate()
+  return useMutation({
+    mutationFn: ({ id, avance }: { id: number; avance: number }) =>
+      api<Action>(`/api/v1/actions/${id}/avance`, { method: 'PATCH', body: JSON.stringify({ avance }) }),
+    onSuccess: (a) => invalidate(a.plan_id),
+  })
+}
+
+export function useTransition() {
+  const invalidate = useInvalidate()
+  return useMutation({
+    mutationFn: ({ id, destino, comentario }: { id: number; destino: ActionStatus; comentario?: string }) =>
+      api<Action>(`/api/v1/actions/${id}/transicion`, {
+        method: 'POST',
+        body: JSON.stringify({ destino, ...(comentario ? { comentario } : {}) }),
+      }),
+    onSuccess: (a) => invalidate(a.plan_id),
+  })
+}

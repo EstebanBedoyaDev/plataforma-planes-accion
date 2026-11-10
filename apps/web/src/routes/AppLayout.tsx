@@ -14,6 +14,7 @@ interface MenuItem {
 function menuFor(me: Me): MenuItem[] {
   return [
     { to: '/', label: 'Inicio', visible: true },
+    { to: '/planes', label: 'Planes', visible: me.permisos.ver_planes },
     { to: '/departamentos', label: 'Departamentos', visible: me.permisos.gestionar_departamentos },
     { to: '/usuarios', label: 'Usuarios', visible: me.permisos.gestionar_usuarios },
   ].filter((item) => item.visible)

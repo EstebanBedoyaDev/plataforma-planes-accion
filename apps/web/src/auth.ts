@@ -14,6 +14,8 @@ export interface DepartmentRole {
 
 /** Calculados por la API con las reglas del dominio: la UI solo oculta lo que no aplica. */
 export interface Permisos {
+  ver_planes: boolean
+  gestionar_planes: boolean
   gestionar_departamentos: boolean
   gestionar_usuarios: boolean
   roles_globales_asignables: GlobalRole[]
