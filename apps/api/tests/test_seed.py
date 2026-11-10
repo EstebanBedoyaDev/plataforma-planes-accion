@@ -190,3 +190,30 @@ def test_second_run_does_not_duplicate(seeded, capsys):
     assert "Ya existen datos de prueba" in capsys.readouterr().out
     with factory() as db:
         assert _counts(db) == before
+
+
+def test_failure_does_not_print_exception_text(monkeypatch, capsys, session_factory):
+    """Un error de BD trae los parámetros de la sentencia (hashes): solo se imprime el tipo."""
+    monkeypatch.setenv("SEED_PASSWORD", PASSWORD)
+
+    def boom(*_a, **_k):
+        raise RuntimeError("[parameters: ('$argon2id$v=19$hash-secreto',)]")
+
+    monkeypatch.setattr(seed.departments, "create", boom)
+    assert seed.main(session_factory, today=AS_OF) == 1
+    out = capsys.readouterr()
+    assert "RuntimeError" in out.err
+    assert "argon2" not in out.out + out.err and PASSWORD not in out.out + out.err
+
+
+def test_service_error_message_is_shown(monkeypatch, capsys, session_factory):
+    from app.services.errors import Invalid
+
+    monkeypatch.setenv("SEED_PASSWORD", PASSWORD)
+
+    def invalid(*_a, **_k):
+        raise Invalid("El nombre es obligatorio")
+
+    monkeypatch.setattr(seed.departments, "create", invalid)
+    assert seed.main(session_factory, today=AS_OF) == 1
+    assert "El nombre es obligatorio" in capsys.readouterr().err

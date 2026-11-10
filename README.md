@@ -22,7 +22,8 @@ plataforma con condición automática, evidencias con aprobación, alertas y con
   (JWT, SameSite=Lax, `Secure` con `ENV=production`, dura `SESSION_HOURS`, 8 h por defecto).
   Cada login crea una sesión en `user_sessions` (su id va en el JWT como `jti`). `POST /api/v1/auth/logout`
   revoca solo esa sesión en el servidor y borra la cookie; desactivar un usuario o cambiar su contraseña revoca
-  todas (`app/services/sessions.py`). `GET /api/v1/auth/me` devuelve el usuario y sus roles por departamento.
+  todas (`app/services/sessions.py`). `GET /api/v1/auth/me` devuelve el usuario, sus roles por departamento y `permisos` (qué
+  puede ofrecer la UI, calculado en el dominio).
 - Error de login siempre genérico ("Correo o contraseña incorrectos"). 5 fallos en 15 min para el mismo
   correo + IP, o 30 desde una misma IP con cualquier correo (`LOGIN_MAX_ATTEMPTS_PER_IP`), dan 429 hasta que
   salen de la ventana. El conteo es atómico (cerrojo de fila en `login_locks`). Cada intento queda en

@@ -25,6 +25,7 @@ from app.models import Action, Department, Evidence, User
 from app.security import MIN_PASSWORD_LEN
 from app.services import actions, audit, departments, invitations, plans, users
 from app.services.auth import create_user as create_console_user
+from app.services.errors import ServiceError
 
 DEPARTMENTS = (("RH", "Recursos Humanos"), ("SSO", "Seguridad y Salud Ocupacional"), ("CAL", "Calidad"))
 ADMIN = ("admin@example.com", "Administración (prueba)")
@@ -316,9 +317,12 @@ def main(session_factory: sessionmaker[Session] | None = None, today: date | Non
         try:
             totals = run(db, password, today)
         except Exception as e:  # los servicios hacen commit por llamada: puede quedar a medias
+            # Solo el mensaje de los servicios (español, sin datos); el texto de un error de BD trae los
+            # parámetros de la sentencia (hashes de contraseña o de token) y no se imprime.
+            motivo = e.mensaje if isinstance(e, ServiceError) else type(e).__name__
             print(
-                f"El seed se interrumpió ({type(e).__name__}: {e}). Pudo quedar a medias: vacía la BD de "
-                "desarrollo y vuelve a correrlo.",
+                f"El seed se interrumpió ({motivo}). Pudo quedar a medias: vacía la BD de desarrollo y vuelve a "
+                "correrlo.",
                 file=sys.stderr,
             )
             return 1

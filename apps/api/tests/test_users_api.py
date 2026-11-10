@@ -199,3 +199,12 @@ def test_gestionable_in_detail_and_create_responses(db, org, login_as):
     assert c.get(f"/api/v1/users/{org['admin'].id}").json()["gestionable"] is False
     r = c.post("/api/v1/users", json=_new_user(departamentos=[{"departamento_id": org["sso"].id, "rol": "jefe"}]))
     assert r.status_code == 201 and r.json()["usuario"]["gestionable"] is True
+
+
+def test_desactivable_is_false_for_own_row(db, org, login_as):
+    rows = {u["id"]: u for u in login_as(org["admin"]).get("/api/v1/users").json()}
+    assert rows[org["admin"].id]["gestionable"] and not rows[org["admin"].id]["desactivable"]
+    assert rows[org["resp"].id]["desactivable"]
+    rows = {u["id"]: u for u in login_as(org["coord"]).get("/api/v1/users").json()}
+    assert not rows[org["coord"].id]["desactivable"] and not rows[org["admin"].id]["desactivable"]
+    assert rows[org["jefe"].id]["desactivable"]

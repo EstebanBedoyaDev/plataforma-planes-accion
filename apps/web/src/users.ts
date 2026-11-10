@@ -11,8 +11,9 @@ export interface User {
   activo: boolean
   invitacion_pendiente: boolean
   departamentos: DepartmentRole[]
-  /** La API dice si quien consulta puede editarlo o desactivarlo. */
+  /** La API dice si quien consulta puede editarlo, y si además puede desactivarlo (nunca a sí mismo). */
   gestionable: boolean
+  desactivable: boolean
 }
 
 export interface Membership {

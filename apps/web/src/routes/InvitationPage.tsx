@@ -1,6 +1,6 @@
 import { Alert, Anchor, Button, Center, Paper, PasswordInput, Stack, Text, Title } from '@mantine/core'
 import { useMutation } from '@tanstack/react-query'
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 
 import { api } from '../api'
@@ -10,13 +10,20 @@ const MIN_PASSWORD = 12
 
 /** El token viaja en el fragmento (#): el navegador no lo envía al servidor, así no queda en logs de acceso. */
 function readToken(): string {
-  return decodeURIComponent(window.location.hash.replace(/^#/, '')).trim()
+  try {
+    return decodeURIComponent(window.location.hash.replace(/^#/, '')).trim()
+  } catch {
+    return '' // fragmento mal formado: se trata como enlace incompleto
+  }
 }
 
 export function InvitationPage() {
   const navigate = useNavigate()
-  // Se lee una vez al montar; al aceptar se borra de la URL.
+  // Se lee una vez al montar y se borra enseguida de la URL y del historial (Atrás no lo vuelve a mostrar).
   const [token] = useState(readToken)
+  useEffect(() => {
+    if (window.location.hash) window.history.replaceState(null, '', window.location.pathname)
+  }, [])
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [touched, setTouched] = useState(false)
@@ -24,7 +31,6 @@ export function InvitationPage() {
     mutationFn: () =>
       api<void>('/api/v1/invitations/accept', { method: 'POST', body: JSON.stringify({ token, password }) }),
     onSuccess: () => {
-      window.history.replaceState(null, '', window.location.pathname) // fuera el token de la URL y del historial
       navigate('/login', { replace: true, state: { aviso: 'Contraseña creada. Ya puedes ingresar.' } })
     },
   })

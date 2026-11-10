@@ -51,9 +51,12 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
   `app/deps.py`, `app/services/auth.py`, `app/services/sessions.py`, `app/client_ip.py`, `app/routers/auth.py`),
   `app/services/audit.py`, departamentos y usuarios con alta por invitación (`app/services/departments.py`,
   `users.py`, `invitations.py`, `actors.py`; routers homónimos), planes y acciones sin cambios de estado
-  (`app/domain/plans.py`, `app/services/plans.py`, `actions.py`; routers homónimos) y el esqueleto de `apps/web` (login, ruta
-  protegida, inicio). `sql/schema_mysql.sql`
-  es solo referencia.
+  (`app/domain/plans.py`, `app/services/plans.py`, `actions.py`; routers homónimos) `make seed` (`app/cli/seed.py`) y en `apps/web`: login,
+  ruta protegida, menú, departamentos, usuarios e `/invitacion`. `sql/schema_mysql.sql` es solo referencia.
+- Frontend sin reglas de permisos propias: el menú y los botones salen de `permisos` de `/auth/me` y de
+  `gestionable` de cada usuario (calculados con `permissions.py`); la UI solo oculta. Códigos internos (roles,
+  estados) siempre con etiquetas de `apps/web/src/labels.ts`; errores con `ErrorAlert` (409 con su lista) y
+  `fieldErrors` (422 por campo).
 - `SECRET_KEY` es obligatoria en TODO entorno (mín. 32): nunca una clave fija de respaldo (`ENV` vale
   `development` por defecto). Tests: `tests/conftest.py`; CI: variable del job. `ENV=production` exige además
   `DATABASE_URL` y `PUBLIC_URL` (base de los enlaces de invitación); sus defaults son solo para desarrollo.

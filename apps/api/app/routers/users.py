@@ -26,7 +26,8 @@ class UserOut(BaseModel):
     activo: bool
     invitacion_pendiente: bool  # aún no ha creado su contraseña
     departamentos: list[DepartmentRoleOut]
-    gestionable: bool  # quien consulta puede editarlo/desactivarlo (`can_manage_user`); la UI oculta si no
+    gestionable: bool  # quien consulta puede editarlo (`can_manage_user`); la UI oculta si no
+    desactivable: bool  # además no es él mismo (`can_deactivate_user`); el resto lo decide el servicio
 
     @classmethod
     def of(cls, user: User, viewer: User) -> "UserOut":
@@ -42,6 +43,7 @@ class UserOut(BaseModel):
                 for m in sorted(user.memberships, key=lambda m: m.department.code)
             ],
             gestionable=p.can_manage_user(actor_of(viewer), actor_of(user)),
+            desactivable=p.can_deactivate_user(actor_of(viewer), actor_of(user), is_self=viewer.id == user.id),
         )
 
 
