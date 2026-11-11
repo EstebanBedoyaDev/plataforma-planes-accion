@@ -1,12 +1,14 @@
-"""Acciones (docs/reglas-negocio.md §1, §1.1 y §2): alta y edición por el coordinador de planta; el responsable
-solo actualiza el avance de las suyas. Cada cambio deja diff en audit_log. Las acciones no se borran: se cancelan.
+"""Acciones (docs/reglas-negocio.md §1, §1.1 y §2): alta por el coordinador de planta o el jefe del departamento
+del plan (`can_create_action`); edición solo por el coordinador de planta; el responsable solo actualiza el avance
+de las suyas. Cada cambio deja diff en audit_log. Las acciones no se borran: se cancelan.
 
 - `seq` = siguiente del plan, con el plan bloqueado (FOR UPDATE): dos altas simultáneas no chocan.
 - Plazo: `due_date` explícita o atajo +1/+2/+3 meses (app/domain/dates.py) desde `start_date` o `today` (hoy en
   la planta, lo pasa el router). `original_due_date` = `due_date` al crear y no cambia nunca.
 - Cambiar `due_date` exige motivo, que queda en el diff.
-- Responsable: `can_be_responsible` sobre el candidato leído con bloqueo. No se cambia en `en_revision`. Un
-  coordinador no se asigna acciones ni edita las suyas: las gestiona otro coordinador (`can_edit_action`).
+- Responsable: `can_be_responsible` sobre el candidato leído con bloqueo. No se cambia en `en_revision`. Nadie se
+  asigna una acción a sí mismo (tampoco el jefe); un coordinador no edita las suyas: las gestiona otro
+  coordinador (`can_edit_action`).
 - Acciones completadas o canceladas y las de un plan cerrado están congeladas (409).
 
 - Cambios de estado (`transition`): reglas en app/domain/workflow.py; solo en planes activos. Las transiciones no
@@ -62,7 +64,7 @@ PRIORITIES = ("alta", "media", "baja")
 NOT_FOUND = "Acción no encontrada"
 # Reactivar y reabrir: vuelven a abrir la acción, con su responsable revalidado
 REVIVE = {(Status.CANCELADA, Status.PENDIENTE), (Status.COMPLETADA, Status.EN_PROGRESO)}
-SELF_ASSIGN = "No puedes asignarte una acción: la asigna y la gestiona otro coordinador de planta"
+SELF_ASSIGN = "No puedes asignarte una acción a ti mismo: elige a otra persona como responsable"
 
 
 def _clean(field: str, value: object) -> object:
@@ -114,14 +116,14 @@ def _check_responsible(db: Session, actor: User, candidate_id: int | None, depar
         raise Invalid("El responsable indicado no existe")
     if not p.can_be_responsible(resulting, department_id):
         raise Invalid(
-            "El responsable debe ser un usuario activo del departamento del plan o un coordinador de planta "
+            "El responsable debe ser un usuario activo del departamento del plan o un aprobador "
             "(nunca un administrador)"
         )
 
 
 def _ensure_can_edit(a: p.Actor, actor: User, plan: Plan, action: Action) -> None:
     if not p.can_edit_action(a, actor_is_responsible=action.responsible_id == actor.id):
-        raise Forbidden("No puedes editar una acción de la que eres responsable: la gestiona otro coordinador")
+        raise Forbidden("No puedes editar una acción de la que eres responsable: la gestiona otro aprobador")
     _ensure_editable(plan, action)
 
 
@@ -245,8 +247,17 @@ def create(
     start_date: date | None = None,
     responsible_id: int | None = None,
 ) -> Action:
-    """`due_date` o `months` (atajo +1/+2/+3), exactamente uno. Con commit."""
-    if not p.can_manage_plans(actor_of(actor)):
+    """`due_date` o `months` (atajo +1/+2/+3), exactamente uno. Con commit.
+
+    El permiso se comprueba antes de validar y de bloquear el plan (quien no puede crear no lo bloquea): un plan
+    que el actor no ve responde 404 (como `plans.get`) y uno visible sin permiso de alta, 403. El departamento de
+    un plan no cambia, así que no hace falta volver a comprobarlo tras el bloqueo. Las membresías del actor son
+    las de su sesión, como en el resto de servicios: quitarle el rol revoca sus sesiones (`users.set_memberships`)."""
+    plan = db.get(Plan, plan_id)
+    a = actor_of(actor)
+    if plan is None or not p.can_view_department(a, plan.department_id):
+        raise NotFound("Plan no encontrado")
+    if not p.can_create_action(a, plan.department_id):
         raise Forbidden
     if (due_date is None) == (months is None):
         raise Invalid("Indica la fecha límite o un atajo de plazo (+1, +2 o +3 meses), no ambos")
@@ -270,9 +281,7 @@ def create(
     }
     _check_dates(values["start_date"], values["due_date"])
 
-    plan = db.get(Plan, plan_id, with_for_update=True, populate_existing=True)
-    if plan is None:
-        raise NotFound("Plan no encontrado")
+    db.refresh(plan, with_for_update=True)
     if plan.status == PlanStatus.CERRADO:
         raise Conflict("El plan está cerrado: no se le pueden añadir acciones")
     _check_responsible(db, actor, values["responsible_id"], plan.department_id)
@@ -350,7 +359,7 @@ def update(
 
 
 def update_progress(db: Session, actor: User, action_id: int, progress_pct: int) -> Action:
-    """Avance manual (0–100). Lo actualiza el responsable de la acción o un coordinador que pueda editarla."""
+    """Avance manual (0–100). Lo actualiza el responsable de la acción o un coordinador de planta que pueda editarla."""
     if not 0 <= progress_pct <= 100:
         raise Invalid("El avance debe estar entre 0 y 100")
     action = db.get(Action, action_id)

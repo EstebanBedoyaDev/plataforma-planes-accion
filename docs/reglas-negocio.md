@@ -1,7 +1,8 @@
 # Reglas de negocio
 
-Estado: **v0.3** (v0.2: decisiones de la reunión con el cliente; v0.3: decisiones de diseño que cierran los
-pendientes de v0.2; ambas registradas el 2026-10-15). Los puntos marcados ❓ siguen abiertos; los marcados
+Estado: **v0.4** (v0.2: decisiones de la reunión con el cliente; v0.3: decisiones de diseño que cierran los
+pendientes de v0.2; ambas registradas el 2026-10-15; v0.4: el cliente decide quién crea acciones y el nombre
+visible "Aprobador", 2026-11-10). Los puntos marcados ❓ siguen abiertos; los marcados
 **PENDIENTE** los debe decidir el cliente: no se implementa una solución propia (como mucho, la propuesta por
 defecto o el valor provisional que se indique). La numeración de secciones se conserva porque el código cita `§8`.
 
@@ -38,10 +39,10 @@ Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora
 ### 2.1 Roles (aprobación centralizada)
 | Rol | Alcance | Qué hace |
 |---|---|---|
-| **Coordinador de planta** (`global_role`) | todos los departamentos | define las actividades, las asigna a responsables y es el **único** rol que aprueba, rechaza, cancela, reabre o reactiva acciones |
+| **Coordinador de planta** (`global_role`; en la interfaz, **"Aprobador"**) | todos los departamentos | crea planes, importa, crea y edita acciones, las asigna a responsables y es el **único** rol que aprueba, rechaza, cancela, reabre o reactiva acciones |
 | Gerencia (`global_role`) | todos los departamentos | consulta en lectura de todos los departamentos; el acceso a evidencias sensibles se define en S4 |
 | Administrador (`global_role`) | sistema; ve planes solo de los departamentos donde tiene membresía | gestiona usuarios, departamentos y configuración; **no** aprueba, rechaza, cancela, reabre ni reactiva acciones |
-| Jefe de departamento (rol por departamento) | su departamento | solo ve el avance de su departamento |
+| Jefe de departamento (rol por departamento) | su departamento | ve el avance de su departamento y **crea acciones** en sus planes (fija la fecha límite y el responsable al crear); después no las edita ni cambia su fecha |
 | Consulta (rol por departamento) | su departamento | solo lectura |
 | Responsable (rol por departamento) | su departamento | miembro operativo; como cualquier usuario activo del departamento (salvo un admin), puede tener acciones de ese departamento |
 
@@ -57,8 +58,12 @@ Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora
   del propio coordinador (el otro), **sujeto a que el cliente nombre al suplente** (PENDIENTE, ver
   `plan-trabajo.md`). Mientras haya un solo coordinador de planta, sus propias acciones no se pueden aprobar,
   rechazar, cancelar, reabrir ni reactivar: el sistema no ofrece ninguna otra vía (el admin no puede).
-- El rol por departamento que se llamaba "coordinador" se llama **jefe** (solo consulta el avance; no aprueba).
-  La migración de S1 renombró los datos existentes.
+- El rol por departamento que se llamaba "coordinador" se llama **jefe** (consulta el avance y crea acciones de su
+  departamento; no las edita ni aprueba). La migración de S1 renombró los datos existentes.
+- **Nombre visible "Aprobador" (decidido, 2026-11-10):** el rol global coordinador de planta se muestra al usuario
+  como **"Aprobador"** (etiquetas de `apps/web/src/labels.ts` y textos de error de la API). Es solo el nombre
+  visible: código, API y base de datos conservan `coordinador_planta`, y en este documento se sigue llamando
+  "coordinador de planta".
 - **El administrador no ve planes ni acciones** salvo en los departamentos donde tenga membresía (mínimo
   necesario: pueden contener datos personales). Si necesita ver un plan para dar soporte, se le asigna la
   membresía `consulta` en ese departamento, y esa asignación queda en `audit_log` como cualquier cambio de rol.
@@ -85,7 +90,17 @@ Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora
   los asigna **solo el admin**. Todo cambio de rol queda en `audit_log` (diff) y **revoca todas las sesiones**
   del usuario afectado (`revoke_all_sessions`, misma transacción).
 - **Usuarios** los crean el admin y los coordinadores de planta (decidido, con los límites de roles de arriba).
-- **PENDIENTE — quién crea actividades e importa.** Propuesta por defecto: **solo los coordinadores de planta**.
+- **Quién crea acciones e importa (decidido por el cliente, 2026-11-10):**
+  - **Crean acciones** el coordinador de planta (en cualquier departamento) y el **jefe del departamento del
+    plan** (usuario activo con membresía `jefe`; un admin nunca, aunque tenga esa membresía). Responsables, consulta,
+    gerencia y admin no crean. Un plan que el actor no ve responde 404; uno visible sin permiso, 403. En un plan
+    cerrado no se crean acciones (409). `can_create_action` en `app/domain/permissions.py`.
+  - El jefe **solo crea**: al crear fija la fecha límite (explícita o con el atajo +1/+2/+3) y el responsable.
+    Después, editar la acción (textos, prioridad, responsable) y cambiar la fecha límite con motivo siguen siendo
+    solo del coordinador de planta (`can_edit_action` no cambia).
+  - **Nadie se asigna una acción a sí mismo**, tampoco el jefe. La lista de responsables posibles la ve quien
+    puede crear acciones en ese plan y no lo incluye a él.
+  - **Planes e importación:** solo el coordinador de planta (`can_manage_plans`).
 
 ### 2.2 Estado (lo registra una persona)
 `pendiente → en_progreso → en_revision → completada`, más `cancelada`.
@@ -118,7 +133,8 @@ Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora
 - **Las acciones y los planes no se borran** (no hay endpoint DELETE): una acción que ya no aplica se
   **cancela** (con comentario), así el historial y `audit_log` quedan completos.
 - El responsable de una acción solo actualiza su **avance** (`progress_pct`, 0–100), que no cambia el estado; el
-  resto de campos los edita un coordinador de planta (que no sea el responsable).
+  resto de campos los edita un coordinador de planta (que no sea el responsable). El jefe que creó una acción no
+  la edita ni cambia su fecha (403), ni hace ninguna transición reservada (§2.1).
 - Acciones **completadas o canceladas** y cualquier acción de un **plan cerrado** no se editan (409): primero se
   reabre o reactiva la acción, o se reabre el plan.
 - **Qué ofrece la interfaz:** la API devuelve en cada acción `transiciones_disponibles` (con

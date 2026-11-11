@@ -57,7 +57,7 @@ class PlanOut(BaseModel):
                 for t in targets
             ],
             editable=manage,
-            acciones_creables=manage,
+            acciones_creables=service.can_create_actions(viewer, p),
         )
 
 

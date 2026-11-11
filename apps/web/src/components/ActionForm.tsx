@@ -176,7 +176,7 @@ export function ActionForm({ planId, action, onDone }: { planId: number; action:
           disabled={!canPickResponsible}
           description={
             canPickResponsible
-              ? 'Miembros activos del departamento y coordinadores de planta'
+              ? 'Miembros activos del departamento y aprobadores'
               : 'En revisión no se cambia el responsable: primero se rechaza la evidencia'
           }
           data={options}

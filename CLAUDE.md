@@ -55,6 +55,9 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
   la UI puede ofrecer (`workflow.available_targets`, `actions.capabilities`), `make seed` (`app/cli/seed.py`) y en `apps/web`: login,
   ruta protegida, menú, departamentos, usuarios, `/invitacion`, planes (`/planes`, `/planes/:id`: lista, detalle,
   formularios y cambios de estado) e inicio con "Por revisar" y "Mis acciones abiertas". `sql/schema_mysql.sql` es solo referencia.
+- El rol `coordinador_planta` se muestra al usuario como **"Aprobador"** (`labels.ts` y mensajes de la API); el
+  código, la API y la BD conservan `coordinador_planta`. Crear acciones: `can_create_action` (coordinador de planta
+  o jefe del departamento del plan); editarlas sigue en `can_edit_action`; planes e importación, `can_manage_plans`.
 - Frontend sin reglas de permisos propias: el menú y los botones salen de `permisos` de `/auth/me`, de
   `gestionable` de cada usuario y de `transiciones_disponibles`/`editable` de planes y acciones (calculados con `permissions.py`); la UI solo oculta. Códigos internos (roles,
   estados) siempre con etiquetas de `apps/web/src/labels.ts`; errores con `ErrorAlert` (409 con su lista) y

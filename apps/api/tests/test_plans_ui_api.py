@@ -2,8 +2,10 @@
 estado del plan, responsables posibles, "mis acciones" y "por revisar" (docs/reglas-negocio.md §2)."""
 
 import pytest
+from sqlalchemy import select
 
 from app.domain.condition import Status
+from app.models import AuditLog
 from tests import factories as f
 
 
@@ -21,6 +23,8 @@ def org(db):
         "coord_off": f.user(db, "coordinador_planta", active=False),
         "gerencia": f.user(db, "gerencia"),
         "jefe": f.user(db, memberships={sso: "jefe"}, name="Jefatura SSO"),
+        "jefe_rh": f.user(db, memberships={rh: "jefe"}, name="Jefatura RH"),
+        "admin_jefe": f.user(db, "admin", {sso: "jefe"}),
         "resp": f.user(db, memberships={sso: "responsable"}, name="Responsable 1"),
         "resp2": f.user(db, memberships={sso: "responsable"}, name="Responsable 2"),
         "resp_off": f.user(db, memberships={sso: "responsable"}, active=False),
@@ -195,10 +199,85 @@ def test_no_reopen_offered_in_inactive_department(db, org, login_as):
     assert _plan_out(login_as(org["coord"]), plan.id)["transiciones_disponibles"] == []
 
 
-@pytest.mark.parametrize("who", ["gerencia", "jefe", "resp", "admin_sso"])
+@pytest.mark.parametrize("who", ["gerencia", "resp", "admin_sso", "admin_jefe"])
 def test_plans_read_only_for_others(db, org, login_as, who):
     got = _plan_out(login_as(org[who]), org["plan"].id)
     assert (got["transiciones_disponibles"], got["editable"], got["acciones_creables"]) == ([], False, False)
+
+
+@pytest.mark.parametrize(("status", "creable"), [("borrador", True), ("activo", True), ("cerrado", False)])
+def test_jefe_creates_actions_but_does_not_manage_the_plan(db, org, login_as, status, creable):
+    plan = f.plan(db, org["sso"], status=status)
+    got = _plan_out(login_as(org["jefe"]), plan.id)
+    assert (got["transiciones_disponibles"], got["editable"], got["acciones_creables"]) == ([], False, creable)
+
+
+def test_jefe_cannot_create_in_other_department(db, org, login_as):
+    rh_plan = f.plan(db, org["rh"])
+    assert _plan_out(login_as(org["jefe_rh"]), rh_plan.id)["acciones_creables"] is True
+    assert rh_plan.id not in {p["id"] for p in login_as(org["jefe"]).get("/api/v1/plans").json()}  # ni lo ve
+
+
+@pytest.mark.parametrize("who", ["coord", "jefe"])
+def test_every_offered_action_creation_is_accepted(db, org, login_as, who):
+    """Propiedad: si la API ofrece "Nueva acción", el alta (y la lista de responsables) no da 403/404."""
+    c = login_as(org[who])
+    for p in c.get("/api/v1/plans").json():
+        r = c.get(f"/api/v1/plans/{p['id']}/responsables-posibles")
+        if not p["acciones_creables"]:
+            continue
+        assert r.status_code == 200, r.text
+        body = {"accion": "Acción de prueba", "plazo_meses": 1, "responsable_id": r.json()[0]["id"]}
+        assert c.post(f"/api/v1/plans/{p['id']}/actions", json=body).status_code == 201
+
+
+# ---------- el jefe crea acciones (§2.1) ----------
+
+
+def _post_action(c, plan_id, **kw):
+    return c.post(f"/api/v1/plans/{plan_id}/actions", json={"accion": "Revisar el registro", **kw})
+
+
+def test_jefe_creates_action_and_it_stays_read_only(db, org, login_as, monkeypatch):
+    monkeypatch.setattr("app.routers.actions.plant_today", lambda: f.AS_OF)
+    c = login_as(org["jefe"])
+    r = _post_action(c, org["plan"].id, fecha_limite="2026-12-15", responsable_id=org["resp"].id)
+    assert r.status_code == 201, r.text
+    a = r.json()
+    assert (a["fecha_limite"], a["responsable"]["id"]) == ("2026-12-15", org["resp"].id)
+    assert (a["editable"], a["responsable_editable"], a["avance_editable"], _targets(a)) == (False, False, False, [])
+    r = _post_action(c, org["plan"].id, plazo_meses=2)
+    assert (r.status_code, r.json()["fecha_limite"]) == (201, "2026-12-11"), r.text
+    assert c.get("/api/v1/actions/plazo-sugerido", params={"meses": 2}).json()["fecha_limite"] == "2026-12-11"
+    # después de creada, solo el aprobador la edita o mueve su fecha
+    assert c.patch(f"/api/v1/actions/{a['id']}", json={"prioridad": "alta"}).status_code == 403
+    r = c.patch(f"/api/v1/actions/{a['id']}", json={"fecha_limite": "2027-01-15", "motivo": "Reprogramación"})
+    assert r.status_code == 403
+    audit = db.scalars(select(AuditLog).where(AuditLog.entity == "action", AuditLog.event == "create")).all()
+    assert {log.user_id for log in audit} == {org["jefe"].id}
+    assert db.scalars(select(AuditLog).where(AuditLog.entity == "action", AuditLog.event == "update")).all() == []
+
+
+@pytest.mark.parametrize(
+    ("who", "expected"),
+    [("jefe_rh", 404), ("admin", 404), ("resp", 403), ("admin_jefe", 403), ("gerencia", 403), ("admin_sso", 403)],
+)
+def test_who_cannot_create_actions(db, org, login_as, who, expected):
+    r = _post_action(login_as(org[who]), org["plan"].id, fecha_limite="2026-12-15")
+    assert r.status_code == expected, r.text
+    r = login_as(org[who]).get(f"/api/v1/plans/{org['plan'].id}/responsables-posibles")
+    assert r.status_code == expected, r.text
+
+
+def test_jefe_cannot_assign_to_self(db, org, login_as):
+    r = _post_action(login_as(org["jefe"]), org["plan"].id, fecha_limite="2026-12-15", responsable_id=org["jefe"].id)
+    assert r.status_code == 403
+    assert "asignarte" in r.json()["detail"]
+
+
+def test_jefe_cannot_create_in_closed_plan(db, org, login_as):
+    closed = f.plan(db, org["sso"], status="cerrado")
+    assert _post_action(login_as(org["jefe"]), closed.id, fecha_limite="2026-12-15").status_code == 409
 
 
 def test_plan_list_filters(db, org, login_as):
@@ -228,8 +307,15 @@ def test_possible_responsibles(db, org, login_as):
     assert set(r.json()[0]) == {"id", "nombre"}
 
 
-@pytest.mark.parametrize("who", ["gerencia", "jefe", "resp", "admin_sso"])
-def test_possible_responsibles_only_for_managers(db, org, login_as, who):
+def test_possible_responsibles_for_jefe(db, org, login_as):
+    r = login_as(org["jefe"]).get(f"/api/v1/plans/{org['plan'].id}/responsables-posibles")
+    assert r.status_code == 200, r.text
+    # todos los que pueden ser responsables, sin el propio jefe
+    assert {u["id"] for u in r.json()} == {org[k].id for k in ("coord", "coord2", "resp", "resp2")}
+
+
+@pytest.mark.parametrize("who", ["gerencia", "resp", "admin_sso"])
+def test_possible_responsibles_only_for_creators(db, org, login_as, who):
     assert login_as(org[who]).get(f"/api/v1/plans/{org['plan'].id}/responsables-posibles").status_code == 403
 
 

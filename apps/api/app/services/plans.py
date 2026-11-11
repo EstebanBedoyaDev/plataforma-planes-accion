@@ -32,6 +32,11 @@ def can_manage(actor: User) -> bool:
     return p.can_manage_plans(actor_of(actor))
 
 
+def can_create_actions(actor: User, plan: Plan) -> bool:
+    """Lo que la UI ofrece como "Nueva acción": `can_create_action` en el departamento del plan, si no está cerrado."""
+    return plan.status != PlanStatus.CERRADO and p.can_create_action(actor_of(actor), plan.department_id)
+
+
 def _require_manage(actor: User) -> None:
     if not can_manage(actor):
         raise Forbidden
@@ -113,9 +118,10 @@ def available_targets(actor: User, plan: Plan) -> list[PlanStatus]:
 
 def possible_responsibles(db: Session, actor: User, plan_id: int) -> list[User]:
     """Usuarios que pueden ser responsables en el departamento del plan (`can_be_responsible`), sin el propio actor
-    (un coordinador no se asigna acciones). Solo para quien gestiona planes."""
-    _require_manage(actor)
+    (nadie se asigna una acción). Solo para quien puede crear acciones en ese plan (`can_create_action`)."""
     plan = get(db, actor, plan_id)
+    if not p.can_create_action(actor_of(actor), plan.department_id):
+        raise Forbidden
     # Prefiltro en SQL (coordinadores de planta o miembros del departamento); la regla la decide el dominio.
     in_dept = select(UserDepartment.user_id).where(UserDepartment.department_id == plan.department_id)
     users = db.scalars(
