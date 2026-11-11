@@ -43,7 +43,7 @@ def test_cannot_submit_without_evidence():
 
 @pytest.mark.parametrize(("cur", "tgt"), RESERVED)
 def test_only_plant_coordinator_does_reserved_transitions(cur, tgt):
-    with pytest.raises(TransitionError, match="coordinador de planta"):
+    with pytest.raises(TransitionError, match="Solo un aprobador"):
         ok(cur, tgt, comment="motivo")
     ok(cur, tgt, is_plant_coordinator=True, comment="motivo")
 

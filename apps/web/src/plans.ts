@@ -30,6 +30,8 @@ export interface Plan {
   transiciones_disponibles: { destino: PlanStatus; motivo_obligatorio: boolean }[]
   editable: boolean
   acciones_creables: boolean
+  /** Al crear una acción: el responsable es obligatorio (quien crea no podrá asignarlo después). */
+  responsable_obligatorio: boolean
 }
 
 export interface Action {

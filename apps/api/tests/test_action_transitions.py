@@ -151,7 +151,7 @@ def test_only_plant_coordinator_approves(db, org, who):
 
 def test_admin_with_membership_gets_403(db, org):
     a, _ = _in_review(db, org)
-    with pytest.raises(Forbidden, match="coordinador de planta"):
+    with pytest.raises(Forbidden, match="Solo un aprobador"):
         _go(db, org, "admin_sso", a, Status.COMPLETADA)
 
 

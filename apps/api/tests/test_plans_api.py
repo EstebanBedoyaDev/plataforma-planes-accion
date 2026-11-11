@@ -60,6 +60,7 @@ def test_coordinator_creates_plan_and_actions(db, org, login_as):
         "transiciones_disponibles": [{"destino": "cerrado", "motivo_obligatorio": False}],
         "editable": True,
         "acciones_creables": True,
+        "responsable_obligatorio": False,
     }
     a = _new_action(
         c,
@@ -83,14 +84,18 @@ def test_coordinator_creates_plan_and_actions(db, org, login_as):
     assert [p["id"] for p in c.get("/api/v1/plans").json()] == [plan["id"]]
 
 
-@pytest.mark.parametrize("who", ["admin", "gerencia", "jefe", "resp"])
-def test_others_cannot_create(db, org, login_as, who):
+@pytest.mark.parametrize(
+    ("who", "action_status"),
+    [("admin", 404), ("gerencia", 403), ("jefe", 201), ("resp", 403)],  # el jefe solo crea acciones (§2.1)
+)
+def test_others_cannot_manage_plans(db, org, login_as, who, action_status):
     plan = f.plan(db, org["sso"])
     c = login_as(org[who])
     body = {"departamento_id": org["sso"].id, "titulo": "X", "fecha_inicio": "2026-10-11"}
     assert c.post("/api/v1/plans", json=body).status_code == 403
-    r = c.post(f"/api/v1/plans/{plan.id}/actions", json={"accion": "X", "fecha_limite": "2026-12-01"})
-    assert r.status_code == 403
+    body = {"accion": "X", "fecha_limite": "2026-12-01", "responsable_id": org["resp"].id if who != "resp" else None}
+    r = c.post(f"/api/v1/plans/{plan.id}/actions", json=body)
+    assert r.status_code == action_status, r.text
     assert c.patch(f"/api/v1/plans/{plan.id}", json={"titulo": "Y"}).status_code == 403
 
 

@@ -68,7 +68,7 @@ def check_transition(
         raise TransitionError(f"Transición no permitida: {current} -> {target}")
     reserved = (current, target) in PLANT_COORDINATOR_ONLY
     if reserved and not is_plant_coordinator:
-        raise TransitionForbidden("Solo un coordinador de planta puede hacer esta transición")
+        raise TransitionForbidden("Solo un aprobador puede hacer esta transición")
     if reserved and actor_is_responsible:
         raise TransitionForbidden("Nadie puede aprobar, rechazar, cancelar, reabrir ni reactivar su propia acción")
     # Cancelar con evidencia pendiente la rechaza (app/services/actions.py): cuenta como revisión.

@@ -128,6 +128,7 @@ export function PlanDetailPage() {
             key={editing}
             planId={p.id}
             action={editing === 'new' ? null : edited}
+            responsibleRequired={p.responsable_obligatorio}
             onDone={() => setEditing(null)}
           />
         )}

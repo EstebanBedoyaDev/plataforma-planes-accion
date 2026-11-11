@@ -3,7 +3,7 @@ import type { DeptRole, GlobalRole } from './auth'
 
 export const GLOBAL_ROLE_LABEL: Record<GlobalRole, string> = {
   admin: 'Administrador',
-  coordinador_planta: 'Coordinador de planta',
+  coordinador_planta: 'Aprobador',
   gerencia: 'Gerencia',
   usuario: 'Usuario',
 }

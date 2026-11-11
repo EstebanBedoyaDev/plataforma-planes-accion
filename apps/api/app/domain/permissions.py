@@ -1,12 +1,14 @@
 """Permisos por rol (docs/reglas-negocio.md §2.1 y §9). Puro, sin BD: el servicio arma el `Actor`.
 
-- Coordinador de planta (global): ve todos los departamentos, gestiona planes y acciones (salvo las propias),
-  crea usuarios y asigna solo roles de departamento. Es el único que descarga el archivo original del importador.
+- Coordinador de planta (global; en la interfaz, "Aprobador"): ve todos los departamentos, gestiona planes y
+  acciones (salvo las propias), crea usuarios y asigna solo roles de departamento. Es el único que descarga el
+  archivo original del importador.
 - Gerencia (global): consulta todos los departamentos.
 - Admin (global): gestiona departamentos y usuarios y asigna cualquier rol; ve los planes de un departamento
   solo si tiene membresía en él (para soporte se le da "consulta", que queda en audit_log). No aprueba (ver
   workflow.py) ni puede ser responsable de acciones.
-- Roles de departamento (jefe, responsable, consulta): ven su departamento.
+- Roles de departamento (jefe, responsable, consulta): ven su departamento. El jefe además crea acciones en los
+  planes de su departamento (`can_create_action`), pero no las edita después.
 Un actor inactivo no tiene ningún permiso.
 """
 
@@ -63,8 +65,16 @@ def can_view_any_department(a: Actor) -> bool:
 
 
 def can_manage_plans(a: Actor) -> bool:
-    """Crear y editar planes y acciones, e importar (propuesta por defecto, PENDIENTE del cliente)."""
+    """Crear y editar planes, editar acciones e importar: solo el coordinador de planta (decidido, §2.1)."""
     return is_plant_coordinator(a)
+
+
+def can_create_action(a: Actor, department_id: int) -> bool:
+    """Crear acciones en un plan del departamento: el coordinador de planta (en cualquiera) o el jefe de ese
+    departamento. El admin nunca, aunque tenga membresía de jefe (puede darse cualquier membresía)."""
+    if not a.active or a.global_role == GlobalRole.ADMIN:
+        return False
+    return is_plant_coordinator(a) or a.memberships.get(department_id) == DeptRole.JEFE
 
 
 def can_download_original_file(a: Actor) -> bool:
@@ -126,6 +136,12 @@ def can_be_responsible(candidate: Actor, department_id: int) -> bool:
 def can_edit_action(a: Actor, *, actor_is_responsible: bool) -> bool:
     """Editar campos y reasignar. Las acciones propias del coordinador de planta las gestiona otro coordinador."""
     return can_manage_plans(a) and not actor_is_responsible
+
+
+def must_assign_responsible_on_create(a: Actor) -> bool:
+    """El responsable es obligatorio al crear para quien no podrá editar la acción después (el jefe): si no, la
+    acción quedaría sin responsable hasta que un coordinador de planta la asigne. Para este es opcional (§2.1)."""
+    return not can_edit_action(a, actor_is_responsible=False)
 
 
 def can_update_progress(a: Actor, *, actor_is_responsible: bool) -> bool:

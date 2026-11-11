@@ -33,6 +33,10 @@ def org(db):
         "coord_inactivo": f.user(db, "coordinador_planta", active=False),
         "gerencia": f.user(db, "gerencia"),
         "jefe": f.user(db, memberships={sso: "jefe"}),
+        "jefe_rh": f.user(db, memberships={rh: "jefe"}),
+        "admin_jefe": f.user(db, "admin", {sso: "jefe"}),
+        "consulta": f.user(db, memberships={sso: "consulta"}),
+        "jefe_inactivo": f.user(db, memberships={sso: "jefe"}, active=False),
         "resp": f.user(db, memberships={sso: "responsable"}),
         "resp2": f.user(db, memberships={sso: "responsable"}),
         "resp_rh": f.user(db, memberships={rh: "responsable"}),
@@ -69,11 +73,85 @@ def test_seq_continues_after_existing_actions(db, org):
     assert _create(db, org).seq == existing + 1
 
 
-@pytest.mark.parametrize("who", ["admin", "admin_sso", "gerencia", "jefe", "resp"])
-def test_only_plant_coordinator_creates(db, org, who):
+@pytest.mark.parametrize("who", ["admin_sso", "admin_jefe", "gerencia", "resp", "consulta"])
+def test_visible_plan_without_create_permission_is_403(db, org, who):
+    """Ven el plan pero no crean acciones: solo el aprobador y el jefe del departamento (§2.1)."""
     with pytest.raises(Forbidden):
         _create(db, org, who=who)
     assert db.scalars(select(Action)).all() == []
+
+
+@pytest.mark.parametrize("who", ["admin", "jefe_rh", "resp_rh", "jefe_inactivo"])
+def test_plan_not_visible_is_404(db, org, who):
+    with pytest.raises(NotFound):
+        _create(db, org, who=who)
+    assert db.scalars(select(Action)).all() == []
+
+
+def test_permission_is_checked_before_validation(db, org):
+    """Quien no puede crear recibe 403/404, no un 422 que revele las reglas de validación."""
+    with pytest.raises(Forbidden):
+        _create(db, org, who="resp", due_date=None)
+    with pytest.raises(NotFound):
+        _create(db, org, who="jefe_rh", action_text=" ")
+
+
+def test_jefe_creates_in_own_department_with_explicit_date(db, org):
+    a = _create(db, org, who="jefe", responsible_id=org["resp"].id)
+    assert (a.due_date, a.original_due_date, a.responsible_id) == (date(2026, 12, 15),) * 2 + (org["resp"].id,)
+    [log] = _audit(db, "create")
+    assert (log.entity_id, log.user_id) == (a.id, org["jefe"].id)
+    assert log.diff["responsible_id"] == [None, org["resp"].id]
+
+
+def test_jefe_creates_with_shortcut(db, org):
+    kw = {"due_date": None, "months": 2, "start_date": date(2027, 1, 31), "responsible_id": org["resp"].id}
+    a = _create(db, org, who="jefe", **kw)
+    assert a.due_date == a.original_due_date == date(2027, 3, 31)
+    [log] = _audit(db, "create")
+    assert (log.user_id, log.diff["plazo_meses"]) == (org["jefe"].id, 2)
+
+
+def test_jefe_must_assign_responsible(db, org):
+    with pytest.raises(Invalid, match="Indica el responsable de la acción"):
+        _create(db, org, who="jefe")
+    with pytest.raises(Invalid, match="Indica el responsable de la acción"):
+        _create(db, org, who="jefe", due_date=None, months=1)
+    assert db.scalars(select(Action)).all() == []
+
+
+def test_coordinator_may_create_without_responsible(db, org):
+    assert _create(db, org).responsible_id is None
+
+
+def test_jefe_cannot_assign_to_self(db, org):
+    with pytest.raises(Forbidden, match="asignarte"):
+        _create(db, org, who="jefe", responsible_id=org["jefe"].id)
+    assert db.scalars(select(Action)).all() == []
+
+
+def test_jefe_cannot_edit_the_action_it_created(db, org):
+    """El jefe solo crea: textos, prioridad, responsable y fecha límite los cambia el aprobador (§2.1)."""
+    a = _create(db, org, who="jefe", responsible_id=org["resp"].id)
+    for changes, reason in [
+        ({"action_text": "Otro texto"}, None),
+        ({"priority": "alta"}, None),
+        ({"responsible_id": org["resp2"].id}, None),
+        ({"due_date": date(2027, 1, 15)}, "Reprogramación"),
+    ]:
+        with pytest.raises(Forbidden):
+            svc.update(db, org["jefe"], a.id, changes, reason=reason)
+    with pytest.raises(Forbidden):
+        svc.update_progress(db, org["jefe"], a.id, 50)
+    assert _audit(db, "update") == []
+
+
+def test_jefe_cannot_add_actions_to_closed_plan(db, org):
+    closed = f.plan(db, org["sso"], status="cerrado")
+    with pytest.raises(Conflict):
+        svc.create(
+            db, org["jefe"], closed.id, today=AS_OF, action_text="X", due_date=AS_OF, responsible_id=org["resp"].id
+        )
 
 
 @pytest.mark.parametrize(
@@ -136,7 +214,7 @@ def test_invalid_responsible_is_422(db, org, who):
 
 
 def test_coordinator_cannot_assign_to_self(db, org):
-    """Sus propias acciones las gestiona otro coordinador de planta (§2.1)."""
+    """Sus propias acciones las gestiona otro aprobador (§2.1)."""
     with pytest.raises(Forbidden):
         _create(db, org, responsible_id=org["coord"].id)
     a = _create(db, org, responsible_id=org["resp"].id)

@@ -110,7 +110,7 @@ def test_is_plant_coordinator(actor, expected):
     ids=["aprobar", "rechazar", "reabrir", "reactivar", "cancelar"],
 )
 def test_admin_cannot_approve_reject_cancel_reopen_or_reactivate(cur, tgt):
-    with pytest.raises(TransitionError, match="coordinador de planta"):
+    with pytest.raises(TransitionError, match="Solo un aprobador"):
         check_transition(
             cur,
             tgt,
@@ -232,6 +232,37 @@ def test_plant_coordinator_can_be_responsible_without_membership():
     assert p.can_be_responsible(COORD, CAL)
 
 
+# ---------- Quién crea acciones (§2.1, decidido) ----------
+
+
+@cases(
+    {
+        "admin": (False, False),
+        "admin_consulta_rh": (False, False),
+        "coord": (True, True),  # en cualquier departamento
+        "gerencia": (False, False),
+        "jefe_sso": (False, True),  # solo en el suyo
+        "consulta_sso": (False, False),
+        "resp_sso": (False, False),
+        "sin_dpto": (False, False),
+    }
+)
+def test_can_create_action(actor, expected):
+    assert (p.can_create_action(actor, RH), p.can_create_action(actor, SSO)) == expected
+
+
+@pytest.mark.parametrize("role", list(DeptRole))
+def test_admin_never_creates_actions_whatever_its_membership(role):
+    assert not p.can_create_action(Actor(GlobalRole.ADMIN, {SSO: role}), SSO)
+
+
+@cases({k: k != "coord" for k in ALL_ACTORS})
+def test_responsible_required_on_create_for_whoever_cannot_edit_later(actor, expected):
+    """Quien no podrá editar la acción (el jefe) debe asignar el responsable al crearla; el aprobador no (§2.1)."""
+    assert p.must_assign_responsible_on_create(actor) is expected
+    assert expected is not p.can_edit_action(actor, actor_is_responsible=False)
+
+
 # ---------- Actor inactivo: nada ----------
 
 BOOL_CHECKS = {
@@ -245,6 +276,7 @@ BOOL_CHECKS = {
     "can_assign_global_role": lambda a: p.can_assign_global_role(a, GlobalRole.USUARIO),
     "can_assign_dept_role": lambda a: p.can_assign_dept_role(a, DeptRole.RESPONSABLE),
     "can_be_responsible": lambda a: p.can_be_responsible(a, SSO),
+    "can_create_action": lambda a: p.can_create_action(a, SSO),
     "can_download_original_file": p.can_download_original_file,
     "can_view_any_department": p.can_view_any_department,
     "can_edit_action": lambda a: p.can_edit_action(a, actor_is_responsible=False),

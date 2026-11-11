@@ -32,6 +32,12 @@ Ya hecho (sprint −1): análisis de los Excel, reglas de negocio, modelo de dat
 - Solo existen los Excel de RH y SSO; no hay archivo maestro. La planta tiene más de 7 departamentos.
 - Hasta el despliegue se trabaja con usuarios y correos ficticios; los datos reales se cargan en S7.
 
+### Decisiones del cliente (2026-11-10)
+- **Quién crea acciones:** el coordinador de planta y el jefe del departamento del plan. El jefe solo crea (fecha
+  límite y responsable, obligatorio para él, al crear); editar y mover la fecha siguen siendo del coordinador de planta. Planes e
+  importación: solo el coordinador de planta. Nadie se asigna una acción a sí mismo.
+- **"Aprobador":** el rol coordinador de planta se muestra así en la interfaz; código, API y BD no cambian.
+
 ### Decisiones de diseño (v0.3, 2026-10-15)
 Detalle en `docs/reglas-negocio.md` v0.3.
 1. **Coordinador de planta = rol global** que pueden tener una o más personas (titular y suplente). Cualquiera
@@ -134,8 +140,6 @@ Cada una con la propuesta por defecto con la que se trabaja mientras el cliente 
    marca cada uno (condición `por_vencer` o solo correo) y si es de planta o por departamento (§3). Provisional en
    el código: 7 días.
 3. **Resumen semanal por departamento:** propuesta, al **jefe del departamento y al coordinador de planta**.
-4. **Quién crea actividades e importa:** propuesta, **solo los coordinadores de planta**. (Quién crea usuarios
-   ya está decidido: el admin y los coordinadores de planta, con límites de roles.)
 
 ## Datos para el despliegue (S7)
 Hasta el despliegue se trabaja con usuarios y correos ficticios; en S7 se cargan los datos reales:
