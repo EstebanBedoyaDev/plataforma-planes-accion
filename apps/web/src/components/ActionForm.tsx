@@ -59,7 +59,18 @@ function toInput(f: FormState): ActionInput {
 }
 
 /** Alta o edición de una acción. Al editar se envían solo los campos cambiados; cambiar la fecha límite exige motivo. */
-export function ActionForm({ planId, action, onDone }: { planId: number; action: Action | null; onDone: () => void }) {
+export function ActionForm({
+  planId,
+  action,
+  responsibleRequired = false,
+  onDone,
+}: {
+  planId: number
+  action: Action | null
+  /** `responsable_obligatorio` del plan (lo calcula la API); solo aplica al crear. */
+  responsibleRequired?: boolean
+  onDone: () => void
+}) {
   const create = useCreateAction()
   const update = useUpdateAction()
   const mutation = action ? update : create
@@ -71,6 +82,7 @@ export function ActionForm({ planId, action, onDone }: { planId: number; action:
 
   const dueChanged = action !== null && form.fecha_limite !== action.fecha_limite
   const canPickResponsible = action === null || action.responsable_editable
+  const mustPickResponsible = action === null && responsibleRequired
 
   // El responsable actual se muestra aunque no esté en la lista (p. ej. ya no puede serlo)
   const options = (responsibles.data ?? []).map((u) => ({ value: String(u.id), label: u.nombre }))
@@ -111,7 +123,11 @@ export function ActionForm({ planId, action, onDone }: { planId: number; action:
     )
   }
 
-  const complete = form.accion.trim() && form.fecha_limite && (!dueChanged || form.motivo.trim())
+  const complete =
+    form.accion.trim() &&
+    form.fecha_limite &&
+    (!dueChanged || form.motivo.trim()) &&
+    (!mustPickResponsible || form.responsable_id)
 
   return (
     <form onSubmit={onSubmit} noValidate>
@@ -170,9 +186,10 @@ export function ActionForm({ planId, action, onDone }: { planId: number; action:
         </SimpleGrid>
         <Select
           label="Responsable"
-          placeholder="Sin asignar"
+          placeholder={mustPickResponsible ? 'Elige al responsable' : 'Sin asignar'}
           searchable
-          clearable
+          clearable={!mustPickResponsible}
+          required={mustPickResponsible}
           disabled={!canPickResponsible}
           description={
             canPickResponsible

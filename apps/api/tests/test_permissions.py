@@ -256,6 +256,13 @@ def test_admin_never_creates_actions_whatever_its_membership(role):
     assert not p.can_create_action(Actor(GlobalRole.ADMIN, {SSO: role}), SSO)
 
 
+@cases({k: k != "coord" for k in ALL_ACTORS})
+def test_responsible_required_on_create_for_whoever_cannot_edit_later(actor, expected):
+    """Quien no podrá editar la acción (el jefe) debe asignar el responsable al crearla; el aprobador no (§2.1)."""
+    assert p.must_assign_responsible_on_create(actor) is expected
+    assert expected is not p.can_edit_action(actor, actor_is_responsible=False)
+
+
 # ---------- Actor inactivo: nada ----------
 
 BOOL_CHECKS = {

@@ -105,10 +105,23 @@ def test_jefe_creates_in_own_department_with_explicit_date(db, org):
 
 
 def test_jefe_creates_with_shortcut(db, org):
-    a = _create(db, org, who="jefe", due_date=None, months=2, start_date=date(2027, 1, 31))
+    kw = {"due_date": None, "months": 2, "start_date": date(2027, 1, 31), "responsible_id": org["resp"].id}
+    a = _create(db, org, who="jefe", **kw)
     assert a.due_date == a.original_due_date == date(2027, 3, 31)
     [log] = _audit(db, "create")
     assert (log.user_id, log.diff["plazo_meses"]) == (org["jefe"].id, 2)
+
+
+def test_jefe_must_assign_responsible(db, org):
+    with pytest.raises(Invalid, match="Indica el responsable de la acción"):
+        _create(db, org, who="jefe")
+    with pytest.raises(Invalid, match="Indica el responsable de la acción"):
+        _create(db, org, who="jefe", due_date=None, months=1)
+    assert db.scalars(select(Action)).all() == []
+
+
+def test_coordinator_may_create_without_responsible(db, org):
+    assert _create(db, org).responsible_id is None
 
 
 def test_jefe_cannot_assign_to_self(db, org):
@@ -136,7 +149,9 @@ def test_jefe_cannot_edit_the_action_it_created(db, org):
 def test_jefe_cannot_add_actions_to_closed_plan(db, org):
     closed = f.plan(db, org["sso"], status="cerrado")
     with pytest.raises(Conflict):
-        svc.create(db, org["jefe"], closed.id, today=AS_OF, action_text="X", due_date=AS_OF)
+        svc.create(
+            db, org["jefe"], closed.id, today=AS_OF, action_text="X", due_date=AS_OF, responsible_id=org["resp"].id
+        )
 
 
 @pytest.mark.parametrize(

@@ -37,6 +37,12 @@ def can_create_actions(actor: User, plan: Plan) -> bool:
     return plan.status != PlanStatus.CERRADO and p.can_create_action(actor_of(actor), plan.department_id)
 
 
+def responsible_required(actor: User, plan: Plan) -> bool:
+    """Si al crear una acción en el plan el responsable es obligatorio para el actor
+    (`must_assign_responsible_on_create`)."""
+    return can_create_actions(actor, plan) and p.must_assign_responsible_on_create(actor_of(actor))
+
+
 def _require_manage(actor: User) -> None:
     if not can_manage(actor):
         raise Forbidden

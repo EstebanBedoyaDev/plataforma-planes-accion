@@ -190,6 +190,7 @@ def test_plan_transitions_for_coordinator(db, org, login_as, status, expected):
     got = _plan_out(login_as(org["coord"]), plan.id)
     assert got["transiciones_disponibles"] == expected
     assert got["editable"] is got["acciones_creables"] is (status != "cerrado")
+    assert got["responsable_obligatorio"] is False  # el aprobador puede asignarlo después
     assert got["departamento"] == {"id": org["sso"].id, "codigo": "SSO", "nombre": "Departamento SSO"}
 
 
@@ -203,6 +204,7 @@ def test_no_reopen_offered_in_inactive_department(db, org, login_as):
 def test_plans_read_only_for_others(db, org, login_as, who):
     got = _plan_out(login_as(org[who]), org["plan"].id)
     assert (got["transiciones_disponibles"], got["editable"], got["acciones_creables"]) == ([], False, False)
+    assert got["responsable_obligatorio"] is False
 
 
 @pytest.mark.parametrize(("status", "creable"), [("borrador", True), ("activo", True), ("cerrado", False)])
@@ -210,6 +212,7 @@ def test_jefe_creates_actions_but_does_not_manage_the_plan(db, org, login_as, st
     plan = f.plan(db, org["sso"], status=status)
     got = _plan_out(login_as(org["jefe"]), plan.id)
     assert (got["transiciones_disponibles"], got["editable"], got["acciones_creables"]) == ([], False, creable)
+    assert got["responsable_obligatorio"] is creable  # después no podrá asignarlo
 
 
 def test_jefe_cannot_create_in_other_department(db, org, login_as):
@@ -246,7 +249,7 @@ def test_jefe_creates_action_and_it_stays_read_only(db, org, login_as, monkeypat
     a = r.json()
     assert (a["fecha_limite"], a["responsable"]["id"]) == ("2026-12-15", org["resp"].id)
     assert (a["editable"], a["responsable_editable"], a["avance_editable"], _targets(a)) == (False, False, False, [])
-    r = _post_action(c, org["plan"].id, plazo_meses=2)
+    r = _post_action(c, org["plan"].id, plazo_meses=2, responsable_id=org["resp2"].id)
     assert (r.status_code, r.json()["fecha_limite"]) == (201, "2026-12-11"), r.text
     assert c.get("/api/v1/actions/plazo-sugerido", params={"meses": 2}).json()["fecha_limite"] == "2026-12-11"
     # después de creada, solo el aprobador la edita o mueve su fecha
@@ -269,6 +272,16 @@ def test_who_cannot_create_actions(db, org, login_as, who, expected):
     assert r.status_code == expected, r.text
 
 
+@pytest.mark.parametrize(("who", "expected"), [("jefe", 422), ("coord", 201)])
+def test_responsible_required_only_for_jefe(db, org, login_as, who, expected):
+    r = _post_action(login_as(org[who]), org["plan"].id, fecha_limite="2026-12-15")
+    assert r.status_code == expected, r.text
+    if expected == 422:
+        assert r.json() == {"detail": "Indica el responsable de la acción"}
+    else:
+        assert r.json()["responsable"] is None
+
+
 def test_jefe_cannot_assign_to_self(db, org, login_as):
     r = _post_action(login_as(org["jefe"]), org["plan"].id, fecha_limite="2026-12-15", responsable_id=org["jefe"].id)
     assert r.status_code == 403
@@ -277,7 +290,8 @@ def test_jefe_cannot_assign_to_self(db, org, login_as):
 
 def test_jefe_cannot_create_in_closed_plan(db, org, login_as):
     closed = f.plan(db, org["sso"], status="cerrado")
-    assert _post_action(login_as(org["jefe"]), closed.id, fecha_limite="2026-12-15").status_code == 409
+    r = _post_action(login_as(org["jefe"]), closed.id, fecha_limite="2026-12-15", responsable_id=org["resp"].id)
+    assert r.status_code == 409
 
 
 def test_plan_list_filters(db, org, login_as):

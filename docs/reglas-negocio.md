@@ -42,7 +42,7 @@ Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora
 | **Coordinador de planta** (`global_role`; en la interfaz, **"Aprobador"**) | todos los departamentos | crea planes, importa, crea y edita acciones, las asigna a responsables y es el **único** rol que aprueba, rechaza, cancela, reabre o reactiva acciones |
 | Gerencia (`global_role`) | todos los departamentos | consulta en lectura de todos los departamentos; el acceso a evidencias sensibles se define en S4 |
 | Administrador (`global_role`) | sistema; ve planes solo de los departamentos donde tiene membresía | gestiona usuarios, departamentos y configuración; **no** aprueba, rechaza, cancela, reabre ni reactiva acciones |
-| Jefe de departamento (rol por departamento) | su departamento | ve el avance de su departamento y **crea acciones** en sus planes (fija la fecha límite y el responsable al crear); después no las edita ni cambia su fecha |
+| Jefe de departamento (rol por departamento) | su departamento | ve el avance de su departamento y **crea acciones** en sus planes (fija la fecha límite y el responsable, obligatorio, al crear); después no las edita ni cambia su fecha |
 | Consulta (rol por departamento) | su departamento | solo lectura |
 | Responsable (rol por departamento) | su departamento | miembro operativo; como cualquier usuario activo del departamento (salvo un admin), puede tener acciones de ese departamento |
 
@@ -96,7 +96,10 @@ Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora
     gerencia y admin no crean. Un plan que el actor no ve responde 404; uno visible sin permiso, 403. En un plan
     cerrado no se crean acciones (409). `can_create_action` en `app/domain/permissions.py`.
   - El jefe **solo crea**: al crear fija la fecha límite (explícita o con el atajo +1/+2/+3) y el responsable.
-    Después, editar la acción (textos, prioridad, responsable) y cambiar la fecha límite con motivo siguen siendo
+    **Para el jefe el responsable es obligatorio** (sin él, 422 "Indica el responsable de la acción"), porque
+    después no podría asignarlo; para el coordinador de planta sigue siendo opcional. Regla:
+    `must_assign_responsible_on_create` (quien no puede editar la acción después); la API la entrega en cada plan
+    como `responsable_obligatorio` y el formulario marca el campo con ese dato. Después, editar la acción (textos, prioridad, responsable) y cambiar la fecha límite con motivo siguen siendo
     solo del coordinador de planta (`can_edit_action` no cambia).
   - **Nadie se asigna una acción a sí mismo**, tampoco el jefe. La lista de responsables posibles la ve quien
     puede crear acciones en ese plan y no lo incluye a él.

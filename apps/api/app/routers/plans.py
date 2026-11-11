@@ -39,6 +39,7 @@ class PlanOut(BaseModel):
     transiciones_disponibles: list[PlanTransitionOut]
     editable: bool  # título, fechas (no cerrado)
     acciones_creables: bool
+    responsable_obligatorio: bool  # al crear una acción (el jefe no podrá asignarlo después)
 
     @classmethod
     def of(cls, p: Plan, viewer: User) -> "PlanOut":
@@ -58,6 +59,7 @@ class PlanOut(BaseModel):
             ],
             editable=manage,
             acciones_creables=service.can_create_actions(viewer, p),
+            responsable_obligatorio=service.responsible_required(viewer, p),
         )
 
 

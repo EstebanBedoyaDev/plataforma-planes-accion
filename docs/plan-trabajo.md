@@ -34,7 +34,7 @@ Ya hecho (sprint −1): análisis de los Excel, reglas de negocio, modelo de dat
 
 ### Decisiones del cliente (2026-11-10)
 - **Quién crea acciones:** el coordinador de planta y el jefe del departamento del plan. El jefe solo crea (fecha
-  límite y responsable al crear); editar y mover la fecha siguen siendo del coordinador de planta. Planes e
+  límite y responsable, obligatorio para él, al crear); editar y mover la fecha siguen siendo del coordinador de planta. Planes e
   importación: solo el coordinador de planta. Nadie se asigna una acción a sí mismo.
 - **"Aprobador":** el rol coordinador de planta se muestra así en la interfaz; código, API y BD no cambian.
 

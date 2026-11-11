@@ -259,6 +259,8 @@ def create(
         raise NotFound("Plan no encontrado")
     if not p.can_create_action(a, plan.department_id):
         raise Forbidden
+    if responsible_id is None and p.must_assign_responsible_on_create(a):
+        raise Invalid("Indica el responsable de la acción")
     if (due_date is None) == (months is None):
         raise Invalid("Indica la fecha límite o un atajo de plazo (+1, +2 o +3 meses), no ambos")
     if months is not None:

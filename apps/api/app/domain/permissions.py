@@ -138,6 +138,12 @@ def can_edit_action(a: Actor, *, actor_is_responsible: bool) -> bool:
     return can_manage_plans(a) and not actor_is_responsible
 
 
+def must_assign_responsible_on_create(a: Actor) -> bool:
+    """El responsable es obligatorio al crear para quien no podrá editar la acción después (el jefe): si no, la
+    acción quedaría sin responsable hasta que un coordinador de planta la asigne. Para este es opcional (§2.1)."""
+    return not can_edit_action(a, actor_is_responsible=False)
+
+
 def can_update_progress(a: Actor, *, actor_is_responsible: bool) -> bool:
     """El avance (`progress_pct`) lo actualiza el responsable de la acción o quien puede editarla."""
     return a.active and (actor_is_responsible or can_edit_action(a, actor_is_responsible=False))
