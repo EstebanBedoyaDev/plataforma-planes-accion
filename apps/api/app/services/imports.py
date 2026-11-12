@@ -1,27 +1,317 @@
 """Importador de Excel (docs/reglas-negocio.md §9): vista previa → confirmación humana → commit transaccional.
 
-Solo el coordinador de planta importa (`can_manage_plans`). "Hoy" lo pasa el router (`plant_today_dep`): la API no
-acepta otra fecha de corte; `as_of` queda para el CLI (`make import-check`).
+- Solo el coordinador de planta importa (`can_manage_plans`). "Hoy" lo pasa el router (`plant_today_dep`): la API no
+  acepta otra fecha de corte; `as_of` queda para el CLI (`make import-check`).
+- Vista previa: departamento de destino elegido (existente y activo); el deducido del archivo es solo una sugerencia.
+  Crea un `ImportBatch` en `preview` cuyo `report` guarda resumen, advertencias y nº de las filas omitidas: nunca
+  filas ni nombres. Alias del departamento elegido; uno cuyo usuario ya no puede ser responsable, o que es el propio
+  actor (nadie se asigna una acción), cuenta como sin resolver.
+- Confirmación: nunca confía en filas del navegador. Se reenvía el archivo, se comprueba su sha256 con el del lote y
+  se vuelve a analizar. Solo quien creó el lote lo confirma o descarta (otro: 404). Una sola transacción: plan,
+  acciones con el estado del Excel, alias nuevos y lote confirmado, todo con audit_log.
+- Duplicado: mismo sha256 que un lote confirmado (cualquier departamento) → exige aceptación explícita.
+- Importar otra vez crea otro plan: nunca modifica uno existente.
+
+Orden de bloqueos: lote -> departamento -> candidatos a responsable (como actions.py).
 """
 
+import hashlib
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import date
 
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.config import utcnow
 from app.domain import permissions as p
-from app.importers.excel_plan import ImportError_, ImportPreview, parse_workbook
-from app.models import User
+from app.domain.condition import Status
+from app.domain.plans import PlanStatus
+from app.importers.excel_plan import ImportError_, ImportPreview, normalize_name, parse_workbook
+from app.models import Action, Department, ImportBatch, Plan, ResponsibleAlias, User
+from app.services import audit
+from app.services.actions import check_responsible
 from app.services.actors import actor_of
-from app.services.errors import Forbidden, Invalid
+from app.services.errors import Conflict, Forbidden, Invalid, NotFound
+from app.services.plans import active_department, as_json, insert, responsible_candidates
+
+NOT_FOUND = "Importación no encontrada"
+INITIAL_STATUSES = (PlanStatus.BORRADOR, PlanStatus.ACTIVO)
+
+
+@dataclass
+class Duplicate:
+    plan_id: int
+    title: str
+
+
+@dataclass
+class PreviewResult:
+    batch: ImportBatch
+    preview: ImportPreview
+    department: Department
+    candidates: list[User]
+    duplicate: Duplicate | None
+
+
+@dataclass
+class Decisions:
+    title: str
+    status: str = PlanStatus.BORRADOR
+    responsibles: Mapping[str, int | None] = field(default_factory=dict)  # nombre sin resolver -> usuario o None
+    accept_duplicate: bool = False
+    accept_skipped: bool = False
+
+
+def can_import(actor: User) -> bool:
+    return p.can_manage_plans(actor_of(actor))
 
 
 def ensure_can_import(actor: User) -> None:
     """Se comprueba antes de leer el archivo: de quien no puede importar no se analiza nada."""
-    if not p.can_manage_plans(actor_of(actor)):
+    if not can_import(actor):
         raise Forbidden
 
 
-def preview(actor: User, *, data: bytes, file_name: str, today: date) -> ImportPreview:
-    ensure_can_import(actor)
+def _department(db: Session, department_id: int) -> Department:
+    dept = db.get(Department, department_id)
+    if dept is None or not dept.active:
+        raise Invalid("El departamento no existe o está inactivo")
+    return dept
+
+
+def _valid_aliases(db: Session, department_id: int, candidates: list[User]) -> dict[str, int]:
+    """Alias del departamento cuyo usuario hoy puede ser responsable y no es el actor (ya excluido de candidatos)."""
+    ok = {u.id for u in candidates}
+    rows = db.scalars(select(ResponsibleAlias).where(ResponsibleAlias.department_id == department_id))
+    return {a.alias_normalized: a.user_id for a in rows if a.user_id in ok}
+
+
+def _parse(data: bytes, file_name: str, *, today: date, dept: Department, aliases: dict[str, int]) -> ImportPreview:
     try:
-        return parse_workbook(data, file_name, as_of=today)
+        return parse_workbook(data, file_name, as_of=today, responsible_aliases=aliases, warn_days=dept.warn_days)
     except ImportError_ as e:
         raise Invalid(str(e)) from e
+
+
+def _duplicate(db: Session, sha256: str) -> Duplicate | None:
+    """El plan del lote confirmado más reciente con el mismo archivo (las vistas previas no cuentan)."""
+    row = db.execute(
+        select(Plan.id, Plan.title)
+        .join(ImportBatch, ImportBatch.plan_id == Plan.id)
+        .where(ImportBatch.sha256 == sha256, ImportBatch.status == "confirmado")
+        .order_by(ImportBatch.id.desc())
+        .limit(1)
+    ).first()
+    return Duplicate(plan_id=row.id, title=row.title) if row else None
+
+
+def _report(prev: ImportPreview, extra_warnings: list[str] | None = None) -> dict:
+    """Lo que se guarda del análisis: resumen, advertencias y nº de fila de las omitidas. Nunca filas ni nombres."""
+    return {
+        "perfil": prev.profile.value,
+        "plantilla": prev.template,
+        "resumen": prev.summary,
+        "advertencias": [*prev.warnings, *(extra_warnings or [])],
+        "omitidas": [{"fila": s.row, "motivo": s.reason} for s in prev.skipped],
+    }
+
+
+# ---------- vista previa ----------
+
+
+def preview(db: Session, actor: User, *, data: bytes, file_name: str, department_id: int, today: date) -> PreviewResult:
+    ensure_can_import(actor)
+    dept = _department(db, department_id)
+    candidates = responsible_candidates(db, dept.id, exclude_user_id=actor.id)
+    prev = _parse(data, file_name, today=today, dept=dept, aliases=_valid_aliases(db, dept.id, candidates))
+    batch = ImportBatch(
+        file_name=file_name[:255],
+        sha256=prev.sha256,
+        department_id=dept.id,
+        profile=prev.profile.value,
+        status="preview",
+        report=_report(prev),
+        created_by=actor.id,
+        created_at=utcnow(),
+    )
+    db.add(batch)
+    db.flush()
+    audit.record(
+        db,
+        entity="import_batch",
+        entity_id=batch.id,
+        event="preview",
+        user_id=actor.id,
+        diff={"department_id": [None, dept.id], "sha256": [None, prev.sha256], "perfil": [None, prev.profile.value]},
+    )
+    db.commit()
+    return PreviewResult(batch, prev, dept, candidates, _duplicate(db, prev.sha256))
+
+
+# ---------- confirmación y descarte ----------
+
+
+def _lock_own_batch(db: Session, actor: User, batch_id: int) -> ImportBatch:
+    batch = db.scalar(
+        select(ImportBatch)
+        .where(ImportBatch.id == batch_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if batch is None or batch.created_by != actor.id:
+        raise NotFound(NOT_FOUND)
+    if batch.status == "confirmado":
+        raise Conflict("Esta importación ya se confirmó: abre el plan creado")
+    if batch.status == "descartado":
+        raise Conflict("Esta vista previa se descartó: vuelve a cargar el archivo")
+    return batch
+
+
+def _sequence(prev: ImportPreview) -> tuple[list[int], list[str]]:
+    """El `#` del Excel si todas las filas lo traen y no se repite; si no, 1..n (con advertencia)."""
+    seqs = [a.seq for a in prev.actions]
+    if all(s is not None and s > 0 for s in seqs) and len(set(seqs)) == len(seqs):
+        return seqs, []  # type: ignore[return-value]
+    return list(range(1, len(seqs) + 1)), ["La columna '#' falta, se repite o no es numérica: se numeró 1..n."]
+
+
+def confirm(db: Session, actor: User, batch_id: int, *, data: bytes, decisions: Decisions, today: date) -> Plan:
+    ensure_can_import(actor)
+    batch = _lock_own_batch(db, actor, batch_id)
+    if hashlib.sha256(data).hexdigest() != batch.sha256:
+        raise Conflict("El archivo no es el mismo de la vista previa: vuelve a cargarlo para revisarlo de nuevo")
+    title = (decisions.title or "").strip()
+    if not title:
+        raise Invalid("El título es obligatorio")
+    if decisions.status not in INITIAL_STATUSES:
+        raise Invalid("El plan importado empieza en borrador o activo")
+
+    dept = active_department(db, batch.department_id)  # bloqueo: serializa los alias del departamento
+    candidates = responsible_candidates(db, dept.id, exclude_user_id=actor.id)
+    prev = _parse(data, batch.file_name, today=today, dept=dept, aliases=_valid_aliases(db, dept.id, candidates))
+    if not prev.actions:
+        raise Invalid("Ninguna fila del archivo se puede importar")
+
+    chosen = {normalize_name(name): uid for name, uid in decisions.responsibles.items()}
+    if missing := [n for n in prev.unresolved_responsibles if normalize_name(n) not in chosen]:
+        raise Invalid(f"Falta decidir el responsable de: {', '.join(missing)}")
+    new_aliases = {normalize_name(n): chosen[normalize_name(n)] for n in prev.unresolved_responsibles}
+    for uid in sorted(({a.responsible_user_id for a in prev.actions} | set(new_aliases.values())) - {None}):
+        check_responsible(db, actor, uid, dept.id)
+
+    duplicate = _duplicate(db, batch.sha256)
+    if duplicate and not decisions.accept_duplicate:
+        raise Conflict(
+            f"Este archivo ya se importó en el plan «{duplicate.title}». Para importarlo otra vez, confírmalo "
+            "explícitamente."
+        )
+    if prev.skipped and not decisions.accept_skipped:
+        raise Conflict(f"{len(prev.skipped)} fila(s) no se pueden importar. Para continuar sin ellas, acéptalo.")
+
+    dated_starts = [a.start_date for a in prev.actions if a.start_date]
+    start_date = prev.plan_start or min(dated_starts, default=None) or min(a.due_date for a in prev.actions)
+    plan = insert(
+        db,
+        actor,
+        department_id=dept.id,
+        title=title,
+        start_date=start_date,
+        status=decisions.status,
+        event="import",
+        extra_diff={"import_batch_id": batch.id},
+    )
+
+    seqs, seq_warnings = _sequence(prev)
+    for seq, draft in zip(seqs, prev.actions, strict=True):
+        responsible_id = draft.responsible_user_id or new_aliases.get(normalize_name(draft.responsible_raw or ""))
+        values = {
+            "finding": draft.finding,
+            "action_text": draft.action_text,
+            "expected_evidence": draft.expected_evidence,
+            "responsible_id": responsible_id,
+            "start_date": draft.start_date,
+            "due_date": draft.due_date,
+            "original_due_date": draft.due_date,
+            "status": draft.status,
+        }
+        action = Action(plan_id=plan.id, seq=seq, **values)
+        db.add(action)
+        db.flush()
+        audit.record(
+            db,
+            entity="action",
+            entity_id=action.id,
+            event="import",
+            user_id=actor.id,
+            diff={
+                "plan_id": [None, plan.id],
+                "seq": [None, seq],
+                **{f: [None, as_json(v.value if isinstance(v, Status) else v)] for f, v in values.items()},
+                "import_batch_id": batch.id,
+                "fila_excel": draft.row,
+            },
+        )
+
+    _save_aliases(db, actor, dept.id, new_aliases)
+
+    batch.status = "confirmado"
+    batch.plan_id = plan.id
+    batch.resolved_at = utcnow()
+    batch.report = _report(prev, seq_warnings)
+    audit.record(
+        db,
+        entity="import_batch",
+        entity_id=batch.id,
+        event="confirm",
+        user_id=actor.id,
+        diff={
+            "status": ["preview", "confirmado"],
+            "plan_id": [None, plan.id],
+            "acciones": len(prev.actions),
+            "duplicado_aceptado": duplicate.plan_id if duplicate else None,
+            "omitidas_aceptadas": len(prev.skipped),
+        },
+    )
+    db.commit()
+    return plan
+
+
+def _save_aliases(db: Session, actor: User, department_id: int, new_aliases: Mapping[str, int | None]) -> None:
+    """Alias elegidos (los "sin responsable" no se guardan). Uno existente que apuntaba a alguien que ya no puede ser
+    responsable se reapunta."""
+    for alias, uid in new_aliases.items():
+        if uid is None:
+            continue
+        row = db.scalar(
+            select(ResponsibleAlias).where(
+                ResponsibleAlias.department_id == department_id, ResponsibleAlias.alias_normalized == alias
+            )
+        )
+        if row is None:
+            row = ResponsibleAlias(department_id=department_id, alias_normalized=alias, user_id=uid)
+            db.add(row)
+            db.flush()
+            diff = {"department_id": [None, department_id], "alias": [None, alias], "user_id": [None, uid]}
+            audit.record(db, entity="responsible_alias", entity_id=row.id, event="create", user_id=actor.id, diff=diff)
+        elif row.user_id != uid:
+            diff = {"user_id": [row.user_id, uid]}
+            row.user_id = uid
+            audit.record(db, entity="responsible_alias", entity_id=row.id, event="update", user_id=actor.id, diff=diff)
+
+
+def discard(db: Session, actor: User, batch_id: int) -> None:
+    """Descarta la vista previa: no deja plan ni alias."""
+    ensure_can_import(actor)
+    batch = _lock_own_batch(db, actor, batch_id)
+    batch.status = "descartado"
+    batch.resolved_at = utcnow()
+    audit.record(
+        db,
+        entity="import_batch",
+        entity_id=batch.id,
+        event="discard",
+        user_id=actor.id,
+        diff={"status": ["preview", "descartado"]},
+    )
+    db.commit()

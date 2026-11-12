@@ -79,7 +79,7 @@ def _clean(db: Session, field: str, value: object) -> object:
     return value
 
 
-def _active_department(db: Session, department_id: int) -> Department:
+def active_department(db: Session, department_id: int) -> Department:
     dept = db.get(
         Department, department_id, with_for_update=True, populate_existing=True
     )  # una desactivación simultánea espera
@@ -128,19 +128,25 @@ def possible_responsibles(db: Session, actor: User, plan_id: int) -> list[User]:
     plan = get(db, actor, plan_id)
     if not p.can_create_action(actor_of(actor), plan.department_id):
         raise Forbidden
+    return responsible_candidates(db, plan.department_id, exclude_user_id=actor.id)
+
+
+def responsible_candidates(db: Session, department_id: int, *, exclude_user_id: int) -> list[User]:
+    """Quienes pueden ser responsables en el departamento (`can_be_responsible`), sin `exclude_user_id` (el actor:
+    nadie se asigna una acción). Sin comprobar permisos: lo hace quien la llama."""
     # Prefiltro en SQL (coordinadores de planta o miembros del departamento); la regla la decide el dominio.
-    in_dept = select(UserDepartment.user_id).where(UserDepartment.department_id == plan.department_id)
+    in_dept = select(UserDepartment.user_id).where(UserDepartment.department_id == department_id)
     users = db.scalars(
         select(User)
         .where(
             User.active.is_(True),
-            User.id != actor.id,
+            User.id != exclude_user_id,
             or_(User.global_role == p.GlobalRole.COORDINADOR_PLANTA, User.id.in_(in_dept)),
         )
         .options(selectinload(User.memberships))
         .order_by(User.full_name)
     )
-    return [u for u in users if p.can_be_responsible(actor_of(u), plan.department_id)]
+    return [u for u in users if p.can_be_responsible(actor_of(u), department_id)]
 
 
 # ---------- alta ----------
@@ -157,11 +163,32 @@ def create(
     status: str = PlanStatus.ACTIVO,
 ) -> Plan:
     _require_manage(actor)
+    active_department(db, department_id)
+    plan = insert(
+        db, actor, department_id=department_id, title=title, start_date=start_date, audit_id=audit_id, status=status
+    )
+    db.commit()
+    return plan
+
+
+def insert(
+    db: Session,
+    actor: User,
+    *,
+    department_id: int,
+    title: str,
+    start_date: date,
+    audit_id: int | None = None,
+    status: str = PlanStatus.ACTIVO,
+    event: str = "create",
+    extra_diff: Mapping[str, object] | None = None,
+) -> Plan:
+    """Alta sin commit (la usa también el importador, dentro de su transacción). Quien llama comprueba el permiso y
+    bloquea el departamento activo (`active_department`)."""
     values = {f: _clean(db, f, v) for f, v in {"title": title, "start_date": start_date, "audit_id": audit_id}.items()}
     values["status"] = _clean(db, "status", status)
     if values["status"] == PlanStatus.CERRADO:
         raise Invalid("Un plan nuevo empieza en borrador o activo")
-    _active_department(db, department_id)
     plan = Plan(department_id=department_id, **values)
     db.add(plan)
     db.flush()
@@ -169,11 +196,14 @@ def create(
         db,
         entity="plan",
         entity_id=plan.id,
-        event="create",
+        event=event,
         user_id=actor.id,
-        diff={"department_id": [None, department_id], **{f: [None, as_json(v)] for f, v in values.items()}},
+        diff={
+            "department_id": [None, department_id],
+            **{f: [None, as_json(v)] for f, v in values.items()},
+            **(extra_diff or {}),
+        },
     )
-    db.commit()
     return plan
 
 

@@ -1,92 +1,489 @@
-"""Importador por API (docs/reglas-negocio.md §9): solo el coordinador de planta importa; "hoy" es el de la planta."""
+"""Importador por API (docs/reglas-negocio.md §9): vista previa → confirmación → plan nuevo.
 
+Solo el coordinador de planta importa; "hoy" es el de la planta (`fixed_today`). Archivos sintéticos con nombres
+ficticios (tests/excel_builders.py); los reales, si existen en tests/fixtures/real/, sin escribir nombres.
+"""
+
+import json
 from datetime import date
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import func, select
 
+from app.domain.condition import Status
+from app.importers.excel_plan import TEMPLATE_PATH
 from app.main import app
+from app.models import Action, AuditLog, ImportBatch, Plan, ResponsibleAlias
+from app.services import audit
 from tests import factories as f
-from tests.excel_builders import historic_xlsx
+from tests.excel_builders import historic_xlsx, template_xlsx
 
 AS_OF = date(2026, 10, 11)
-SSO = Path(__file__).parent / "fixtures" / "real" / "SSO.xlsx"
+REAL = Path(__file__).parent / "fixtures" / "real"
 PREVIEW = "/api/v1/imports/preview"
+
+SSO_ROWS = [
+    (1, "Capacitación en trabajo en alturas", "Certificado", "Ana", "2026-10-01", "2026-10-05", None, "En Proceso"),
+    (2, "Inspección de extintores", "Formato", "Ana", "2026-10-01", "2026-10-20", None, "Sin Empezar"),
+    (3, "Actualizar matriz de riesgos", "Matriz", "Pedro", "2026-10-01", "2026-12-15", None, "Completado"),
+]
+RH_ROWS = [
+    (1, "Se evidencia falta de registro de inducción", "Implementar formato", "Ana", None, "2026-11-30", None, None),
+    (2, "No se evidencia la política publicada", "Publicar la política", "Ana", None, "2026-12-15", None, None),
+]
 
 
 @pytest.fixture
 def org(db, fixed_today):
     fixed_today(AS_OF)
-    sso = f.dept(db, "SSO")
+    sso, rh = f.dept(db, "SSO"), f.dept(db, "RH")
     return {
         "sso": sso,
+        "rh": rh,
+        "cal": f.dept(db, "CAL", active=False),
         "admin": f.user(db, "admin", {sso: "consulta"}),
         "coord": f.user(db, "coordinador_planta"),
+        "coord2": f.user(db, "coordinador_planta"),
         "gerencia": f.user(db, "gerencia"),
         "jefe": f.user(db, memberships={sso: "jefe"}),
         "resp": f.user(db, memberships={sso: "responsable"}),
+        "ana_sso": f.user(db, memberships={sso: "responsable"}, name="Ana Ficticia SSO"),
+        "pedro_sso": f.user(db, memberships={sso: "responsable"}, name="Pedro Ficticio"),
+        "ana_rh": f.user(db, memberships={rh: "responsable"}, name="Ana Ficticia RH"),
         "inactivo": f.user(db, "coordinador_planta", active=False),
     }
 
 
-def _preview(client: TestClient, data: bytes | None = None, name: str = "calidad.xlsx", **params):
-    return client.post(PREVIEW, params=params, files={"archivo": (name, data or historic_xlsx())})
+@pytest.fixture
+def coord(org, login_as):
+    return login_as(org["coord"])
 
 
-# ---------- Bloque 0: sesión y permisos ----------
+def _preview(client: TestClient, dept, data: bytes | None = None, name: str = "sso.xlsx"):
+    data = historic_xlsx(SSO_ROWS, department="SSO") if data is None else data
+    dept_id = dept if isinstance(dept, int) else dept.id
+    return client.post(PREVIEW, data={"departamento_id": str(dept_id)}, files={"archivo": (name, data)})
 
 
-def test_preview_requires_session(db):
-    r = _preview(TestClient(app))
+def _confirm(client: TestClient, lote_id: int, data: bytes, name: str = "sso.xlsx", **decisions):
+    body = {"titulo": "Plan importado", **decisions}
+    return client.post(
+        f"/api/v1/imports/{lote_id}/confirm",
+        data={"decisiones": json.dumps(body)},
+        files={"archivo": (name, data)},
+    )
+
+
+def _resolve(org, **names):
+    return [{"nombre": n, "usuario_id": org[k].id if k else None} for n, k in names.items()]
+
+
+def _count(db, model) -> int:
+    return db.scalar(select(func.count()).select_from(model))
+
+
+def _audit(db, entity: str, event: str) -> list[AuditLog]:
+    return list(db.scalars(select(AuditLog).where(AuditLog.entity == entity, AuditLog.event == event)))
+
+
+# ---------- sesión y permisos ----------
+
+
+def test_preview_requires_session(org):
+    r = _preview(TestClient(app), org["sso"])
     assert r.status_code == 401
     assert r.json()["detail"] == "Sesión no válida o expirada"
 
 
 @pytest.mark.parametrize("who", ["admin", "gerencia", "jefe", "resp"])
-def test_preview_forbidden_without_manage_plans(org, login_as, who):
-    assert _preview(login_as(org[who])).status_code == 403
+def test_only_plant_coordinator_imports(db, org, login_as, who):
+    client = login_as(org[who])
+    assert _preview(client, org["sso"]).status_code == 403
+    assert client.get("/api/v1/imports/plantilla").status_code == 403
+    lote = _preview(login_as(org["coord"]), org["sso"]).json()["lote_id"]
+    assert _confirm(client, lote, historic_xlsx(SSO_ROWS, department="SSO")).status_code == 403
+    assert client.post(f"/api/v1/imports/{lote}/discard").status_code == 403
+    assert _count(db, Plan) == 0
 
 
-def test_preview_inactive_coordinator_has_no_session(org, login_as):
-    assert _preview(login_as(org["inactivo"])).status_code == 401
+def test_inactive_coordinator_has_no_session(org, login_as):
+    assert _preview(login_as(org["inactivo"]), org["sso"]).status_code == 401
 
 
-def test_preview_coordinator_uses_plant_today(org, login_as):
-    r = _preview(login_as(org["coord"]))
+def test_permission_checked_before_reading_file(org, login_as):
+    assert _preview(login_as(org["jefe"]), org["sso"], b"a,b", name="x.csv").status_code == 403
+
+
+def test_rejects_non_excel_and_corrupt(org, coord):
+    assert _preview(coord, org["sso"], b"a,b", name="x.csv").status_code == 415
+    r = _preview(coord, org["sso"], b"no es un zip")
+    assert r.status_code == 422 and "no es un Excel .xlsx válido" in r.json()["detail"]
+
+
+def test_api_ignores_as_of_param(org, coord):
+    r = coord.post(
+        PREVIEW + "?as_of=2030-01-01&profile=hallazgo_accion",
+        data={"departamento_id": str(org["sso"].id)},
+        files={"archivo": ("sso.xlsx", historic_xlsx(SSO_ROWS))},
+    )
+    assert r.status_code == 200
+    assert r.json()["hoy_planta"] == AS_OF.isoformat() and r.json()["perfil"] == "accion_evidencia"
+
+
+# ---------- vista previa ----------
+
+
+def test_preview_sso_synthetic(db, org, coord):
+    r = _preview(coord, org["sso"])
     assert r.status_code == 200, r.text
     body = r.json()
-    assert body["as_of"] == AS_OF.isoformat()
-    assert body["department_name"] == "CALIDAD"
-    assert [a["condition"] for a in body["actions"]] == ["vencida", "cumplida"]
-    assert body["summary"]["cumplimiento_a_la_fecha"] == 0.0  # 1 exigible, no completada
+    assert body["perfil"] == "accion_evidencia" and body["plantilla"] is False
+    assert body["departamento"]["id"] == org["sso"].id and body["departamento_sugerido"] == "SSO"
+    assert body["hoy_planta"] == AS_OF.isoformat()
+    assert [x["condicion"] for x in body["filas"]] == ["vencida", "por_vencer", "cumplida"]
+    assert body["resumen"] | {"por_condicion": None} == {
+        "total": 3,
+        "vencidas": 1,
+        "por_vencer": 1,
+        "por_condicion": None,
+        "cumplimiento_a_la_fecha": 0.0,
+        "avance_plan": pytest.approx(1 / 3),
+    }
+    assert body["sin_resolver"] == ["Ana", "Pedro"]
+    assert body["duplicado"] is None and body["filas_omitidas"] == []
+    assert {c["id"] for c in body["candidatos"]} >= {org["ana_sso"].id, org["coord2"].id}
+    assert org["coord"].id not in {c["id"] for c in body["candidatos"]}  # nadie se asigna una acción
+    assert org["ana_rh"].id not in {c["id"] for c in body["candidatos"]}
+    batch = db.get(ImportBatch, body["lote_id"])
+    assert (batch.status, batch.department_id, batch.created_by) == ("preview", org["sso"].id, org["coord"].id)
+    assert _audit(db, "import_batch", "preview")[0].entity_id == batch.id
+    assert _count(db, Plan) == 0 and _count(db, ResponsibleAlias) == 0
 
 
-def test_preview_ignores_as_of_and_profile_params(org, login_as):
-    """La API no acepta fecha de corte ni perfil forzado: as_of queda solo para el CLI (make import-check)."""
-    r = _preview(login_as(org["coord"]), as_of="2030-01-01", profile="hallazgo_accion")
-    assert r.status_code == 200
-    assert r.json()["as_of"] == AS_OF.isoformat()
-    assert r.json()["profile"] == "accion_evidencia"
+def test_preview_rh_synthetic(org, coord):
+    body = _preview(coord, org["rh"], historic_xlsx(RH_ROWS, department="RECURSOS HUMANOS")).json()
+    assert body["perfil"] == "hallazgo_accion"
+    assert body["filas"][0]["hallazgo"].startswith("Se evidencia") and body["filas"][0]["evidencia"] is None
 
 
-def test_preview_rejects_non_excel(org, login_as):
-    assert _preview(login_as(org["coord"]), b"a,b", name="x.csv").status_code == 415
+def test_report_has_no_rows_nor_names(db, org, coord):
+    body = _preview(coord, org["sso"]).json()
+    report = json.dumps(db.get(ImportBatch, body["lote_id"]).report, ensure_ascii=False)
+    for text in ("Ana", "Pedro", "Capacitación", "extintores", "Certificado"):
+        assert text not in report
+    assert json.loads(report)["resumen"]["total"] == 3
 
 
-def test_preview_rejects_corrupt_excel(org, login_as):
-    r = _preview(login_as(org["coord"]), b"not a zip")
-    assert r.status_code == 422
+def test_ambiguous_file_is_422_in_spanish(org, coord):
+    rows = [*RH_ROWS, SSO_ROWS[0], SSO_ROWS[1]]
+    r = _preview(coord, org["sso"], historic_xlsx(rows))
+    assert r.status_code == 422 and r.json()["detail"].startswith("No se pudo determinar")
 
 
-def test_preview_checks_permission_before_reading_file(org, login_as):
-    """Sin permiso, 403 aunque el archivo no sea Excel: no se analiza nada de quien no puede importar."""
-    assert _preview(login_as(org["jefe"]), b"a,b", name="x.csv").status_code == 403
+@pytest.mark.parametrize("dept", ["cal", 9999])
+def test_department_must_exist_and_be_active(db, org, coord, dept):
+    r = _preview(coord, org[dept] if isinstance(dept, str) else dept)
+    assert r.status_code == 422 and r.json()["detail"] == "El departamento no existe o está inactivo"
+    assert _count(db, ImportBatch) == 0
 
 
-@pytest.mark.skipif(not SSO.exists(), reason="sin fixtures reales")
+def test_department_is_required(coord, org):
+    r = coord.post(PREVIEW, files={"archivo": ("sso.xlsx", historic_xlsx(SSO_ROWS))})
+    assert r.status_code == 422 and r.json()["errores"][0]["campo"] == "departamento_id"
+
+
+def test_condition_uses_department_warn_days(db, org, coord):
+    org["sso"].warn_days = 5
+    db.commit()
+    body = _preview(coord, org["sso"]).json()
+    assert body["filas"][1]["condicion"] == "al_dia"  # vence en 9 días: por vencer con 15, al día con 5
+    assert body["dias_aviso"] == 5
+
+
+def test_skipped_rows_listed(org, coord):
+    rows = [*SSO_ROWS, (4, "Revisar botiquines", "Acta", "Ana", None, None, None, None)]
+    body = _preview(coord, org["sso"], historic_xlsx(rows)).json()
+    assert body["filas_omitidas"] == [{"fila": 18, "motivo": "Sin fecha límite (o no es una fecha válida)"}]
+    assert body["resumen"]["total"] == 3
+
+
+# ---------- alias por departamento ----------
+
+
+def test_aliases_are_per_department(db, org, coord):
+    db.add_all(
+        [
+            ResponsibleAlias(department_id=org["sso"].id, alias_normalized="ana", user_id=org["ana_sso"].id),
+            ResponsibleAlias(department_id=org["rh"].id, alias_normalized="ana", user_id=org["ana_rh"].id),
+        ]
+    )
+    db.commit()
+    sso = _preview(coord, org["sso"]).json()
+    assert sso["filas"][0]["responsable_id"] == org["ana_sso"].id and sso["sin_resolver"] == ["Pedro"]
+    rh = _preview(coord, org["rh"], historic_xlsx(RH_ROWS)).json()
+    assert {x["responsable_id"] for x in rh["filas"]} == {org["ana_rh"].id} and rh["sin_resolver"] == []
+
+
+def test_alias_to_ineligible_user_counts_as_unresolved(db, org, coord):
+    org["ana_sso"].active = False
+    db.add(ResponsibleAlias(department_id=org["sso"].id, alias_normalized="ana", user_id=org["ana_sso"].id))
+    db.add(ResponsibleAlias(department_id=org["sso"].id, alias_normalized="pedro", user_id=org["coord"].id))
+    db.commit()
+    body = _preview(coord, org["sso"]).json()
+    assert body["sin_resolver"] == ["Ana", "Pedro"]  # inactiva / el propio importador
+    assert {x["responsable_id"] for x in body["filas"]} == {None}
+
+
+# ---------- confirmación ----------
+
+
+def test_confirm_creates_plan_actions_and_aliases(db, org, coord):
+    data = historic_xlsx(SSO_ROWS, department="SSO")
+    lote = _preview(coord, org["sso"], data).json()["lote_id"]
+    r = _confirm(coord, lote, data, responsables=_resolve(org, Ana="ana_sso", Pedro=None))
+    assert r.status_code == 201, r.text
+    plan = db.get(Plan, r.json()["plan_id"])
+    assert (plan.title, plan.status, plan.department_id) == ("Plan importado", "borrador", org["sso"].id)
+    assert plan.start_date == date(2026, 10, 1)
+    actions = db.scalars(select(Action).where(Action.plan_id == plan.id).order_by(Action.seq)).all()
+    assert [(a.seq, a.status, a.responsible_id) for a in actions] == [
+        (1, Status.EN_PROGRESO, org["ana_sso"].id),
+        (2, Status.PENDIENTE, org["ana_sso"].id),
+        (3, Status.COMPLETADA, None),
+    ]
+    assert all(a.original_due_date == a.due_date for a in actions)
+    assert actions[2].completed_at is None  # completada importada sin fecha (§3)
+    (alias,) = db.scalars(select(ResponsibleAlias)).all()  # "sin responsable" no deja alias
+    assert (alias.department_id, alias.alias_normalized, alias.user_id) == (org["sso"].id, "ana", org["ana_sso"].id)
+    batch = db.get(ImportBatch, lote)
+    assert (batch.status, batch.plan_id) == ("confirmado", plan.id) and batch.resolved_at is not None
+    assert _audit(db, "plan", "import")[0].diff["import_batch_id"] == lote
+    assert len(_audit(db, "action", "import")) == 3
+    assert len(_audit(db, "responsible_alias", "create")) == 1
+    (log,) = _audit(db, "import_batch", "confirm")
+    assert log.diff["duplicado_aceptado"] is None and log.diff["acciones"] == 3
+
+
+def test_confirm_active_status(db, org, coord):
+    data = historic_xlsx(SSO_ROWS)
+    lote = _preview(coord, org["sso"], data).json()["lote_id"]
+    r = _confirm(coord, lote, data, estado="activo", responsables=_resolve(org, Ana=None, Pedro=None))
+    assert db.get(Plan, r.json()["plan_id"]).status == "activo"
+
+
+def test_confirm_rejects_closed_status(org, coord):
+    data = historic_xlsx(SSO_ROWS)
+    lote = _preview(coord, org["sso"], data).json()["lote_id"]
+    r = _confirm(coord, lote, data, estado="cerrado", responsables=_resolve(org, Ana=None, Pedro=None))
+    assert r.status_code == 422 and r.json()["errores"][0]["campo"] == "decisiones.estado"
+
+
+def test_confirm_requires_decision_for_every_unresolved_name(db, org, coord):
+    data = historic_xlsx(SSO_ROWS)
+    lote = _preview(coord, org["sso"], data).json()["lote_id"]
+    r = _confirm(coord, lote, data, responsables=_resolve(org, Ana="ana_sso"))
+    assert r.status_code == 422 and "Pedro" in r.json()["detail"]
+    assert _count(db, Plan) == 0 and db.get(ImportBatch, lote).status == "preview"
+
+
+@pytest.mark.parametrize(("who", "code"), [("ana_rh", 422), ("admin", 422), ("inactivo", 422), ("coord", 403)])
+def test_confirm_validates_chosen_responsible(db, org, coord, who, code):
+    data = historic_xlsx(SSO_ROWS)
+    lote = _preview(coord, org["sso"], data).json()["lote_id"]
+    r = _confirm(coord, lote, data, responsables=_resolve(org, Ana=who, Pedro=None))
+    assert r.status_code == code
+    assert _count(db, Plan) == 0 and _count(db, ResponsibleAlias) == 0
+
+
+def test_confirm_never_trusts_browser_rows(db, org, coord):
+    """Filas enviadas en las decisiones se rechazan (extra="forbid"): el servidor reanaliza el archivo."""
+    data = historic_xlsx(SSO_ROWS)
+    lote = _preview(coord, org["sso"], data).json()["lote_id"]
+    r = _confirm(coord, lote, data, filas=[{"accion": "inyectada"}], responsables=_resolve(org, Ana=None, Pedro=None))
+    assert r.status_code == 422 and _count(db, Plan) == 0
+
+
+def test_confirm_with_different_file_is_409(db, org, coord):
+    lote = _preview(coord, org["sso"]).json()["lote_id"]
+    other = historic_xlsx(SSO_ROWS[:2])
+    r = _confirm(coord, lote, other, responsables=_resolve(org, Ana=None))
+    assert r.status_code == 409 and "no es el mismo" in r.json()["detail"]
+    assert _count(db, Plan) == 0
+
+
+def test_double_confirm_is_409(db, org, coord):
+    data = historic_xlsx(SSO_ROWS)
+    lote = _preview(coord, org["sso"], data).json()["lote_id"]
+    decisions = {"responsables": _resolve(org, Ana=None, Pedro=None)}
+    assert _confirm(coord, lote, data, **decisions).status_code == 201
+    r = _confirm(coord, lote, data, **decisions)
+    assert r.status_code == 409 and "ya se confirmó" in r.json()["detail"]
+    assert _count(db, Plan) == 1
+
+
+def test_other_coordinator_cannot_confirm_my_preview(db, org, coord, login_as):
+    data = historic_xlsx(SSO_ROWS)
+    lote = _preview(coord, org["sso"], data).json()["lote_id"]
+    other = login_as(org["coord2"])
+    assert _confirm(other, lote, data, responsables=_resolve(org, Ana=None, Pedro=None)).status_code == 404
+    assert other.post(f"/api/v1/imports/{lote}/discard").status_code == 404
+
+
+def test_confirm_inactive_department_after_preview(db, org, coord):
+    data = historic_xlsx(SSO_ROWS)
+    lote = _preview(coord, org["sso"], data).json()["lote_id"]
+    org["sso"].active = False
+    db.commit()
+    r = _confirm(coord, lote, data, responsables=_resolve(org, Ana=None, Pedro=None))
+    assert r.status_code == 422 and _count(db, Plan) == 0
+
+
+def test_skipped_rows_need_explicit_acceptance(db, org, coord):
+    data = historic_xlsx([*SSO_ROWS, (4, "Revisar botiquines", "Acta", None, None, None, None, None)])
+    lote = _preview(coord, org["sso"], data).json()["lote_id"]
+    decisions = {"responsables": _resolve(org, Ana=None, Pedro=None)}
+    r = _confirm(coord, lote, data, **decisions)
+    assert r.status_code == 409 and "no se pueden importar" in r.json()["detail"]
+    r = _confirm(coord, lote, data, acepta_omitidas=True, **decisions)
+    assert r.status_code == 201
+    assert _count(db, Action) == 3
+    assert _audit(db, "import_batch", "confirm")[0].diff["omitidas_aceptadas"] == 1
+
+
+def test_duplicate_warned_and_needs_explicit_acceptance(db, org, coord):
+    data = historic_xlsx(SSO_ROWS)
+    decisions = {"responsables": _resolve(org, Ana=None, Pedro=None)}
+    first = _preview(coord, org["sso"], data).json()
+    assert first["duplicado"] is None
+    plan_id = _confirm(coord, first["lote_id"], data, titulo="Primero", **decisions).json()["plan_id"]
+
+    second = _preview(coord, org["rh"], data).json()  # duplicado en cualquier departamento
+    assert second["duplicado"] == {"plan_id": plan_id, "titulo": "Primero"}
+    r = _confirm(coord, second["lote_id"], data, **decisions)
+    assert r.status_code == 409 and "ya se importó" in r.json()["detail"]
+    r = _confirm(coord, second["lote_id"], data, acepta_duplicado=True, **decisions)
+    assert r.status_code == 201 and r.json()["plan_id"] != plan_id  # otro plan; el primero no cambia
+    logs = _audit(db, "import_batch", "confirm")
+    assert [x.diff["duplicado_aceptado"] for x in logs] == [None, plan_id]
+    assert len(db.get(Plan, plan_id).actions) == 3
+
+
+def test_discarded_preview_does_not_count_as_duplicate(org, coord):
+    lote = _preview(coord, org["sso"]).json()["lote_id"]
+    assert coord.post(f"/api/v1/imports/{lote}/discard").status_code == 204
+    assert _preview(coord, org["sso"]).json()["duplicado"] is None
+
+
+def test_discard_leaves_no_plan_nor_aliases(db, org, coord):
+    data = historic_xlsx(SSO_ROWS)
+    lote = _preview(coord, org["sso"], data).json()["lote_id"]
+    assert coord.post(f"/api/v1/imports/{lote}/discard").status_code == 204
+    batch = db.get(ImportBatch, lote)
+    assert batch.status == "descartado" and batch.resolved_at is not None
+    assert _count(db, Plan) == 0 and _count(db, ResponsibleAlias) == 0
+    assert len(_audit(db, "import_batch", "discard")) == 1
+    r = _confirm(coord, lote, data, responsables=_resolve(org, Ana="ana_sso", Pedro=None))
+    assert r.status_code == 409 and "descartó" in r.json()["detail"]
+    assert coord.post(f"/api/v1/imports/{lote}/discard").status_code == 409
+
+
+def test_confirm_is_all_or_nothing(db, org, coord, monkeypatch):
+    data = historic_xlsx(SSO_ROWS)
+    lote = _preview(coord, org["sso"], data).json()["lote_id"]
+    real = audit.record
+
+    def failing(db_, **kw):
+        if kw["entity"] == "responsible_alias":  # después del plan y de todas las acciones
+            raise RuntimeError("fallo a mitad de la confirmación")
+        return real(db_, **kw)
+
+    monkeypatch.setattr(audit, "record", failing)
+    client = TestClient(app, raise_server_exceptions=False)
+    client.cookies = coord.cookies
+    r = _confirm(client, lote, data, responsables=_resolve(org, Ana="ana_sso", Pedro=None))
+    assert r.status_code == 500
+    db.expire_all()
+    assert _count(db, Plan) == 0 and _count(db, Action) == 0 and _count(db, ResponsibleAlias) == 0
+    assert db.get(ImportBatch, lote).status == "preview"
+
+
+def test_aliases_saved_on_confirm_resolve_next_import(db, org, coord):
+    data = historic_xlsx(SSO_ROWS)
+    lote = _preview(coord, org["sso"], data).json()["lote_id"]
+    _confirm(coord, lote, data, responsables=_resolve(org, Ana="ana_sso", Pedro="pedro_sso"))
+    again = _preview(coord, org["sso"], historic_xlsx(SSO_ROWS[:2])).json()
+    assert again["sin_resolver"] == [] and again["filas"][0]["responsable_id"] == org["ana_sso"].id
+    rh = _preview(coord, org["rh"], historic_xlsx(RH_ROWS)).json()
+    assert rh["sin_resolver"] == ["Ana"]  # el alias de SSO no vale en RH
+
+
+def test_stale_alias_is_repointed(db, org, coord):
+    org["pedro_sso"].active = False
+    db.add(ResponsibleAlias(department_id=org["sso"].id, alias_normalized="ana", user_id=org["pedro_sso"].id))
+    db.commit()
+    data = historic_xlsx(SSO_ROWS)
+    lote = _preview(coord, org["sso"], data).json()["lote_id"]
+    _confirm(coord, lote, data, responsables=_resolve(org, Ana="ana_sso", Pedro=None))
+    (alias,) = db.scalars(select(ResponsibleAlias)).all()
+    db.refresh(alias)
+    assert alias.user_id == org["ana_sso"].id
+    assert _audit(db, "responsible_alias", "update")[0].diff == {"user_id": [org["pedro_sso"].id, org["ana_sso"].id]}
+
+
+def test_seq_renumbered_when_excel_numbers_repeat(db, org, coord):
+    rows = [(1, *SSO_ROWS[0][1:]), (1, *SSO_ROWS[1][1:])]
+    data = historic_xlsx(rows)
+    lote = _preview(coord, org["sso"], data).json()["lote_id"]
+    plan_id = _confirm(coord, lote, data, responsables=_resolve(org, Ana=None)).json()["plan_id"]
+    assert [a.seq for a in db.get(Plan, plan_id).actions] == [1, 2]
+    assert any("se numeró 1..n" in w for w in db.get(ImportBatch, lote).report["advertencias"])
+
+
+# ---------- plantilla oficial ----------
+
+
+def test_template_download_and_import(db, org, coord):
+    r = coord.get("/api/v1/imports/plantilla")
+    assert r.status_code == 200 and r.content == TEMPLATE_PATH.read_bytes()
+    assert "attachment" in r.headers["content-disposition"]
+    body = _preview(coord, org["sso"], r.content, name="plantilla.xlsx").json()
+    assert body["plantilla"] is True and body["perfil"] == "accion_evidencia"
+    assert body["filas"][0]["hallazgo"].startswith("Ejemplo")
+    lote = body["lote_id"]
+    resp = [{"nombre": n, "usuario_id": None} for n in body["sin_resolver"]]
+    r = _confirm(coord, lote, r.content, name="plantilla.xlsx", responsables=resp)
+    assert r.status_code == 201
+    (a,) = db.get(Plan, r.json()["plan_id"]).actions
+    assert a.finding.startswith("Ejemplo") and a.action_text.startswith("Ejemplo")
+
+
+def test_template_with_and_without_finding_via_api(db, org, coord):
+    rows = [
+        (1, "No se evidencia el acta", "Levantar el acta", None, None, None, date(2026, 12, 1), None),
+        (2, None, "Ordenar el archivo", None, None, None, date(2026, 12, 1), None),
+    ]
+    data = template_xlsx(rows)
+    body = _preview(coord, org["sso"], data).json()
+    assert [x["hallazgo"] for x in body["filas"]] == ["No se evidencia el acta", None]
+    plan_id = _confirm(coord, body["lote_id"], data).json()["plan_id"]
+    assert [a.finding for a in db.get(Plan, plan_id).actions] == ["No se evidencia el acta", None]
+
+
+# ---------- Excel reales (fuera de git) ----------
+
+
+@pytest.mark.skipif(not (REAL / "SSO.xlsx").exists(), reason="sin fixtures reales")
 @pytest.mark.filterwarnings("ignore:Data Validation extension")
-def test_preview_real_sso(org, login_as):
-    r = _preview(login_as(org["coord"]), SSO.read_bytes(), name="SSO.xlsx")
-    assert r.status_code == 200
-    assert r.json()["summary"]["por_condicion"]["vencida"] == 9
+@pytest.mark.parametrize(
+    ("file", "dept", "profile", "total"), [("SSO", "sso", "accion_evidencia", 23), ("RH", "rh", "hallazgo_accion", 20)]
+)
+def test_real_files_import(db, org, coord, file, dept, profile, total):
+    data = (REAL / f"{file}.xlsx").read_bytes()
+    body = _preview(coord, org[dept], data, name=f"{file}.xlsx").json()
+    assert body["perfil"] == profile and body["resumen"]["total"] == total and body["filas_omitidas"] == []
+    resp = [{"nombre": n, "usuario_id": None} for n in body["sin_resolver"]]
+    r = _confirm(coord, body["lote_id"], data, name=f"{file}.xlsx", responsables=resp)
+    assert r.status_code == 201, r.text
+    assert len(db.get(Plan, r.json()["plan_id"]).actions) == total

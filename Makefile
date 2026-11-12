@@ -1,7 +1,7 @@
 API=apps/api
 WEB=apps/web
 COMPOSE=docker compose -f infra/docker-compose.yml
-.PHONY: test lint import-check up down schema migrate revision db-shell api web create-admin seed
+.PHONY: test lint import-check up down schema migrate revision db-shell api web create-admin seed template
 test:
 	cd $(API) && python -m pytest -q
 lint:
@@ -31,3 +31,7 @@ create-admin:
 #   read -rs SEED_PASSWORD && export SEED_PASSWORD && make seed; unset SEED_PASSWORD
 seed:
 	cd $(API) && python -m app.cli.seed
+
+# Regenera la plantilla oficial del importador (app/importers/plantilla_plan_accion.xlsx, en git)
+template:
+	cd $(API) && python -m app.cli.build_template

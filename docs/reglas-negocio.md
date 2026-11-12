@@ -172,7 +172,8 @@ se rechaza. Lo cambia solo un coordinador de planta (`app/domain/plans.py`, `app
 - Enviar a revisión fija `submitted_at` = hoy en la planta. Aprobar fija `completed_at` = `submitted_at`.
   Rechazar y cancelar en revisión vacían `submitted_at`; reabrir vacía `submitted_at` y `completed_at`; cancelar
   (fuera de revisión) y reactivar no tocan fechas.
-- ❓ **Provisional (revisar en la fase 4):** una acción importada ya `en_revision` sin `submitted_at` se aprueba con
+- **Revisado en la fase 4:** el importador no crea acciones en `en_revision` (ningún estado del Excel se traduce a
+  él: §9). La regla queda como respaldo: una acción en `en_revision` sin `submitted_at` se aprueba con
   `completed_at` = hoy (fecha de la aprobación).
 
 **Umbral de "por vencer" (decidido, 2026-11-11).** N = `departments.warn_days` del departamento del plan
@@ -281,34 +282,67 @@ evidencia. No se usa en los planes actuales (son planes de cierre de hallazgos, 
 
 ## 9. Importador (permanente)
 El importador es una función **permanente** de la plataforma, no solo la migración inicial de RH y SSO.
+Implementado en la fase 4 (`app/importers/excel_plan.py`, `app/services/imports.py`, `app/routers/imports.py`,
+pantalla `/importar`).
 - **Nunca escribe directo:** vista previa → confirmación humana → commit transaccional (registrado en `audit_log`).
-- **Cada archivo crea un plan nuevo** en el departamento que el usuario elige en la vista previa. Nunca actualiza,
-  fusiona ni sincroniza un plan existente.
+- **Quién importa:** solo el coordinador de planta (`can_manage_plans`): vista previa, confirmación, descarte y
+  descarga de la plantilla. El permiso se comprueba antes de leer el archivo. La API usa siempre "hoy" de la planta;
+  la fecha de corte a mano (`as_of`) queda solo para el CLI (`make import-check`).
+- **Cada archivo crea un plan nuevo** en el departamento que el usuario elige en la vista previa (debe existir y
+  estar activo; el deducido del archivo es solo una sugerencia). Nunca actualiza, fusiona ni sincroniza un plan
+  existente.
 - **El departamento debe existir antes** (lo crea el administrador); el importador no crea departamentos.
 - **Perfiles aceptados:** `hallazgo_accion` (Excel de RH) y `accion_evidencia` (Excel de SSO), más la
-  **plantilla oficial**. La plantilla **no es un tercer perfil**: es el perfil `accion_evidencia` con encabezados
-  normalizados, publicada como un `.xlsx` estático descargable desde la app.
+  **plantilla oficial**, publicada como un `.xlsx` estático descargable desde la app
+  (`app/importers/plantilla_plan_accion.xlsx`, se regenera con `make template`). La plantilla tiene encabezados
+  normalizados, en este orden: **N° · Hallazgo · Acción · Evidencia · Responsable · Fecha inicio · Fecha límite ·
+  Estado**. Hallazgo es opcional (cada fila nace de un hallazgo de auditoría, pero puede quedar vacío); Acción y
+  Fecha límite son obligatorias.
 - **Detección explícita de perfil**, en dos pasos: (a) la plantilla oficial se reconoce por sus encabezados
-  normalizados exactos (distintos de los históricos "Actividades"/"Evidencia esperada"); (b) los Excel con
-  encabezados históricos, que RH y SSO comparten, se distinguen por el contenido de la columna A (proporción de
-  filas tipo hallazgo). Si faltan columnas obligatorias, no hay filas o la proporción cae en zona dudosa, la vista
-  previa **rechaza** el archivo: nunca se asume `accion_evidencia` por defecto.
+  normalizados exactos (distintos de los históricos "Actividades"/"Evidencia esperada") y su mapeo es fijo, sin
+  heurística; (b) los Excel con encabezados históricos, que RH y SSO comparten, se distinguen por el contenido de la
+  columna A: proporción de filas tipo hallazgo ≥ 0,7 → `hallazgo_accion`; ≤ 0,3 → `accion_evidencia`. Si faltan
+  columnas obligatorias, no hay filas o la proporción cae en la zona dudosa (entre 0,3 y 0,7), la vista previa
+  **rechaza** el archivo (422 en español): nunca se asume `accion_evidencia` por defecto.
+- **Lectura acotada del archivo subido:** máx. 10 MB, `.xlsx`/`.xlsm`; XML con `defusedxml`; lectura en streaming
+  sin fiarse de las dimensiones declaradas por la hoja (Excel las infla por formato). Se recorren como máximo 1.000
+  columnas (dos años de columnas diarias) y se deja de leer tras 200 filas vacías seguidas; más de **2.000 filas de
+  acciones** se rechaza. Archivo que no es un Excel válido → 422, nunca 500.
+- **Filas que no se importan** (sin fecha límite o con fecha no válida; en RH, sin acción; con datos pero sin la
+  columna de la acción): la vista previa las lista con su nº de fila y motivo, y la confirmación exige **aceptarlo
+  explícitamente** (queda en `audit_log`). Una fila con inicio posterior a la fecha límite se importa sin inicio
+  (advertencia).
 - **Responsables:** los nombres libres del Excel se emparejan con usuarios mediante la tabla persistente de alias
-  (`responsible_aliases`). Los nombres desconocidos se resuelven en la vista previa (elegir el usuario) y el
-  emparejamiento queda guardado como alias para las siguientes importaciones. Los alias elegidos se escriben
-  **solo en la transacción de confirmación** (con su `audit_log`); si se descarta la vista previa no queda
-  ninguno. Los alias son **únicos por departamento** (`department_id`, `alias_normalized`), no por planta: el
-  mismo nombre puede ser personas distintas en dos departamentos. Se buscan con el departamento elegido en la
-  vista previa, no con el deducido del archivo.
+  (`responsible_aliases`). Los alias son **únicos por departamento** (`department_id`, `alias_normalized`), no por
+  planta: el mismo nombre puede ser personas distintas en dos departamentos. Se buscan con el departamento elegido
+  en la vista previa. Un alias cuyo usuario ya no puede ser responsable (`can_be_responsible`), o que apunta al
+  propio importador (nadie se asigna una acción), cuenta como **sin resolver**. En la confirmación hay que decidir
+  **cada** nombre sin resolver: un usuario (validado con `can_be_responsible`, nunca el propio importador) o "sin
+  responsable". Los alias elegidos se escriben **solo en la transacción de confirmación** (con su `audit_log`;
+  "sin responsable" no deja alias; uno existente que apuntaba a alguien no elegible se reapunta); si se descarta la
+  vista previa no queda ninguno.
+- **Confirmación:** nunca confía en filas enviadas por el navegador. El archivo se reenvía, su `sha256` debe
+  coincidir con el de la vista previa (si no, 409) y el servidor lo vuelve a analizar. Decisiones: título, estado
+  inicial (**borrador** por defecto, o activo), responsables, aceptación del duplicado y de las filas omitidas. Una
+  sola transacción: crea el plan y sus acciones (con el estado que traían del Excel; `original_due_date` =
+  `due_date`; las completadas sin `completed_at`, ver §3), guarda los alias y marca el lote como confirmado. El `#`
+  del Excel se conserva como `seq` si todas las filas lo traen sin repetir; si no, se numera 1..n (advertencia).
+  Inicio del plan: la "Fecha inicio" del encabezado del Excel, o el inicio más temprano de las acciones, o la fecha
+  límite más temprana.
+- **Lote (`import_batches`):** nace en `preview` y termina `confirmado` (con su plan) o `descartado`. Solo quien
+  creó la vista previa la confirma o descarta (para otro, 404). Confirmar o descartar un lote ya resuelto → 409.
+  `report` guarda el resumen, las advertencias y el nº y motivo de las filas omitidas: **nunca** las filas del Excel
+  ni los nombres de responsables (pueden traer datos personales y una vista previa descartada no los conserva).
+  Pendiente: purgar los lotes `preview` abandonados.
 - **Archivo original:** en la fase 4 cada importación guarda el `sha256` y el nombre original del archivo. El archivo
   se adjunta al plan en la fase 5, con el almacenamiento de evidencias (mismas reglas: nombre en disco = UUID, validar
   MIME y tamaño, servir solo por endpoint autorizado). Puede contener datos personales: lo descargan **solo los
   coordinadores de planta** (ni el admin, ni el jefe, ni el responsable) y cada descarga queda en `audit_log`.
 - **Archivo duplicado** (mismo `sha256` que una importación **confirmada**, en cualquier departamento; las vistas
   previas descartadas no cuentan): la vista previa lo **advierte** con enlace al plan existente (el más reciente
-  si hay varios) y solo continúa con **confirmación explícita** del usuario (que queda en `audit_log`).
-- **Condición en la vista previa:** hoy usa el umbral por defecto (`DEFAULT_WARN_DAYS`); cuando la vista previa
-  reciba el departamento de destino (fase 4) debe usar sus días de aviso (`warn_days`), igual que el plan ya
-  importado.
+  si hay varios) y solo continúa con **confirmación explícita** del usuario (que queda en `audit_log`). Se vuelve a
+  comprobar al confirmar.
+- **Condición en la vista previa:** usa los días de aviso (`warn_days`) del departamento elegido, igual que el plan
+  ya importado.
 - **Después de importar, el plan solo se edita en la plataforma.** Volver a importar una versión corregida del
   Excel crea otro plan; no modifica el anterior.

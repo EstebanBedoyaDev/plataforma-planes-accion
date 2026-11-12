@@ -13,7 +13,8 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
 ## Comandos
 - `make test`: pytest del backend (incluye pruebas con los Excel reales si existen en `tests/fixtures/real/`)
 - `make lint`: ruff check + ruff format --check
-- `make import-check FILE=ruta.xlsx DATE=2026-10-11`: vista previa del importador por consola
+- `make import-check FILE=ruta.xlsx DATE=2026-10-11`: vista previa del importador por consola (única vía con fecha
+  de corte a mano: la API usa siempre "hoy" de la planta) · `make template`: regenera la plantilla oficial
 - `make up` / `make down`: servicios locales (MySQL, Mailpit)
 - `make api`: uvicorn con reload (127.0.0.1:8000) · `make web`: Vite (0.0.0.0:5173, proxy `/api`) ·
   `make create-admin`: alta de administrador por consola (getpass, mín. 12 caracteres)
@@ -40,7 +41,8 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
 4. **Toda escritura pasa por un servicio que registra en `audit_log`** (quién, cuándo, diff). Sin excepciones.
 5. **El importador nunca escribe directo:** vista previa → confirmación humana → commit transaccional.
    Debe tolerar los dos perfiles de columnas reales (`hallazgo_accion` de RH, `accion_evidencia` de SSO) más la
-   plantilla oficial (formato `accion_evidencia`).
+   plantilla oficial (encabezados normalizados `N° · Hallazgo · Acción · Evidencia · Responsable · Fecha inicio ·
+   Fecha límite · Estado`, con Hallazgo opcional; mapeo fijo por encabezados exactos).
 6. `due_date` cambia solo con motivo; `original_due_date` no cambia nunca (mide reprogramaciones).
 7. Indicadores: `cumplimiento_a_la_fecha` (completadas exigibles / exigibles) es el KPI principal.
    `avance_plan` y `oportunidad` son secundarios. Canceladas no cuentan.

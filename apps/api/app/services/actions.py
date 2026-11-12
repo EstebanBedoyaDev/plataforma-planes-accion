@@ -105,7 +105,7 @@ def _lock_candidate(db: Session, user_id: int) -> p.Actor | None:
     return actor_of(candidate, memberships={m.department_id: m.role for m in memberships})
 
 
-def _check_responsible(db: Session, actor: User, candidate_id: int | None, department_id: int) -> None:
+def check_responsible(db: Session, actor: User, candidate_id: int | None, department_id: int) -> None:
     """Valida el candidato leído con bloqueo (`_lock_candidate`)."""
     if candidate_id is None:
         return
@@ -286,7 +286,7 @@ def create(
     db.refresh(plan, with_for_update=True)
     if plan.status == PlanStatus.CERRADO:
         raise Conflict("El plan está cerrado: no se le pueden añadir acciones")
-    _check_responsible(db, actor, values["responsible_id"], plan.department_id)
+    check_responsible(db, actor, values["responsible_id"], plan.department_id)
 
     # Lectura con bloqueo: en REPEATABLE READ una sin bloqueo vería la instantánea previa a esperar por el plan.
     last = db.scalar(
@@ -335,7 +335,7 @@ def update(
     _ensure_can_edit(a, actor, plan, action)  # aviso temprano (403/409) antes de bloquear al candidato
     if new_values.get("responsible_id") is not None:
         # Siempre, aunque parezca el mismo: la instantánea de `action` puede ser anterior al cerrojo.
-        _check_responsible(db, actor, new_values["responsible_id"], plan.department_id)
+        check_responsible(db, actor, new_values["responsible_id"], plan.department_id)
     db.refresh(action, with_for_update=True)
     _ensure_can_edit(a, actor, plan, action)  # de nuevo con la fila bloqueada
 
