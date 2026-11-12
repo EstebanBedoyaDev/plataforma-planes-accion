@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from 'react-router'
 import { AppLayout } from './routes/AppLayout'
 import { DepartmentsPage } from './routes/DepartmentsPage'
 import { HomePage } from './routes/HomePage'
+import { ImportPage } from './routes/ImportPage'
 import { IndicatorsPage } from './routes/IndicatorsPage'
 import { InvitationPage } from './routes/InvitationPage'
 import { LoginPage } from './routes/LoginPage'
@@ -24,6 +25,7 @@ export function App() {
           <Route path="planes" element={<PlansPage />} />
           <Route path="planes/:id" element={<PlanDetailPage />} />
           <Route path="indicadores" element={<IndicatorsPage />} />
+          <Route path="importar" element={<ImportPage />} />
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

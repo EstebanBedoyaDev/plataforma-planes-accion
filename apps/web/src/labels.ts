@@ -188,3 +188,9 @@ export function userStatus(u: { activo: boolean; invitacion_pendiente: boolean }
   if (u.invitacion_pendiente) return { label: 'Invitación pendiente', color: 'yellow' }
   return { label: 'Activo', color: 'verde' }
 }
+
+/** Perfil de columnas que detectó el importador (reglas-negocio §9). */
+export const IMPORT_PROFILE_LABEL: Record<string, string> = {
+  hallazgo_accion: 'Hallazgo → acción (formato de RH)',
+  accion_evidencia: 'Acción → evidencia (formato de SSO)',
+}
