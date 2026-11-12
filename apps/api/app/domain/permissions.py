@@ -51,17 +51,20 @@ def _is_admin(a: Actor) -> bool:
     return a.active and a.global_role == GlobalRole.ADMIN
 
 
+def can_view_all_departments(a: Actor) -> bool:
+    """Lectura de todos los departamentos (y del total de planta en indicadores): coordinador de planta y gerencia."""
+    return a.active and a.global_role in (GlobalRole.COORDINADOR_PLANTA, GlobalRole.GERENCIA)
+
+
 def can_view_department(a: Actor, department_id: int) -> bool:
     if not a.active:
         return False
-    if a.global_role in (GlobalRole.COORDINADOR_PLANTA, GlobalRole.GERENCIA):
-        return True
-    return department_id in a.memberships
+    return can_view_all_departments(a) or department_id in a.memberships
 
 
 def can_view_any_department(a: Actor) -> bool:
     """Hay algún departamento cuyos planes puede ver (menú "Planes")."""
-    return a.active and (a.global_role in (GlobalRole.COORDINADOR_PLANTA, GlobalRole.GERENCIA) or bool(a.memberships))
+    return can_view_all_departments(a) or (a.active and bool(a.memberships))
 
 
 def can_manage_plans(a: Actor) -> bool:

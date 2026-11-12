@@ -96,7 +96,7 @@ def list_visible(
 ) -> list[Plan]:
     """Filtros opcionales; nunca amplían lo que el actor puede ver."""
     a = actor_of(actor)
-    query = select(Plan).order_by(Plan.start_date.desc(), Plan.id.desc())
+    query = select(Plan).options(selectinload(Plan.department)).order_by(Plan.start_date.desc(), Plan.id.desc())
     if department_id is not None:
         query = query.where(Plan.department_id == department_id)
     if status is not None:

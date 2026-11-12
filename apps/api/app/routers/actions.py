@@ -5,14 +5,14 @@ from fastapi import APIRouter, Depends, Query, status
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.orm import Session
 
-from app.config import plant_today
 from app.db import get_db
-from app.deps import current_user
+from app.deps import current_user, plant_today_dep
 from app.domain.condition import Status
 from app.domain.dates import shortcut_due_date
 from app.domain.workflow import requires_comment
 from app.models import Action, Department, Plan, User
 from app.services import actions as service
+from app.services import indicators
 from app.validation_errors import ReglaInvalida
 
 router = APIRouter(tags=["acciones"])
@@ -80,9 +80,14 @@ class ActionOut(BaseModel):
     editable: bool
     avance_editable: bool
     responsable_editable: bool
+    # Calculados en cada respuesta, nunca guardados (reglas-negocio §3)
+    condicion: str
+    dias_restantes: int | None  # negativo = días de atraso; null si está cerrada
+    avance_esperado: float | None  # 0..1, columna K del Excel; null si está cerrada
 
     @classmethod
-    def of(cls, a: Action, caps: service.Caps) -> "ActionOut":
+    def of(cls, a: Action, caps: service.Caps, today: date) -> "ActionOut":
+        t = indicators.timing(a, today)
         return cls(
             id=a.id,
             plan_id=a.plan_id,
@@ -107,17 +112,20 @@ class ActionOut(BaseModel):
             editable=caps.editable,
             avance_editable=caps.avance_editable,
             responsable_editable=caps.responsable_editable,
+            condicion=t.condicion.value,
+            dias_restantes=t.dias_restantes,
+            avance_esperado=t.avance_esperado,
         )
 
     @classmethod
-    def one(cls, db: Session, user: User, a: Action) -> "ActionOut":
+    def one(cls, db: Session, user: User, a: Action, today: date) -> "ActionOut":
         db.refresh(a)
-        return cls.of(a, service.capabilities(db, user, [a])[a.id])
+        return cls.of(a, service.capabilities(db, user, [a])[a.id], today)
 
     @classmethod
-    def many(cls, db: Session, user: User, actions: list[Action]) -> list["ActionOut"]:
+    def many(cls, db: Session, user: User, actions: list[Action], today: date) -> list["ActionOut"]:
         caps = service.capabilities(db, user, actions)
-        return [cls.of(a, caps[a.id]) for a in actions]
+        return [cls.of(a, caps[a.id], today) for a in actions]
 
 
 class PlanRefOut(BaseModel):
@@ -135,10 +143,10 @@ class ActionWithPlanOut(ActionOut):
     plan: PlanRefOut
 
 
-def _with_plan(db: Session, user: User, actions: list[Action]) -> list[ActionWithPlanOut]:
+def _with_plan(db: Session, user: User, actions: list[Action], today: date) -> list[ActionWithPlanOut]:
     return [
         ActionWithPlanOut(**out.model_dump(), plan=PlanRefOut.of(a.plan))
-        for a, out in zip(actions, ActionOut.many(db, user, actions), strict=True)
+        for a, out in zip(actions, ActionOut.many(db, user, actions, today), strict=True)
     ]
 
 
@@ -199,32 +207,40 @@ def suggested_due_date(
     meses: int = Query(ge=1, le=3, description="Atajo +1, +2 o +3 meses"),
     inicio: date | None = Query(None, description="Fecha de inicio; si falta, hoy en la planta"),
     _: User = Depends(current_user),
+    today: date = Depends(plant_today_dep),
 ) -> ShortcutOut:
-    today = plant_today()
     return ShortcutOut(fecha_limite=shortcut_due_date(inicio, today=today, months=meses), hoy_planta=today)
 
 
 @router.get("/api/v1/actions/mias")
-def my_actions(user: User = Depends(current_user), db: Session = Depends(get_db)) -> list[ActionWithPlanOut]:
+def my_actions(
+    user: User = Depends(current_user), db: Session = Depends(get_db), today: date = Depends(plant_today_dep)
+) -> list[ActionWithPlanOut]:
     """Acciones abiertas del usuario actual en planes activos que puede ver."""
-    return _with_plan(db, user, service.list_mine(db, user))
+    return _with_plan(db, user, service.list_mine(db, user), today)
 
 
 @router.get("/api/v1/actions/por-revisar")
-def actions_to_review(user: User = Depends(current_user), db: Session = Depends(get_db)) -> list[ActionWithPlanOut]:
+def actions_to_review(
+    user: User = Depends(current_user), db: Session = Depends(get_db), today: date = Depends(plant_today_dep)
+) -> list[ActionWithPlanOut]:
     """Acciones en revisión que el usuario actual puede aprobar o rechazar."""
-    return _with_plan(db, user, service.list_to_review(db, user))
+    return _with_plan(db, user, service.list_to_review(db, user), today)
 
 
 @router.post("/api/v1/plans/{plan_id}/actions", status_code=status.HTTP_201_CREATED)
 def create_action(
-    plan_id: int, body: ActionIn, user: User = Depends(current_user), db: Session = Depends(get_db)
+    plan_id: int,
+    body: ActionIn,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+    today: date = Depends(plant_today_dep),
 ) -> ActionOut:
     action = service.create(
         db,
         user,
         plan_id,
-        today=plant_today(),
+        today=today,
         action_text=body.accion,
         due_date=body.fecha_limite,
         months=body.plazo_meses,
@@ -235,28 +251,40 @@ def create_action(
         start_date=body.fecha_inicio,
         responsible_id=body.responsable_id,
     )
-    return ActionOut.one(db, user, action)
+    return ActionOut.one(db, user, action, today)
 
 
 @router.patch("/api/v1/actions/{action_id}")
 def update_action(
-    action_id: int, body: ActionPatch, user: User = Depends(current_user), db: Session = Depends(get_db)
+    action_id: int,
+    body: ActionPatch,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+    today: date = Depends(plant_today_dep),
 ) -> ActionOut:
     sent = body.model_dump(exclude_unset=True)
     changes = {API_FIELDS[k]: v for k, v in sent.items() if k in API_FIELDS and (v is not None or k in NULLABLE)}
-    return ActionOut.one(db, user, service.update(db, user, action_id, changes, reason=body.motivo))
+    return ActionOut.one(db, user, service.update(db, user, action_id, changes, reason=body.motivo), today)
 
 
 @router.patch("/api/v1/actions/{action_id}/avance")
 def update_progress(
-    action_id: int, body: ProgressIn, user: User = Depends(current_user), db: Session = Depends(get_db)
+    action_id: int,
+    body: ProgressIn,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+    today: date = Depends(plant_today_dep),
 ) -> ActionOut:
-    return ActionOut.one(db, user, service.update_progress(db, user, action_id, body.avance))
+    return ActionOut.one(db, user, service.update_progress(db, user, action_id, body.avance), today)
 
 
 @router.post("/api/v1/actions/{action_id}/transicion")
 def transition_action(
-    action_id: int, body: TransitionIn, user: User = Depends(current_user), db: Session = Depends(get_db)
+    action_id: int,
+    body: TransitionIn,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+    today: date = Depends(plant_today_dep),
 ) -> ActionOut:
-    action = service.transition(db, user, action_id, Status(body.destino), comment=body.comentario, today=plant_today())
-    return ActionOut.one(db, user, action)
+    action = service.transition(db, user, action_id, Status(body.destino), comment=body.comentario, today=today)
+    return ActionOut.one(db, user, action, today)

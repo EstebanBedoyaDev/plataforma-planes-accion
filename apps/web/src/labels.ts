@@ -42,7 +42,7 @@ export const PRIORITY_LABEL: Record<string, string> = {
   baja: 'Baja',
 }
 
-/** Color del estado (no de la condición: vencida, por vencer… llegan en el sprint 2). */
+/** Color del estado (lo registra una persona). La condición tiene sus propios colores (CONDITION_COLOR). */
 export const ACTION_STATUS_COLOR: Record<string, string> = {
   pendiente: 'gray',
   en_progreso: 'blue',
@@ -55,6 +55,90 @@ export const PLAN_STATUS_COLOR: Record<string, string> = {
   borrador: 'gray',
   activo: 'verde',
   cerrado: 'dark',
+}
+
+/** Condición calculada por la API (nunca guardada): fechas + estado + días de aviso del departamento. */
+export const CONDITION_LABEL: Record<string, string> = {
+  vencida: 'Vencida',
+  por_vencer: 'Por vencer',
+  al_dia: 'Al día',
+  en_revision: 'En revisión',
+  cumplida: 'Cumplida',
+  cumplida_tarde: 'Cumplida tarde',
+  cancelada: 'Cancelada',
+}
+
+/** El color acompaña al texto del chip; nunca es la única señal. */
+export const CONDITION_COLOR: Record<string, string> = {
+  vencida: 'red',
+  por_vencer: 'orange',
+  al_dia: 'verde',
+  en_revision: 'blue',
+  cumplida: 'teal',
+  cumplida_tarde: 'yellow',
+  cancelada: 'gray',
+}
+
+/** Orden de urgencia (menor = más urgente) para ordenar listas de acciones. */
+export const CONDITION_URGENCY: Record<string, number> = {
+  vencida: 0,
+  por_vencer: 1,
+  en_revision: 2,
+  al_dia: 3,
+  cumplida_tarde: 4,
+  cumplida: 5,
+  cancelada: 6,
+}
+
+const dias = (n: number) => `${n} ${n === 1 ? 'día' : 'días'}`
+
+/** Texto del chip: "Vencida hace 3 días", "Vence hoy", "Vence en 5 días"; el resto, la etiqueta. */
+export function conditionText(condicion: string, diasRestantes: number | null): string {
+  if (condicion === 'vencida' && diasRestantes !== null && diasRestantes < 0) {
+    return `Vencida hace ${dias(-diasRestantes)}`
+  }
+  if (condicion === 'por_vencer' && diasRestantes !== null) {
+    return diasRestantes === 0 ? 'Vence hoy' : `Vence en ${dias(diasRestantes)}`
+  }
+  return labelOf(CONDITION_LABEL, condicion)
+}
+
+/** Más urgente primero: por condición y, dentro de ella, por días restantes (más atraso primero). */
+export function byUrgency(
+  a: { condicion: string; dias_restantes: number | null; fecha_limite: string; seq: number },
+  b: { condicion: string; dias_restantes: number | null; fecha_limite: string; seq: number },
+): number {
+  return (
+    (CONDITION_URGENCY[a.condicion] ?? 9) - (CONDITION_URGENCY[b.condicion] ?? 9) ||
+    a.fecha_limite.localeCompare(b.fecha_limite) ||
+    a.seq - b.seq
+  )
+}
+
+const MONTHS = [
+  'enero',
+  'febrero',
+  'marzo',
+  'abril',
+  'mayo',
+  'junio',
+  'julio',
+  'agosto',
+  'septiembre',
+  'octubre',
+  'noviembre',
+  'diciembre',
+]
+
+/** Fecha de corte de los indicadores: "Al 11 de noviembre de 2026" (hoy en la planta, de la API; sin `Date`). */
+export function formatCutoff(iso: string): string {
+  const [y, m, d] = iso.split('-').map(Number)
+  return `Al ${d} de ${MONTHS[m - 1]} de ${y}`
+}
+
+/** Razón 0..1 de la API como porcentaje entero ("67 %"). */
+export function formatPct(ratio: number): string {
+  return `${Math.round(ratio * 100)} %`
 }
 
 /** Nombre del botón de un cambio de estado de la acción. Cuáles se ofrecen lo decide la API. */

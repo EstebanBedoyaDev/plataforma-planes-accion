@@ -1,4 +1,4 @@
-import { Anchor, Badge, Button, Card, Divider, Group, Stack, Table, Text } from '@mantine/core'
+import { Anchor, Badge, Button, Card, Divider, Group, Progress, Stack, Table, Text } from '@mantine/core'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
@@ -7,14 +7,16 @@ import {
   ACTION_STATUS_LABEL,
   FINDING_TYPE_LABEL,
   formatDate,
+  formatPct,
   labelOf,
   PRIORITY_LABEL,
 } from '../labels'
 import type { Action, ActionWithPlan } from '../plans'
 import { ActionStatusButtons } from './ActionStatusButtons'
+import { ConditionBadge } from './ConditionBadge'
 import { ProgressBar, ProgressControl } from './ProgressControl'
 
-/** Estado de la acción (lo registra una persona). La condición —al día, vencida…— llega en el sprint 2. */
+/** Estado de la acción (lo registra una persona). La condición la calcula la API (ConditionBadge). */
 export function ActionStatusBadge({ estado }: { estado: string }) {
   return (
     <Badge color={ACTION_STATUS_COLOR[estado] ?? 'gray'} variant="light">
@@ -42,7 +44,10 @@ export function ActionDetail({ action, onEdit }: { action: Action; onEdit?: () =
   return (
     <Stack gap="sm">
       <Group justify="space-between">
-        <ActionStatusBadge estado={action.estado} />
+        <Group gap="xs">
+          <ConditionBadge condicion={action.condicion} dias={action.dias_restantes} />
+          <ActionStatusBadge estado={action.estado} />
+        </Group>
         {onEdit && action.editable && (
           <Button size="xs" variant="light" onClick={onEdit}>
             Editar
@@ -69,12 +74,41 @@ export function ActionDetail({ action, onEdit }: { action: Action; onEdit?: () =
         Avance
       </Text>
       <ProgressControl action={action} />
+      <ExpectedProgress action={action} />
       <ActionStatusButtons action={action} size="sm" />
     </Stack>
   )
 }
 
-/** Tabla de escritorio del detalle del plan: #, acción, responsable, fecha límite, estado y avance. */
+/** Avance esperado por el tiempo transcurrido (columna K del Excel); solo en acciones abiertas. */
+function ExpectedProgress({ action }: { action: Action }) {
+  if (action.avance_esperado === null) return null
+  return (
+    <Text size="xs" c="dimmed">
+      Esperado a la fecha: {formatPct(action.avance_esperado)}
+    </Text>
+  )
+}
+
+/** "40 % (esperado 70 %)" en la tabla: avance real y esperado; el esperado solo en acciones abiertas. */
+function ProgressCell({ action }: { action: Action }) {
+  if (action.avance_esperado === null) return <ProgressBar value={action.avance} />
+  const real = action.avance
+  const expected = formatPct(action.avance_esperado)
+  return (
+    <Stack gap={2} miw={140}>
+      {real !== null && <Progress value={real} aria-label={`Avance ${real} %, esperado ${expected}`} />}
+      <Text size="sm" style={{ whiteSpace: 'nowrap' }}>
+        {real === null ? '—' : `${real} %`}{' '}
+        <Text span size="xs" c="dimmed">
+          (esperado {expected})
+        </Text>
+      </Text>
+    </Stack>
+  )
+}
+
+/** Tabla de escritorio del detalle del plan: #, acción, responsable, fecha límite, condición, estado y avance. */
 export function ActionTable({ actions, onOpen }: { actions: Action[]; onOpen: (a: Action) => void }) {
   return (
     <Table visibleFrom="md" striped highlightOnHover verticalSpacing="sm" bg="white">
@@ -84,6 +118,7 @@ export function ActionTable({ actions, onOpen }: { actions: Action[]; onOpen: (a
           <Table.Th>Acción</Table.Th>
           <Table.Th>Responsable</Table.Th>
           <Table.Th>Fecha límite</Table.Th>
+          <Table.Th>Condición</Table.Th>
           <Table.Th>Estado</Table.Th>
           <Table.Th>Avance</Table.Th>
           <Table.Th aria-label="Cambios de estado" />
@@ -101,10 +136,13 @@ export function ActionTable({ actions, onOpen }: { actions: Action[]; onOpen: (a
             <Table.Td>{a.responsable?.nombre ?? <Text size="sm" c="dimmed">Sin asignar</Text>}</Table.Td>
             <Table.Td style={{ whiteSpace: 'nowrap' }}>{formatDate(a.fecha_limite)}</Table.Td>
             <Table.Td>
+              <ConditionBadge condicion={a.condicion} dias={a.dias_restantes} />
+            </Table.Td>
+            <Table.Td>
               <ActionStatusBadge estado={a.estado} />
             </Table.Td>
             <Table.Td>
-              <ProgressBar value={a.avance} />
+              <ProgressCell action={a} />
             </Table.Td>
             <Table.Td>
               <ActionStatusButtons action={a} />
@@ -131,7 +169,10 @@ export function ActionCard({ action, onOpen }: { action: Action | ActionWithPlan
             ) : null}
             {plan ? ' · ' : ''}Acción n.º {action.seq}
           </Text>
-          <ActionStatusBadge estado={action.estado} />
+          <Group gap={4} wrap="nowrap">
+            <ConditionBadge condicion={action.condicion} dias={action.dias_restantes} />
+            <ActionStatusBadge estado={action.estado} />
+          </Group>
         </Group>
         <Text size="sm" fw={500} lineClamp={3}>
           {action.accion}
@@ -140,6 +181,7 @@ export function ActionCard({ action, onOpen }: { action: Action | ActionWithPlan
           {action.responsable?.nombre ?? 'Sin asignar'} · vence {formatDate(action.fecha_limite)}
         </Text>
         <ProgressControl action={action} />
+        <ExpectedProgress action={action} />
         <Group justify="space-between" gap="xs">
           <ActionStatusButtons action={action} />
           {onOpen && (

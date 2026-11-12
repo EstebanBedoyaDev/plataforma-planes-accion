@@ -63,12 +63,18 @@ def test_admin_creates_department_with_audit(db, org, login_as):
         "codigo": "CAL",
         "nombre": "Calidad",
         "sede": "Planta Norte",
-        "dias_aviso": 7,
+        "dias_aviso": 15,  # sin dias_aviso: el umbral por defecto de la API (reglas-negocio §3)
         "activo": True,
     }
     log = db.scalars(select(AuditLog).where(AuditLog.entity == "department")).one()
     assert (log.event, log.entity_id, log.user_id) == ("create", r.json()["id"], org["admin"].id)
     assert log.diff["code"] == [None, "CAL"]
+
+
+def test_admin_creates_department_with_explicit_warn_days(db, org, login_as):
+    r = login_as(org["admin"]).post("/api/v1/departments", json={"codigo": "MAN", "nombre": "Mant.", "dias_aviso": 10})
+    assert r.status_code == 201, r.text
+    assert r.json()["dias_aviso"] == 10
 
 
 def test_admin_edits_and_deactivates_with_diff(db, org, login_as):

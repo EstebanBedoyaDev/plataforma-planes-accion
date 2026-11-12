@@ -46,7 +46,8 @@ def test_requires_session(db, org):
     assert c.post("/api/v1/plans", json={}).status_code == 401
 
 
-def test_coordinator_creates_plan_and_actions(db, org, login_as):
+def test_coordinator_creates_plan_and_actions(db, org, login_as, fixed_today):
+    fixed_today(date(2026, 10, 11))
     c = login_as(org["coord"])
     plan = _new_plan(c, org)
     assert plan == {
@@ -61,6 +62,20 @@ def test_coordinator_creates_plan_and_actions(db, org, login_as):
         "editable": True,
         "acciones_creables": True,
         "responsable_obligatorio": False,
+        "indicadores": {
+            "total": 0,
+            "completadas": 0,
+            "completadas_a_tiempo": 0,
+            "exigibles": 0,
+            "exigibles_completadas": 0,
+            "vencidas": 0,
+            "por_vencer": 0,
+            "en_revision": 0,
+            "cumplimiento_a_la_fecha": None,
+            "avance_plan": None,
+            "oportunidad": None,
+        },
+        "hoy_planta": "2026-10-11",
     }
     a = _new_action(
         c,
@@ -106,8 +121,8 @@ def test_admin_without_membership_does_not_see_plans(db, org, login_as):
     assert c.get(f"/api/v1/plans/{plan.id}").status_code == 404
 
 
-def test_shortcut_uses_plant_today(db, org, login_as, monkeypatch):
-    monkeypatch.setattr("app.routers.actions.plant_today", lambda: date(2027, 1, 31))
+def test_shortcut_uses_plant_today(db, org, login_as, fixed_today):
+    fixed_today(date(2027, 1, 31))
     c = login_as(org["coord"])
     plan = f.plan(db, org["sso"])
     assert _new_action(c, plan.id, plazo_meses=1)["fecha_limite"] == "2027-02-28"

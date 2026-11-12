@@ -1,8 +1,9 @@
 # Reglas de negocio
 
-Estado: **v0.4** (v0.2: decisiones de la reunión con el cliente; v0.3: decisiones de diseño que cierran los
+Estado: **v0.5** (v0.2: decisiones de la reunión con el cliente; v0.3: decisiones de diseño que cierran los
 pendientes de v0.2; ambas registradas el 2026-10-15; v0.4: el cliente decide quién crea acciones y el nombre
-visible "Aprobador", 2026-11-10). Los puntos marcados ❓ siguen abiertos; los marcados
+visible "Aprobador", 2026-11-10; v0.5: umbral de "por vencer" e indicadores, 2026-11-11). El proyecto se organiza
+en **8 fases** (fase N = antiguo sprint N−1; las referencias "S1"… de este documento son históricas). Los puntos marcados ❓ siguen abiertos; los marcados
 **PENDIENTE** los debe decidir el cliente: no se implementa una solución propia (como mucho, la propuesta por
 defecto o el valor provisional que se indique). La numeración de secciones se conserva porque el código cita `§8`.
 
@@ -40,7 +41,7 @@ Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora
 | Rol | Alcance | Qué hace |
 |---|---|---|
 | **Coordinador de planta** (`global_role`; en la interfaz, **"Aprobador"**) | todos los departamentos | crea planes, importa, crea y edita acciones, las asigna a responsables y es el **único** rol que aprueba, rechaza, cancela, reabre o reactiva acciones |
-| Gerencia (`global_role`) | todos los departamentos | consulta en lectura de todos los departamentos; el acceso a evidencias sensibles se define en S4 |
+| Gerencia (`global_role`) | todos los departamentos | consulta en lectura de todos los departamentos; el acceso a evidencias sensibles se define en la fase 5 |
 | Administrador (`global_role`) | sistema; ve planes solo de los departamentos donde tiene membresía | gestiona usuarios, departamentos y configuración; **no** aprueba, rechaza, cancela, reabre ni reactiva acciones |
 | Jefe de departamento (rol por departamento) | su departamento | ve el avance de su departamento y **crea acciones** en sus planes (fija la fecha límite y el responsable, obligatorio, al crear); después no las edita ni cambia su fecha |
 | Consulta (rol por departamento) | su departamento | solo lectura |
@@ -164,20 +165,26 @@ se rechaza. Lo cambia solo un coordinador de planta (`app/domain/plans.py`, `app
 | `cumplida_tarde` | completada y `completed_at` > `due_date` |
 | `en_revision` | en revisión enviada a tiempo; si se envió tarde y ya venció → `vencida` |
 | `vencida` | no cerrada y hoy > `due_date` |
-| `por_vencer` | no cerrada y faltan ≤ N días (**PENDIENTE** el valor de N; ver abajo) |
+| `por_vencer` | no cerrada y faltan ≤ N días (N = días de aviso del departamento del plan; ver abajo) |
 | `al_dia` | resto |
 
 `completed_at` = fecha de envío de la evidencia que fue aprobada (la demora del revisor no penaliza) ❓.
 - Enviar a revisión fija `submitted_at` = hoy en la planta. Aprobar fija `completed_at` = `submitted_at`.
   Rechazar y cancelar en revisión vacían `submitted_at`; reabrir vacía `submitted_at` y `completed_at`; cancelar
   (fuera de revisión) y reactivar no tocan fechas.
-- ❓ **Provisional (revisar en S3):** una acción importada ya `en_revision` sin `submitted_at` se aprueba con
+- ❓ **Provisional (revisar en la fase 4):** una acción importada ya `en_revision` sin `submitted_at` se aprueba con
   `completed_at` = hoy (fecha de la aprobación).
 
-**PENDIENTE — umbral de "por vencer".** Propuesta al cliente: avisos a **15 y a 3 días** del vencimiento. Falta
-decidir si `por_vencer` empieza a 15 días y qué cambia a 3 (¿solo el aviso por correo o también la condición?) y
-si el umbral es de planta o por departamento. Hasta entonces el código conserva `departments.warn_days`
-(por defecto 7) como valor provisional.
+**Umbral de "por vencer" (decidido, 2026-11-11).** N = `departments.warn_days` del departamento del plan
+("Días de aviso", lo ajusta el admin en la pantalla de Departamentos). Un departamento nuevo nace con **15**
+(`DEFAULT_WARN_DAYS` en `app/domain/condition.py`; la API lo aplica si el formulario no envía el campo). El aviso a
+**3 días** será solo un correo adicional (fase 7): no cambia la condición. Una acción que vence hoy está
+`por_vencer`, no `vencida`.
+
+**La condición nunca se guarda** (regla 1 de `CLAUDE.md`): la API la calcula en cada respuesta con
+`compute_condition`, hoy = `plant_today()` (dependencia `plant_today_dep` de `app/deps.py`, que los tests fijan) y el
+umbral del departamento. Cada acción trae `condicion`, `dias_restantes` (negativo = días de atraso; `null` si está
+cerrada) y `avance_esperado` (lineal entre inicio y vencimiento, la columna K del Excel; `null` si está cerrada).
 
 **Fechas vs. marcas de tiempo.** Plazos y fechas de negocio (`due_date`, `completed_at`…) son `DATE` en la zona de
 la planta (`PLANT_TZ`); "hoy" = `plant_today()`. Las marcas de tiempo técnicas (`created_at`, `updated_at`,
@@ -188,12 +195,21 @@ solo para mostrar.
 - **Cumplimiento a la fecha** (KPI principal) = completadas con vencimiento ≤ hoy / acciones con vencimiento ≤ hoy.
 - **Avance del plan** = completadas / total.
 - **Oportunidad** = completadas a tiempo / completadas.
-- Canceladas se excluyen de todo. ❓ ¿Cuenta una completada tarde como cumplida? Propuesta: sí en cumplimiento,
-  no en oportunidad.
+- Canceladas se excluyen de todo.
+- **Completada tarde (decidido, 2026-11-11):** cuenta como cumplida en cumplimiento a la fecha y en avance del
+  plan, y **no** en oportunidad. Una completada importada sin fecha de cierre tampoco suma en oportunidad.
+- Sin base (denominador 0) el indicador es `null`, nunca 0 %: la interfaz muestra "Sin acciones exigibles todavía".
+- **Alcance (decidido):** cada plan trae sus indicadores (`compute_compliance` con el umbral de su departamento).
+  Los de un **departamento** se calculan con las acciones de sus planes **activos** (ni borrador ni cerrados).
+  `GET /api/v1/indicadores` devuelve un bloque por departamento activo que el actor puede ver
+  (`can_view_department`) y el **total de planta** solo a quien ve todos los departamentos (coordinador de planta y
+  gerencia, `can_view_all_departments`). El total de planta suma los contadores de cada departamento (cada uno
+  con su umbral). Un admin sin membresías recibe una lista vacía.
 - **Avance esperado** = tiempo transcurrido entre inicio y vencimiento (idéntico a la columna K del Excel).
 
 ## 5. Alertas (job diario, una vez, idempotente por `dedupe_key`)
-- Al responsable: asignación nueva, faltan N días (N **PENDIENTE**, ver §3), vence hoy, venció (y recordatorio
+- Al responsable: asignación nueva, faltan N días (los días de aviso del departamento, §3) y faltan 3 días (solo
+  correo), vence hoy, venció (y recordatorio
   semanal mientras siga vencida ❓).
 - A los coordinadores de planta: evidencia pendiente de revisión (de todos los departamentos).
 - **PENDIENTE — resumen semanal por departamento.** Propuesta por defecto: al jefe del departamento y a los
@@ -254,13 +270,13 @@ evidencia. No se usa en los planes actuales (son planes de cierre de hallazgos, 
 - **Alta por invitación** (admin y coordinadores de planta): el usuario nace sin contraseña y se genera un enlace
   personal de un solo uso que vence en **72 h**, donde la persona crea su contraseña (12+ caracteres). En BD se
   guarda solo el hash (sha256) del token; el enlace se devuelve una vez en la respuesta para copiarlo (el envío
-  por correo llega en S6). El token va en el fragmento (`PUBLIC_URL/invitacion#token`) y se envía en el cuerpo
+  por correo llega en la fase 7). El token va en el fragmento (`PUBLIC_URL/invitacion#token`) y se envía en el cuerpo
   al aceptar, así no queda en logs de acceso. Emitir un enlace nuevo invalida el anterior; desactivar al usuario
   también. Cualquier fallo al aceptar da el mismo error genérico. `PUBLIC_URL` es obligatoria en producción.
 - Todo cambio de rol global, membresía o estado activo deja diff en `audit_log` y revoca todas las sesiones del
   usuario en la misma transacción (motivos `cambio_rol`, `cambio_departamentos`, `desactivacion`,
   `reactivacion`; al aceptar una invitación, `invitacion`).
-- **Pendiente (sprint de despliegue):** job programado que purgue `login_attempts` con más de 90 días (guarda
+- **Pendiente (fase 8, despliegue):** job programado que purgue `login_attempts` con más de 90 días (guarda
   correo e IP, datos personales), `user_sessions` vencidas o revocadas y `login_locks` sin uso en la ventana.
 
 ## 9. Importador (permanente)
@@ -284,12 +300,15 @@ El importador es una función **permanente** de la plataforma, no solo la migrac
   ninguno. Los alias son **únicos por departamento** (`department_id`, `alias_normalized`), no por planta: el
   mismo nombre puede ser personas distintas en dos departamentos. Se buscan con el departamento elegido en la
   vista previa, no con el deducido del archivo.
-- **Archivo original:** en S3 cada importación guarda el `sha256` y el nombre original del archivo. El archivo
-  se adjunta al plan en S4, con el almacenamiento de evidencias (mismas reglas: nombre en disco = UUID, validar
+- **Archivo original:** en la fase 4 cada importación guarda el `sha256` y el nombre original del archivo. El archivo
+  se adjunta al plan en la fase 5, con el almacenamiento de evidencias (mismas reglas: nombre en disco = UUID, validar
   MIME y tamaño, servir solo por endpoint autorizado). Puede contener datos personales: lo descargan **solo los
   coordinadores de planta** (ni el admin, ni el jefe, ni el responsable) y cada descarga queda en `audit_log`.
 - **Archivo duplicado** (mismo `sha256` que una importación **confirmada**, en cualquier departamento; las vistas
   previas descartadas no cuentan): la vista previa lo **advierte** con enlace al plan existente (el más reciente
   si hay varios) y solo continúa con **confirmación explícita** del usuario (que queda en `audit_log`).
+- **Condición en la vista previa:** hoy usa el umbral por defecto (`DEFAULT_WARN_DAYS`); cuando la vista previa
+  reciba el departamento de destino (fase 4) debe usar sus días de aviso (`warn_days`), igual que el plan ya
+  importado.
 - **Después de importar, el plan solo se edita en la plataforma.** Volver a importar una versión corregida del
   Excel crea otro plan; no modifica el anterior.

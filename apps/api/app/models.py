@@ -29,7 +29,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
-from app.domain.condition import Status
+from app.domain.condition import DEFAULT_WARN_DAYS, Status
 
 
 class Base(DeclarativeBase):
@@ -60,9 +60,9 @@ class Department(TimestampMixin, Base):
     code: Mapped[str] = mapped_column(String(20), unique=True)  # RH, SSO, CAL…
     name: Mapped[str] = mapped_column(String(120))
     site: Mapped[str | None] = mapped_column(String(120))  # planta / sede (multi-sede a futuro)
-    warn_days: Mapped[int] = mapped_column(
-        Integer, default=7
-    )  # umbral "por vencer"; provisional (PENDIENTE, reglas-negocio §3)
+    # Días de aviso: umbral de "por vencer" de las acciones de sus planes (reglas-negocio §3). Sin default en la
+    # base: el valor por defecto lo pone la aplicación (DEFAULT_WARN_DAYS).
+    warn_days: Mapped[int] = mapped_column(Integer, default=DEFAULT_WARN_DAYS)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
 
 

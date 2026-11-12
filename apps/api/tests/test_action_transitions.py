@@ -373,14 +373,14 @@ def _url(a: Action) -> str:
     return f"/api/v1/actions/{a.id}/transicion"
 
 
-def test_api_flow_submit_approve(db, org, login_as, monkeypatch):
-    monkeypatch.setattr("app.routers.actions.plant_today", lambda: AS_OF)
+def test_api_flow_submit_approve(db, org, login_as, fixed_today):
+    fixed_today(AS_OF)
     a = _action(db, org, Status.EN_PROGRESO)
     f.evidence(db, a, org["resp"])
     r = login_as(org["resp"]).post(_url(a), json={"destino": "en_revision"})
     assert r.status_code == 200, r.text
     assert (r.json()["estado"], r.json()["fecha_envio"]) == ("en_revision", AS_OF.isoformat())
-    monkeypatch.setattr("app.routers.actions.plant_today", lambda: LATER)
+    fixed_today(LATER)
     r = login_as(org["coord"]).post(_url(a), json={"destino": "completada", "comentario": "Conforme"})
     assert r.status_code == 200, r.text
     assert (r.json()["estado"], r.json()["fecha_cierre"]) == ("completada", AS_OF.isoformat())
