@@ -36,7 +36,7 @@ import {
   useDiscardImport,
   usePreviewImport,
 } from '../imports'
-import { ACTION_STATUS_LABEL, formatDate, IMPORT_PROFILE_LABEL, labelOf } from '../labels'
+import { ACTION_STATUS_LABEL, formatDate, IMPORT_PROFILE_LABEL, labelOf, PLAN_STATUS_LABEL } from '../labels'
 
 const NO_RESPONSIBLE = 'ninguno'
 
@@ -386,8 +386,8 @@ export function ImportPage() {
                 description="En borrador puedes revisarlo antes de que cuente en los indicadores del departamento."
               >
                 <Group mt="xs">
-                  <Radio value="borrador" label="Borrador" />
-                  <Radio value="activo" label="Activo" />
+                  <Radio value="borrador" label={PLAN_STATUS_LABEL.borrador} />
+                  <Radio value="activo" label={PLAN_STATUS_LABEL.activo} />
                 </Group>
               </Radio.Group>
               <Text size="sm">

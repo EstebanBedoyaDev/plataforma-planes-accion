@@ -22,6 +22,21 @@ get_settings()  # valida la configuración al arrancar (SECRET_KEY siempre; ENV=
 log_deployment_warnings()
 
 app = FastAPI(title="Plataforma de Planes de Acción", version="0.1.0")
+
+
+@app.middleware("http")
+async def limit_import_uploads(request: Request, call_next):
+    """Subidas al importador: se rechazan por `Content-Length` antes de recibir el cuerpo (FastAPI procesa el
+    multipart antes de comprobar la sesión). El proxy del despliegue debe fijar además su propio tope."""
+    if request.method == "POST" and request.url.path.startswith(imports.router.prefix):
+        length = request.headers.get("content-length")
+        if length is None or not length.isdigit():
+            return JSONResponse({"detail": "Falta el tamaño de la petición (Content-Length)"}, status_code=411)
+        if int(length) > imports.MAX_REQUEST:
+            return JSONResponse({"detail": imports.TOO_LARGE}, status_code=413)
+    return await call_next(request)
+
+
 app.include_router(auth.router)
 app.include_router(departments.router)
 app.include_router(users.router)

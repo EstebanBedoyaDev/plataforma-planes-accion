@@ -19,6 +19,8 @@ from app.services import imports as service
 router = APIRouter(prefix="/api/v1/imports", tags=["importador"])
 
 MAX_UPLOAD = 10 * 1024 * 1024
+MAX_REQUEST = MAX_UPLOAD + 512 * 1024  # el archivo más el resto del formulario multipart
+TOO_LARGE = "Archivo demasiado grande (máx. 10 MB)"
 EXTENSIONS = (".xlsx", ".xlsm")
 TEMPLATE_NAME = "plantilla_plan_de_accion.xlsx"
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -29,7 +31,7 @@ async def read_upload(archivo: UploadFile) -> bytes:
         raise HTTPException(415, "Solo se aceptan archivos .xlsx / .xlsm")
     data = await archivo.read(MAX_UPLOAD + 1)
     if len(data) > MAX_UPLOAD:
-        raise HTTPException(413, "Archivo demasiado grande (máx. 10 MB)")
+        raise HTTPException(413, TOO_LARGE)
     return data
 
 

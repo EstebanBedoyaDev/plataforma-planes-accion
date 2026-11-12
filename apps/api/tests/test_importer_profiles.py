@@ -7,8 +7,8 @@ import openpyxl.xml
 import pytest
 
 from app.domain.condition import Status
-from app.importers.excel_plan import MAX_ACTIONS, ColumnProfile, ImportError_, parse_workbook
-from tests.excel_builders import historic_xlsx, inflate, template_xlsx, with_xml_entity_bomb
+from app.importers.excel_plan import MAX_ACTIONS, MAX_NAME_LEN, ColumnProfile, ImportError_, parse_workbook
+from tests.excel_builders import historic_xlsx, inflate, template_xlsx, with_xml_entity_bomb, zip_bomb
 
 AS_OF = date(2026, 10, 11)
 
@@ -195,3 +195,59 @@ def test_more_than_max_actions_is_rejected():
 def test_max_actions_exactly_is_accepted():
     rows = [(i, None, f"Acción {i}", None, None, None, date(2026, 12, 1), None) for i in range(1, MAX_ACTIONS + 1)]
     assert len(parse(template_xlsx(rows)).actions) == MAX_ACTIONS
+
+
+def test_zip_bomb_is_rejected_before_openpyxl():
+    with pytest.raises(ImportError_, match="descomprimido es demasiado grande"):
+        parse(zip_bomb(historic_xlsx(SSO_ROWS)))
+
+
+def test_too_long_responsible_name_imports_without_responsible():
+    long_name = "Nombre Ficticio " * 12  # > 160
+    assert len(long_name.strip()) > MAX_NAME_LEN
+    p = parse(historic_xlsx([_row(1, "Capacitación", resp=long_name), *SSO_ROWS[1:]]))
+    assert p.actions[0].responsible_raw is None and p.unresolved_responsibles == ["Ana"]
+    assert any("demasiado largo" in w for w in p.warnings)
+
+
+def test_free_text_status_is_not_echoed_in_warnings():
+    p = parse(historic_xlsx([_row(1, "Capacitación", status="Lo ve Rosa Ficticia"), *SSO_ROWS[1:]]))
+    assert p.actions[0].status == Status.PENDIENTE
+    assert not any("Rosa" in w for w in p.warnings)
+
+
+# ---------- bordes de fechas (condición con today fijo y los días de aviso del departamento) ----------
+
+
+def _single(due, status="Sin Empezar", warn_days=15):
+    rows = [_row(1, "Capacitación", due=due, status=status), *SSO_ROWS[1:]]
+    return parse(historic_xlsx(rows), warn_days=warn_days).actions[0]
+
+
+def test_due_today_is_por_vencer_with_zero_days():
+    a = _single(AS_OF.isoformat())
+    assert (a.condition, a.days_remaining) == ("por_vencer", 0)
+
+
+def test_due_yesterday_is_vencida():
+    a = _single("2026-10-10")
+    assert (a.condition, a.days_remaining) == ("vencida", -1)
+
+
+@pytest.mark.parametrize(
+    ("warn_days", "due", "expected"),
+    [
+        (15, "2026-10-26", "por_vencer"),  # exactamente 15 días
+        (15, "2026-10-27", "al_dia"),  # 16 días
+        (30, "2026-11-10", "por_vencer"),  # exactamente 30 días con el umbral del departamento
+        (30, "2026-11-11", "al_dia"),
+    ],
+)
+def test_warn_days_boundary(warn_days, due, expected):
+    assert _single(due, warn_days=warn_days).condition == expected
+
+
+def test_completed_in_excel_with_past_due_is_cumplida():
+    """Completada importada sin fecha de cierre (§3/§4): cumplida, no vencida ni cumplida tarde."""
+    a = _single("2026-09-01", status="Completado")
+    assert (a.status, a.condition, a.days_remaining) == (Status.COMPLETADA, "cumplida", None)

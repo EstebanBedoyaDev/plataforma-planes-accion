@@ -12,7 +12,9 @@
 - Duplicado: mismo sha256 que un lote confirmado (cualquier departamento) → exige aceptación explícita.
 - Importar otra vez crea otro plan: nunca modifica uno existente.
 
-Orden de bloqueos: lote -> departamento -> candidatos a responsable (como actions.py).
+Orden de bloqueos: lote -> candidatos a responsable (usuario -> membresías, como users.py y actions.py) ->
+departamento. `users.set_memberships` bloquea el usuario y luego el departamento (FK de la membresía): bloquear el
+departamento antes que los candidatos podría cruzarse con él (deadlock 1213).
 """
 
 import hashlib
@@ -21,6 +23,7 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import utcnow
@@ -36,6 +39,7 @@ from app.services.errors import Conflict, Forbidden, Invalid, NotFound
 from app.services.plans import active_department, as_json, insert, responsible_candidates
 
 NOT_FOUND = "Importación no encontrada"
+RETRY = "Otra operación cambió los datos a la vez: vuelve a intentarlo"
 INITIAL_STATUSES = (PlanStatus.BORRADOR, PlanStatus.ACTIVO)
 
 
@@ -107,11 +111,13 @@ def _duplicate(db: Session, sha256: str) -> Duplicate | None:
 
 
 def _report(prev: ImportPreview, extra_warnings: list[str] | None = None) -> dict:
-    """Lo que se guarda del análisis: resumen, advertencias y nº de fila de las omitidas. Nunca filas ni nombres."""
+    """Lo que se guarda del análisis: totales, advertencias (sin valores de celdas) y nº de fila de las omitidas.
+    Nunca filas ni nombres, ni la condición (se calcula, no se guarda): solo la fecha del análisis."""
     return {
         "perfil": prev.profile.value,
         "plantilla": prev.template,
-        "resumen": prev.summary,
+        "analizado_al": prev.as_of.isoformat(),
+        "acciones": len(prev.actions),
         "advertencias": [*prev.warnings, *(extra_warnings or [])],
         "omitidas": [{"fila": s.row, "motivo": s.reason} for s in prev.skipped],
     }
@@ -187,7 +193,7 @@ def confirm(db: Session, actor: User, batch_id: int, *, data: bytes, decisions: 
     if decisions.status not in INITIAL_STATUSES:
         raise Invalid("El plan importado empieza en borrador o activo")
 
-    dept = active_department(db, batch.department_id)  # bloqueo: serializa los alias del departamento
+    dept = _department(db, batch.department_id)  # sin bloqueo todavía: ver el orden en el docstring del módulo
     candidates = responsible_candidates(db, dept.id, exclude_user_id=actor.id)
     prev = _parse(data, batch.file_name, today=today, dept=dept, aliases=_valid_aliases(db, dept.id, candidates))
     if not prev.actions:
@@ -198,7 +204,8 @@ def confirm(db: Session, actor: User, batch_id: int, *, data: bytes, decisions: 
         raise Invalid(f"Falta decidir el responsable de: {', '.join(missing)}")
     new_aliases = {normalize_name(n): chosen[normalize_name(n)] for n in prev.unresolved_responsibles}
     for uid in sorted(({a.responsible_user_id for a in prev.actions} | set(new_aliases.values())) - {None}):
-        check_responsible(db, actor, uid, dept.id)
+        check_responsible(db, actor, uid, dept.id)  # bloquea usuario -> membresías (como users.py)
+    dept = active_department(db, dept.id)  # bloqueo: inactivo ahora → 422; serializa los alias del departamento
 
     duplicate = _duplicate(db, batch.sha256)
     if duplicate and not decisions.accept_duplicate:
@@ -253,7 +260,11 @@ def confirm(db: Session, actor: User, batch_id: int, *, data: bytes, decisions: 
             },
         )
 
-    _save_aliases(db, actor, dept.id, new_aliases)
+    try:
+        _save_aliases(db, actor, dept.id, new_aliases)
+    except IntegrityError as e:  # respaldo del único (department_id, alias_normalized)
+        db.rollback()
+        raise Conflict(RETRY) from e
 
     batch.status = "confirmado"
     batch.plan_id = plan.id

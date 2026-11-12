@@ -173,7 +173,26 @@ def test_report_has_no_rows_nor_names(db, org, coord):
     report = json.dumps(db.get(ImportBatch, body["lote_id"]).report, ensure_ascii=False)
     for text in ("Ana", "Pedro", "Capacitación", "extintores", "Certificado"):
         assert text not in report
-    assert json.loads(report)["resumen"]["total"] == 3
+    stored = json.loads(report)
+    assert stored["acciones"] == 3 and stored["analizado_al"] == AS_OF.isoformat()
+    assert "resumen" not in stored  # la condición se calcula, no se guarda
+
+
+def test_report_drops_free_text_from_cells(db, org, coord):
+    """Un Status inventado (texto libre: podría ser un nombre o una nota) se ve en la vista previa, no se guarda."""
+    rows = [(*SSO_ROWS[0][:7], "Lo ve Rosa Ficticia, incapacidad"), *SSO_ROWS[1:]]
+    body = _preview(coord, org["sso"], historic_xlsx(rows)).json()
+    assert body["filas"][0]["estado_excel"] == "Lo ve Rosa Ficticia, incapacidad"
+    assert body["filas"][0]["estado"] == "pendiente"
+    report = json.dumps(db.get(ImportBatch, body["lote_id"]).report, ensure_ascii=False)
+    assert "Rosa" not in report and "incapacidad" not in report
+    assert "status desconocido" in report
+
+
+def test_oversized_upload_rejected_before_session_and_body(org):
+    """413 por Content-Length antes de comprobar la sesión: el cuerpo no llega a recibirse."""
+    r = TestClient(app).post(PREVIEW, content=b"x", headers={"Content-Length": str(20 * 1024 * 1024)})
+    assert r.status_code == 413 and r.json()["detail"] == "Archivo demasiado grande (máx. 10 MB)"
 
 
 def test_ambiguous_file_is_422_in_spanish(org, coord):

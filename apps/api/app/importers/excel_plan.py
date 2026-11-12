@@ -27,6 +27,7 @@ from __future__ import annotations
 import hashlib
 import re
 import unicodedata
+import zipfile
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
 from enum import StrEnum
@@ -85,6 +86,8 @@ ACCION_MAX_RATIO = 0.3
 TEMPLATE_PATH = Path(__file__).resolve().parent / "plantilla_plan_accion.xlsx"
 
 MAX_ACTIONS = 2000  # filas de acciones con datos
+MAX_NAME_LEN = 160  # responsable: largo de responsible_aliases.alias_normalized
+MAX_UNZIPPED = 100 * 1024 * 1024  # suma descomprimida del .xlsx (openpyxl carga sharedStrings y estilos enteros)
 MAX_COLS = 1000  # dos años de columnas diarias + las fijas
 HEADER_SEARCH_ROWS = 40
 EMPTY_RUN_STOP = 200  # filas vacías seguidas tras las que se deja de leer (formato sin datos)
@@ -246,7 +249,8 @@ def _read_rows(ws: Any, limit: int | None = None) -> list[tuple[Any, ...]]:
             break
         if len(rows) > MAX_SCANNED_ROWS:
             raise ImportError_(
-                f"El archivo tiene demasiadas filas (máx. {MAX_ACTIONS} acciones). Divide el plan en varios archivos."
+                f"El archivo tiene demasiadas filas (se leen como máximo {MAX_SCANNED_ROWS}). Divide el plan en varios "
+                "archivos."
             )
     while rows and _blank(rows[-1]):
         rows.pop()
@@ -268,6 +272,16 @@ def _find_header(rows: list[tuple[Any, ...]]) -> tuple[int, bool] | None:
     return None
 
 
+def _check_zip(data: bytes) -> None:
+    """Rechaza una bomba zip antes de que openpyxl descomprima nada."""
+    try:
+        total = sum(i.file_size for i in zipfile.ZipFile(BytesIO(data)).infolist())
+    except Exception as e:
+        raise ImportError_("No se pudo abrir el archivo: no es un Excel .xlsx válido.") from e
+    if total > MAX_UNZIPPED:
+        raise ImportError_("El archivo descomprimido es demasiado grande (máx. 100 MB): no se puede importar.")
+
+
 def _open_workbook(data: bytes, *, data_only: bool) -> Any:
     try:
         return openpyxl.load_workbook(BytesIO(data), read_only=True, data_only=data_only)
@@ -277,6 +291,7 @@ def _open_workbook(data: bytes, *, data_only: bool) -> Any:
 
 def _load_sheets(data: bytes) -> tuple[str, _Grid, _Grid, int, bool]:
     """Elige la hoja con la fila de encabezados y la lee acotada (fórmulas y valores)."""
+    _check_zip(data)
     wb_f = _open_workbook(data, data_only=False)
     wb_v = _open_workbook(data, data_only=True)
     try:
@@ -362,7 +377,7 @@ def parse_workbook(
                 raw = ws_f.cell(r, c + 2).value or ws_f.cell(r, c + 1).value
                 if isinstance(raw, str) and raw.strip():
                     warnings.append(
-                        f"Encabezado 'FECHA FIN' guardado como texto ({raw!r}); se ignora y se usa la "
+                        "Encabezado 'FECHA FIN' guardado como texto; se ignora y se usa la "
                         "fecha límite más lejana de las actividades."
                     )
 
@@ -416,13 +431,16 @@ def parse_workbook(
     for x in rows:
         r = x["row"]
         resp = _clean(value(r, cols["responsible"])) if "responsible" in cols else None
+        if resp and len(resp) > MAX_NAME_LEN:  # no cabe como alias (responsible_aliases.alias_normalized)
+            warnings.append(f"Fila {r}: el nombre del responsable es demasiado largo; se importa sin responsable.")
+            resp = None
         uid = aliases.get(_norm(resp)) if resp else None
         start = _as_date(value(r, cols["start"])) if "start" in cols else None
         due = _as_date(value(r, cols["due"]))
         status_raw = _clean(value(r, cols["status"])) if "status" in cols else None
         status = STATUS_MAP.get(_norm(status_raw), Status.PENDIENTE)
         if status_raw and _norm(status_raw) not in STATUS_MAP:
-            warnings.append(f"Fila {r}: status desconocido {status_raw!r}; se importa como pendiente.")
+            warnings.append(f"Fila {r}: status desconocido; se importa como pendiente.")
         if due is None:
             skipped.append(SkippedRow(r, "Sin fecha límite (o no es una fecha válida)"))
             continue

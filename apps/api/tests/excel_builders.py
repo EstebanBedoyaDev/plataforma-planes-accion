@@ -81,3 +81,13 @@ def with_xml_entity_bomb(data: bytes) -> bytes:
         for item in zin.infolist():
             zout.writestr(item, bomb if item.filename == "xl/workbook.xml" else zin.read(item.filename))
     return out.getvalue()
+
+
+def zip_bomb(data: bytes) -> bytes:
+    """El mismo libro con un miembro que se descomprime a ~120 MB (muy comprimible: ocupa poco en el .xlsx)."""
+    out = BytesIO()
+    with zipfile.ZipFile(BytesIO(data)) as zin, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zout:
+        for item in zin.infolist():
+            zout.writestr(item, zin.read(item.filename))
+        zout.writestr("xl/relleno.xml", b" " * (120 * 1024 * 1024))
+    return out.getvalue()

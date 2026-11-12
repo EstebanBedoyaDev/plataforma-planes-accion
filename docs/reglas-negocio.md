@@ -286,7 +286,7 @@ Implementado en la fase 4 (`app/importers/excel_plan.py`, `app/services/imports.
 pantalla `/importar`).
 - **Nunca escribe directo:** vista previa → confirmación humana → commit transaccional (registrado en `audit_log`).
 - **Quién importa:** solo el coordinador de planta (`can_manage_plans`): vista previa, confirmación, descarte y
-  descarga de la plantilla. El permiso se comprueba antes de leer el archivo. La API usa siempre "hoy" de la planta;
+  descarga de la plantilla. El permiso se comprueba antes de analizar el archivo. La API usa siempre "hoy" de la planta;
   la fecha de corte a mano (`as_of`) queda solo para el CLI (`make import-check`).
 - **Cada archivo crea un plan nuevo** en el departamento que el usuario elige en la vista previa (debe existir y
   estar activo; el deducido del archivo es solo una sugerencia). Nunca actualiza, fusiona ni sincroniza un plan
@@ -304,7 +304,10 @@ pantalla `/importar`).
   columna A: proporción de filas tipo hallazgo ≥ 0,7 → `hallazgo_accion`; ≤ 0,3 → `accion_evidencia`. Si faltan
   columnas obligatorias, no hay filas o la proporción cae en la zona dudosa (entre 0,3 y 0,7), la vista previa
   **rechaza** el archivo (422 en español): nunca se asume `accion_evidencia` por defecto.
-- **Lectura acotada del archivo subido:** máx. 10 MB, `.xlsx`/`.xlsm`; XML con `defusedxml`; lectura en streaming
+- **Lectura acotada del archivo subido:** máx. 10 MB, `.xlsx`/`.xlsm`. Las subidas a `/api/v1/imports` se rechazan
+  por `Content-Length` (413, o 411 si falta) antes de recibir el cuerpo, incluso sin sesión; el proxy del despliegue
+  debe fijar además su propio tope de cuerpo (requisito de la fase 8). Bomba zip: más de 100 MB descomprimidos se
+  rechaza antes de abrir el libro. XML con `defusedxml`; lectura en streaming
   sin fiarse de las dimensiones declaradas por la hoja (Excel las infla por formato). Se recorren como máximo 1.000
   columnas (dos años de columnas diarias) y se deja de leer tras 200 filas vacías seguidas; más de **2.000 filas de
   acciones** se rechaza. Archivo que no es un Excel válido → 422, nunca 500.
@@ -320,7 +323,8 @@ pantalla `/importar`).
   **cada** nombre sin resolver: un usuario (validado con `can_be_responsible`, nunca el propio importador) o "sin
   responsable". Los alias elegidos se escriben **solo en la transacción de confirmación** (con su `audit_log`;
   "sin responsable" no deja alias; uno existente que apuntaba a alguien no elegible se reapunta); si se descarta la
-  vista previa no queda ninguno.
+  vista previa no queda ninguno. Un nombre de más de 160 caracteres no cabe como alias: la fila se importa sin
+  responsable (advertencia).
 - **Confirmación:** nunca confía en filas enviadas por el navegador. El archivo se reenvía, su `sha256` debe
   coincidir con el de la vista previa (si no, 409) y el servidor lo vuelve a analizar. Decisiones: título, estado
   inicial (**borrador** por defecto, o activo), responsables, aceptación del duplicado y de las filas omitidas. Una
@@ -331,8 +335,10 @@ pantalla `/importar`).
   límite más temprana.
 - **Lote (`import_batches`):** nace en `preview` y termina `confirmado` (con su plan) o `descartado`. Solo quien
   creó la vista previa la confirma o descarta (para otro, 404). Confirmar o descartar un lote ya resuelto → 409.
-  `report` guarda el resumen, las advertencias y el nº y motivo de las filas omitidas: **nunca** las filas del Excel
-  ni los nombres de responsables (pueden traer datos personales y una vista previa descartada no los conserva).
+  `report` guarda el perfil, la fecha del análisis, el nº de acciones, las advertencias y el nº y motivo de las filas
+  omitidas: **nunca** las filas del Excel, los nombres de responsables ni texto libre de las celdas (las
+  advertencias no repiten valores: un Status inventado puede traer un nombre o una nota de salud), porque una vista
+  previa descartada no debe conservarlos; tampoco la condición ni los indicadores (se calculan, no se guardan).
   Pendiente: purgar los lotes `preview` abandonados.
 - **Archivo original:** en la fase 4 cada importación guarda el `sha256` y el nombre original del archivo. El archivo
   se adjunta al plan en la fase 5, con el almacenamiento de evidencias (mismas reglas: nombre en disco = UUID, validar
