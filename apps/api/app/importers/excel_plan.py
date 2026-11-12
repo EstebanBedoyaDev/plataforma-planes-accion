@@ -29,7 +29,7 @@ from typing import Any
 import openpyxl
 from openpyxl.utils import column_index_from_string
 
-from app.domain.condition import ActionDates, Status, compute_compliance, compute_condition
+from app.domain.condition import DEFAULT_WARN_DAYS, ActionDates, Status, compute_compliance, compute_condition
 
 
 class ColumnProfile(StrEnum):
@@ -167,7 +167,7 @@ def parse_workbook(
     as_of: date,
     profile: ColumnProfile | None = None,
     responsible_aliases: dict[str, int] | None = None,
-    warn_days: int = 7,
+    warn_days: int = DEFAULT_WARN_DAYS,
 ) -> ImportPreview:
     aliases = {_norm(k): v for k, v in (responsible_aliases or {}).items()}
     warnings: list[str] = []

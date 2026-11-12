@@ -4,6 +4,7 @@ SECRET_KEY es obligatoria siempre (app.config). Se fija aquí, antes de importar
 explícita que tiene prioridad sobre la de `apps/api/.env`.
 
 `db`: SQLite en memoria (StaticPool) compartida con la app vía `dependency_overrides[get_db]`.
+`fixed_today(d)`: fija el "hoy en la planta" que reciben los routers (`dependency_overrides[plant_today_dep]`).
 """
 
 import os
@@ -18,6 +19,7 @@ from sqlalchemy.pool import StaticPool  # noqa: E402
 
 from app.config import get_settings, utcnow  # noqa: E402
 from app.db import get_db  # noqa: E402
+from app.deps import plant_today_dep  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Base, User  # noqa: E402
 from app.security import create_token  # noqa: E402
@@ -53,3 +55,13 @@ def login_as(db):
         return client
 
     return _login_as
+
+
+@pytest.fixture
+def fixed_today(db):
+    """Fija `plant_today_dep` para la app; `db` limpia los overrides al terminar."""
+
+    def _fix(d):
+        app.dependency_overrides[plant_today_dep] = lambda: d
+
+    return _fix

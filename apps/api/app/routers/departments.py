@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.deps import current_user
+from app.domain.condition import DEFAULT_WARN_DAYS
 from app.models import Department, User
 from app.services import departments as service
 
@@ -30,7 +31,7 @@ class DepartmentIn(BaseModel):
     codigo: str = Field(min_length=1, max_length=20)
     nombre: str = Field(min_length=1, max_length=120)
     sede: str | None = Field(None, max_length=120)
-    dias_aviso: int = Field(7, ge=0, le=365)  # umbral "por vencer" provisional (reglas-negocio §3)
+    dias_aviso: int = Field(DEFAULT_WARN_DAYS, ge=0, le=365)  # umbral "por vencer" (reglas-negocio §3)
 
 
 class DepartmentPatch(BaseModel):

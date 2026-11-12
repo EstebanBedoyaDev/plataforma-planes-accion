@@ -9,7 +9,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.cli import seed
-from app.domain.condition import Status
+from app.domain.condition import DEFAULT_WARN_DAYS, ActionDates, Condition, Status, compute_condition
 from app.models import Action, AuditLog, Department, Evidence, Plan, User, UserDepartment
 from app.security import verify_password
 
@@ -130,6 +130,26 @@ def test_actions_cover_every_status_and_one_overdue(seeded):
         assert any(a.status in (Status.PENDIENTE, Status.EN_PROGRESO) and a.due_date < AS_OF for a in actions)
         assert all(a.original_due_date == a.due_date for a in actions)
         assert all(p.status == "activo" for p in db.scalars(select(Plan)))
+
+
+def test_departments_use_default_warn_days_and_show_each_open_condition(seeded):
+    """Departamentos nuevos con 15 días de aviso; cada uno con alguna acción "por vencer" (reglas-negocio §3)."""
+    _, factory = seeded
+    with factory() as db:
+        for dept in db.scalars(select(Department)):
+            assert dept.warn_days == DEFAULT_WARN_DAYS == 15
+            conditions = {
+                compute_condition(
+                    ActionDates(Status(a.status), a.start_date, a.due_date, a.completed_at, a.submitted_at),
+                    AS_OF,
+                    dept.warn_days,
+                )
+                for a in db.scalars(select(Action).join(Plan).where(Plan.department_id == dept.id))
+            }
+            assert {Condition.POR_VENCER, Condition.AL_DIA} <= conditions, dept.code
+        sso = db.scalars(select(Department).where(Department.code == "SSO")).one()
+        sso_actions = db.scalars(select(Action).join(Plan).where(Plan.department_id == sso.id)).all()
+        assert any(a.due_date < AS_OF and a.status == Status.EN_PROGRESO for a in sso_actions)  # una vencida
 
 
 def test_review_and_completed_have_fake_evidence(seeded):

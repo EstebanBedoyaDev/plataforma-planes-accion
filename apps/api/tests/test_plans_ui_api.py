@@ -241,8 +241,8 @@ def _post_action(c, plan_id, **kw):
     return c.post(f"/api/v1/plans/{plan_id}/actions", json={"accion": "Revisar el registro", **kw})
 
 
-def test_jefe_creates_action_and_it_stays_read_only(db, org, login_as, monkeypatch):
-    monkeypatch.setattr("app.routers.actions.plant_today", lambda: f.AS_OF)
+def test_jefe_creates_action_and_it_stays_read_only(db, org, login_as, fixed_today):
+    fixed_today(f.AS_OF)
     c = login_as(org["jefe"])
     r = _post_action(c, org["plan"].id, fecha_limite="2026-12-15", responsable_id=org["resp"].id)
     assert r.status_code == 201, r.text

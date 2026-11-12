@@ -10,7 +10,7 @@ Todo es puro (sin BD, sin reloj): `today` siempre se inyecta.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import astuple, dataclass
 from datetime import date
 from enum import StrEnum
 
@@ -33,7 +33,8 @@ class Condition(StrEnum):
     CANCELADA = "cancelada"
 
 
-DEFAULT_WARN_DAYS = 7
+# Umbral de "por vencer" de un departamento nuevo (`departments.warn_days`, reglas-negocio §3).
+DEFAULT_WARN_DAYS = 15
 
 
 @dataclass(frozen=True)
@@ -119,6 +120,15 @@ class Compliance:
     def oportunidad(self) -> float | None:
         """De lo completado, cuánto se cerró a tiempo."""
         return self.completadas_a_tiempo / self.completadas if self.completadas else None
+
+
+def sum_compliance(items: Iterable[Compliance]) -> Compliance:
+    """Suma de contadores (p. ej. total de planta: cada departamento con su propio umbral)."""
+    totals = [0] * 8
+    for c in items:
+        for i, v in enumerate(astuple(c)):
+            totals[i] += v
+    return Compliance(*totals)
 
 
 def compute_compliance(actions: Iterable[ActionDates], today: date, warn_days: int = DEFAULT_WARN_DAYS) -> Compliance:

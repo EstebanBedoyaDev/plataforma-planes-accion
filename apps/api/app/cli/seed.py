@@ -132,6 +132,14 @@ SPECS: dict[str, list[Spec]] = {
             Status.EN_REVISION,
         ),
         Spec(
+            "Botiquines de planta sin reposición registrada",
+            "Reponer los botiquines y registrar la reposición",
+            "Registro de reposición firmado",
+            10,
+            "r1",
+            Status.EN_PROGRESO,
+        ),
+        Spec(
             "Simulacro de evacuación sin informe",
             "Elaborar el informe del último simulacro",
             "Informe del simulacro",

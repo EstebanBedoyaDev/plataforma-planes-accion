@@ -279,6 +279,7 @@ BOOL_CHECKS = {
     "can_create_action": lambda a: p.can_create_action(a, SSO),
     "can_download_original_file": p.can_download_original_file,
     "can_view_any_department": p.can_view_any_department,
+    "can_view_all_departments": p.can_view_all_departments,
     "can_edit_action": lambda a: p.can_edit_action(a, actor_is_responsible=False),
     "can_update_progress": lambda a: p.can_update_progress(a, actor_is_responsible=True),
 }
@@ -343,3 +344,24 @@ def test_can_deactivate_user_never_self():
 def test_can_view_any_department(actor, expected):
     assert p.can_view_any_department(actor) is expected
     assert p.can_view_any_department(replace(actor, active=False)) is False
+
+
+# ---------- Total de planta en indicadores (§4) ----------
+
+
+@cases(
+    {
+        "admin": False,
+        "admin_consulta_rh": False,
+        "coord": True,
+        "gerencia": True,
+        "jefe_sso": False,
+        "consulta_sso": False,
+        "resp_sso": False,
+        "sin_dpto": False,
+    }
+)
+def test_can_view_all_departments(actor, expected):
+    assert p.can_view_all_departments(actor) is expected
+    if expected:  # quien ve el total de planta ve cada departamento
+        assert all(p.can_view_department(actor, d) for d in (RH, SSO, CAL))

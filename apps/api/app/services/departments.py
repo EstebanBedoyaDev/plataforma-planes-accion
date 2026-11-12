@@ -15,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.domain import permissions as p
+from app.domain.condition import DEFAULT_WARN_DAYS
 from app.domain.plans import OPEN_ACTION_STATUSES, PlanStatus
 from app.models import Action, Department, Plan, User
 from app.services import audit
@@ -90,7 +91,7 @@ def list_visible(db: Session, actor: User) -> list[Department]:
 
 
 def create(
-    db: Session, actor: User, *, code: str, name: str, site: str | None = None, warn_days: int = 7
+    db: Session, actor: User, *, code: str, name: str, site: str | None = None, warn_days: int = DEFAULT_WARN_DAYS
 ) -> Department:
     _require_manage(actor)
     values = {f: _clean(f, v) for f, v in {"code": code, "name": name, "site": site, "warn_days": warn_days}.items()}

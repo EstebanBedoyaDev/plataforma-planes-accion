@@ -3,13 +3,16 @@ from datetime import date
 import pytest
 
 from app.domain.condition import (
+    DEFAULT_WARN_DAYS,
     ActionDates,
+    Compliance,
     Condition,
     Status,
     compute_compliance,
     compute_condition,
     expected_progress,
     real_progress,
+    sum_compliance,
 )
 
 TODAY = date(2026, 10, 11)
@@ -24,8 +27,8 @@ def a(status=Status.PENDIENTE, due=DUE, **kw):
     "action,expected",
     [
         (a(), Condition.AL_DIA),
-        (a(due=date(2026, 10, 18)), Condition.POR_VENCER),  # 7 días exactos
-        (a(due=date(2026, 10, 19)), Condition.AL_DIA),  # 8 días
+        (a(due=date(2026, 10, 26)), Condition.POR_VENCER),  # 15 días exactos (umbral por defecto)
+        (a(due=date(2026, 10, 27)), Condition.AL_DIA),  # 16 días
         (a(due=TODAY), Condition.POR_VENCER),  # vence hoy: aún no está vencida
         (a(due=date(2026, 10, 10)), Condition.VENCIDA),
         (a(Status.EN_PROGRESO, due=date(2026, 9, 30)), Condition.VENCIDA),  # caso real RH #17
@@ -42,7 +45,12 @@ def test_condition(action, expected):
 
 
 def test_warn_days_configurable():
-    assert compute_condition(a(due=date(2026, 10, 25)), TODAY, warn_days=15) == Condition.POR_VENCER
+    assert compute_condition(a(due=date(2026, 10, 18)), TODAY, warn_days=7) == Condition.POR_VENCER
+    assert compute_condition(a(due=date(2026, 10, 19)), TODAY, warn_days=7) == Condition.AL_DIA
+
+
+def test_default_warn_days_is_15():
+    assert DEFAULT_WARN_DAYS == 15
 
 
 def test_expected_progress_matches_excel_formula():
@@ -84,3 +92,16 @@ def test_compliance_empty_is_none_not_zero_division():
 def test_imported_completed_without_date_not_counted_as_on_time():
     c = compute_compliance([a(Status.COMPLETADA, completed_at=None)], TODAY)
     assert c.completadas == 1 and c.completadas_a_tiempo == 0
+
+
+def test_sum_compliance_adds_counters_and_recomputes_ratios():
+    rh = compute_compliance([a(Status.COMPLETADA, due=date(2026, 10, 1), completed_at=date(2026, 9, 30))], TODAY)
+    sso = compute_compliance([a(due=date(2026, 10, 5)), a(due=date(2026, 10, 20))], TODAY, warn_days=15)
+    total = sum_compliance([rh, sso])
+    assert total.total == 3 and total.completadas == 1 and total.exigibles == 2
+    assert total.vencidas == 1 and total.por_vencer == 1
+    assert total.cumplimiento_a_la_fecha == 0.5
+
+
+def test_sum_compliance_empty():
+    assert sum_compliance([]) == Compliance(0, 0, 0, 0, 0, 0, 0, 0)
