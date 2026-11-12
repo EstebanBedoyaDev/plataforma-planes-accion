@@ -99,10 +99,12 @@ CREATE TABLE clauses (
 
 CREATE TABLE responsible_aliases (
 	id INTEGER NOT NULL AUTO_INCREMENT, 
+	department_id INTEGER NOT NULL, 
 	alias_normalized VARCHAR(160) NOT NULL, 
 	user_id INTEGER NOT NULL, 
 	CONSTRAINT pk_responsible_aliases PRIMARY KEY (id), 
-	CONSTRAINT uq_responsible_aliases_alias_normalized UNIQUE (alias_normalized), 
+	CONSTRAINT uq_responsible_aliases_department_id_alias_normalized UNIQUE (department_id, alias_normalized), 
+	CONSTRAINT fk_responsible_aliases_department_id_departments FOREIGN KEY(department_id) REFERENCES departments (id), 
 	CONSTRAINT fk_responsible_aliases_user_id_users FOREIGN KEY(user_id) REFERENCES users (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
@@ -199,12 +201,14 @@ CREATE TABLE import_batches (
 	id INTEGER NOT NULL AUTO_INCREMENT, 
 	file_name VARCHAR(255) NOT NULL, 
 	sha256 VARCHAR(64) NOT NULL, 
-	department_id INTEGER, 
+	department_id INTEGER NOT NULL, 
 	plan_id INTEGER, 
+	profile VARCHAR(30) NOT NULL, 
 	status ENUM('preview','confirmado','descartado') NOT NULL, 
 	report JSON NOT NULL, 
 	created_by INTEGER, 
 	created_at DATETIME NOT NULL DEFAULT (now()), 
+	resolved_at DATETIME, 
 	CONSTRAINT pk_import_batches PRIMARY KEY (id), 
 	CONSTRAINT fk_import_batches_department_id_departments FOREIGN KEY(department_id) REFERENCES departments (id), 
 	CONSTRAINT fk_import_batches_plan_id_plans FOREIGN KEY(plan_id) REFERENCES plans (id), 
