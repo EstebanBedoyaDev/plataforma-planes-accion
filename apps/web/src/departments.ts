@@ -15,7 +15,8 @@ export interface DepartmentInput {
   codigo: string
   nombre: string
   sede: string | null
-  dias_aviso: number
+  /** Si falta al crear, la API aplica el valor por defecto de la planta. */
+  dias_aviso?: number
 }
 
 const KEY = ['departments'] as const
@@ -39,6 +40,10 @@ export function useUpdateDepartment() {
   return useMutation({
     mutationFn: ({ id, ...changes }: Partial<DepartmentInput> & { activo?: boolean; id: number }) =>
       api<Department>(`/api/v1/departments/${id}`, { method: 'PATCH', body: JSON.stringify(changes) }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: KEY })
+      // Los días de aviso cambian la condición "por vencer" de las acciones y los indicadores
+      for (const key of ['plans', 'plan', 'actions', 'indicadores']) void qc.invalidateQueries({ queryKey: [key] })
+    },
   })
 }

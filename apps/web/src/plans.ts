@@ -6,6 +6,22 @@ export type PlanStatus = 'borrador' | 'activo' | 'cerrado'
 export type ActionStatus = 'pendiente' | 'en_progreso' | 'en_revision' | 'completada' | 'cancelada'
 export type FindingType = 'nc_mayor' | 'nc_menor' | 'observacion' | 'nc_interna' | 'mejora'
 export type Priority = 'alta' | 'media' | 'baja'
+export type Condition = 'al_dia' | 'por_vencer' | 'vencida' | 'en_revision' | 'cumplida' | 'cumplida_tarde' | 'cancelada'
+
+/** Indicadores calculados por la API (sin canceladas). Razones 0..1, o null si no hay base para calcularlas. */
+export interface Indicators {
+  total: number
+  completadas: number
+  completadas_a_tiempo: number
+  exigibles: number
+  exigibles_completadas: number
+  vencidas: number
+  por_vencer: number
+  en_revision: number
+  cumplimiento_a_la_fecha: number | null
+  avance_plan: number | null
+  oportunidad: number | null
+}
 
 export interface DepartmentRef {
   id: number
@@ -32,6 +48,9 @@ export interface Plan {
   acciones_creables: boolean
   /** Al crear una acción: el responsable es obligatorio (quien crea no podrá asignarlo después). */
   responsable_obligatorio: boolean
+  indicadores: Indicators
+  /** Fecha de corte de los indicadores (hoy en la planta). */
+  hoy_planta: string
 }
 
 export interface Action {
@@ -55,6 +74,12 @@ export interface Action {
   editable: boolean
   avance_editable: boolean
   responsable_editable: boolean
+  /** Calculados por la API en cada respuesta (nunca guardados). */
+  condicion: Condition
+  /** Negativo = días de atraso; null si está cerrada. */
+  dias_restantes: number | null
+  /** 0..1, avance esperado por el tiempo transcurrido (columna K del Excel); null si está cerrada. */
+  avance_esperado: number | null
 }
 
 export interface PlanDetail extends Plan {
@@ -63,6 +88,20 @@ export interface PlanDetail extends Plan {
 
 export interface ActionWithPlan extends Action {
   plan: { id: number; titulo: string; estado: PlanStatus; departamento: DepartmentRef }
+}
+
+export interface DepartmentIndicators {
+  departamento: DepartmentRef
+  dias_aviso: number
+  planes_activos: number
+  indicadores: Indicators
+}
+
+export interface PlantIndicators {
+  hoy_planta: string
+  departamentos: DepartmentIndicators[]
+  /** Solo para quien ve todos los departamentos. */
+  planta: Indicators | null
 }
 
 export interface PlanInput {
@@ -115,6 +154,10 @@ export function useActionsToReview(enabled: boolean) {
   })
 }
 
+export function useIndicators() {
+  return useQuery({ queryKey: ['indicadores'], queryFn: () => api<PlantIndicators>('/api/v1/indicadores') })
+}
+
 export function usePossibleResponsibles(planId: number, enabled: boolean) {
   return useQuery({
     queryKey: ['plan', planId, 'responsables-posibles'],
@@ -136,6 +179,7 @@ function useInvalidate() {
   return (planId?: number) => {
     void qc.invalidateQueries({ queryKey: PLANS })
     void qc.invalidateQueries({ queryKey: ['actions'] })
+    void qc.invalidateQueries({ queryKey: ['indicadores'] })
     if (planId !== undefined) void qc.invalidateQueries({ queryKey: planKey(planId) })
   }
 }

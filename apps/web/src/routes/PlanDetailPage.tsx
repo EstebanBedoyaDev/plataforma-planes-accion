@@ -1,6 +1,6 @@
-import { Anchor, Button, Group, Loader, Modal, Stack, Text, Title } from '@mantine/core'
+import { Anchor, Button, Group, Loader, Modal, Select, Stack, Text, Title } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useOutletContext, useParams } from 'react-router'
 
 import { ApiError } from '../api'
@@ -8,12 +8,17 @@ import type { Me } from '../auth'
 import { ActionForm } from '../components/ActionForm'
 import { ActionCard, ActionDetail, ActionTable } from '../components/ActionViews'
 import { ErrorAlert } from '../components/ConflictDetails'
+import { IndicatorCards } from '../components/IndicatorCards'
 import { NoAccess } from '../components/NoAccess'
 import { PlanForm } from '../components/PlanForm'
 import { PlanStatusButtons } from '../components/PlanStatusButtons'
-import { formatDate } from '../labels'
+import { byUrgency, CONDITION_LABEL, CONDITION_URGENCY, formatCutoff, formatDate } from '../labels'
 import { usePlan } from '../plans'
 import { PlanStatusBadge } from './PlansPage'
+
+const CONDITION_OPTIONS = Object.keys(CONDITION_URGENCY)
+  .sort((a, b) => CONDITION_URGENCY[a] - CONDITION_URGENCY[b])
+  .map((c) => ({ value: c, label: CONDITION_LABEL[c] }))
 
 export function PlanDetailPage() {
   const me = useOutletContext<Me>()
@@ -23,6 +28,12 @@ export function PlanDetailPage() {
   const [viewing, setViewing] = useState<number | null>(null)
   const [editing, setEditing] = useState<number | 'new' | null>(null)
   const [editingPlan, setEditingPlan] = useState(false)
+  const [condition, setCondition] = useState<string | null>(null)
+  // Orden por defecto: primero las vencidas (más atraso primero) y las por vencer
+  const shown = useMemo(
+    () => (plan.data?.acciones ?? []).filter((a) => !condition || a.condicion === condition).sort(byUrgency),
+    [plan.data, condition],
+  )
 
   if (!me.permisos.ver_planes) return <NoAccess />
   if (plan.isPending) return <Loader aria-label="Cargando" />
@@ -72,26 +83,43 @@ export function PlanDetailPage() {
           <PlanStatusButtons plan={p} />
         </Group>
       </Group>
+      <IndicatorCards ind={p.indicadores} cutoff={formatCutoff(p.hoy_planta)} />
+
       {p.estado === 'borrador' && (
         <Text size="sm" c="dimmed">
           Plan en borrador: las acciones no cambian de estado hasta activarlo.
         </Text>
       )}
 
-      <Group justify="space-between">
+      <Group justify="space-between" align="flex-end">
         <Title order={2} size="h3">
           Acciones
         </Title>
-        {p.acciones_creables && <Button onClick={() => setEditing('new')}>Nueva acción</Button>}
+        <Group gap="sm" align="flex-end">
+          {p.acciones.length > 0 && (
+            <Select
+              label="Condición"
+              placeholder="Todas"
+              clearable
+              w={180}
+              data={CONDITION_OPTIONS}
+              value={condition}
+              onChange={setCondition}
+            />
+          )}
+          {p.acciones_creables && <Button onClick={() => setEditing('new')}>Nueva acción</Button>}
+        </Group>
       </Group>
 
       {p.acciones.length === 0 ? (
         <Text c="dimmed">El plan aún no tiene acciones.</Text>
+      ) : shown.length === 0 ? (
+        <Text c="dimmed">Ninguna acción tiene esa condición.</Text>
       ) : (
         <>
-          <ActionTable actions={p.acciones} onOpen={(a) => setViewing(a.id)} />
+          <ActionTable actions={shown} onOpen={(a) => setViewing(a.id)} />
           <Stack hiddenFrom="md" gap="sm">
-            {p.acciones.map((a) => (
+            {shown.map((a) => (
               <ActionCard key={a.id} action={a} onOpen={() => setViewing(a.id)} />
             ))}
           </Stack>

@@ -22,7 +22,13 @@ import { NoAccess } from '../components/NoAccess'
 import { type Department, useCreateDepartment, useDepartments, useUpdateDepartment } from '../departments'
 import { fieldErrors } from '../fieldErrors'
 
-const EMPTY = { codigo: '', nombre: '', sede: '', dias_aviso: 7 }
+// Días de aviso vacío = no se envía y la API aplica el valor por defecto de la planta (sin número fijo aquí)
+const EMPTY: { codigo: string; nombre: string; sede: string; dias_aviso: number | '' } = {
+  codigo: '',
+  nombre: '',
+  sede: '',
+  dias_aviso: '',
+}
 
 function DepartmentForm({ department, onClose }: { department: Department | null; onClose: () => void }) {
   const create = useCreateDepartment()
@@ -37,7 +43,8 @@ function DepartmentForm({ department, onClose }: { department: Department | null
 
   function onSubmit(e: FormEvent) {
     e.preventDefault()
-    const body = { ...form, sede: form.sede.trim() || null }
+    const { dias_aviso, ...rest } = form
+    const body = { ...rest, sede: form.sede.trim() || null, ...(dias_aviso === '' ? {} : { dias_aviso }) }
     if (department) update.mutate({ id: department.id, ...body }, { onSuccess: onClose })
     else create.mutate(body, { onSuccess: onClose })
   }
@@ -72,13 +79,17 @@ function DepartmentForm({ department, onClose }: { department: Department | null
         />
         <NumberInput
           label="Días de aviso"
-          description="Antes del vencimiento, la acción se marca «por vencer» (valor provisional)"
+          description={
+            department
+              ? 'Desde cuántos días antes del vencimiento la acción se marca «por vencer»'
+              : 'Desde cuántos días antes del vencimiento la acción se marca «por vencer». Vacío: valor por defecto de la planta'
+          }
           min={0}
           max={365}
           allowDecimal={false}
           value={form.dias_aviso}
           error={errors.dias_aviso}
-          onChange={(v) => setForm({ ...form, dias_aviso: typeof v === 'number' ? v : 0 })}
+          onChange={(v) => setForm({ ...form, dias_aviso: typeof v === 'number' ? v : '' })}
         />
         <Group justify="flex-end" mt="xs">
           <Button variant="default" onClick={onClose}>

@@ -4,17 +4,22 @@ import { useOutletContext } from 'react-router'
 import type { Me } from '../auth'
 import { ActionCard } from '../components/ActionViews'
 import { ErrorAlert } from '../components/ConflictDetails'
+import { byUrgency } from '../labels'
 import { type ActionWithPlan, useActionsToReview, useMyActions } from '../plans'
 
 function ActionSection({
   title,
   query,
   empty,
+  sortByUrgency = false,
 }: {
   title: string
   query: { isPending: boolean; isError: boolean; error: unknown; data?: ActionWithPlan[] }
   empty: string
+  /** Vencidas primero; si no, el orden de la API (p. ej. "Por revisar": las enviadas antes primero). */
+  sortByUrgency?: boolean
 }) {
+  const items = sortByUrgency && query.data ? [...query.data].sort(byUrgency) : query.data
   return (
     <Stack gap="sm">
       <Title order={2} size="h3">
@@ -26,7 +31,7 @@ function ActionSection({
       {query.data && query.data.length === 0 && <Text c="dimmed">{empty}</Text>}
       {query.data && query.data.length > 0 && (
         <SimpleGrid cols={{ base: 1, md: 2 }} spacing="sm">
-          {query.data.map((a) => (
+          {(items ?? []).map((a) => (
             <ActionCard key={a.id} action={a} />
           ))}
         </SimpleGrid>
@@ -48,7 +53,7 @@ export function HomePage() {
       {me.permisos.gestionar_planes && (
         <ActionSection title="Por revisar" query={toReview} empty="No hay evidencias pendientes de tu revisión." />
       )}
-      <ActionSection title="Mis acciones abiertas" query={mine} empty="No tienes acciones abiertas." />
+      <ActionSection title="Mis acciones abiertas" query={mine} empty="No tienes acciones abiertas." sortByUrgency />
     </Stack>
   )
 }
