@@ -93,13 +93,13 @@ function ExpectedProgress({ action }: { action: Action }) {
 /** "40 % (esperado 70 %)" en la tabla: avance real y esperado; el esperado solo en acciones abiertas. */
 function ProgressCell({ action }: { action: Action }) {
   if (action.avance_esperado === null) return <ProgressBar value={action.avance} />
-  const real = action.avance ?? 0
+  const real = action.avance
   const expected = formatPct(action.avance_esperado)
   return (
     <Stack gap={2} miw={140}>
-      <Progress value={real} aria-label={`Avance ${real} %, esperado ${expected}`} />
+      {real !== null && <Progress value={real} aria-label={`Avance ${real} %, esperado ${expected}`} />}
       <Text size="sm" style={{ whiteSpace: 'nowrap' }}>
-        {real} %{' '}
+        {real === null ? '—' : `${real} %`}{' '}
         <Text span size="xs" c="dimmed">
           (esperado {expected})
         </Text>

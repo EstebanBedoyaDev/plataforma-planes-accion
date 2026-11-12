@@ -84,9 +84,9 @@ export function IndicatorsPage() {
       {query.isPending && <Loader aria-label="Cargando" />}
       {query.isError && <ErrorAlert error={query.error} />}
       {query.data && query.data.departamentos.length === 0 && (
-        <Text c="dimmed">No tienes departamentos asignados.</Text>
+        <Text c="dimmed">No hay departamentos para mostrar.</Text>
       )}
-      {query.data && (
+      {query.data && query.data.departamentos.length > 0 && (
         <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="md">
           {query.data.planta && (
             <IndicatorCard

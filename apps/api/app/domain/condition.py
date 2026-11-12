@@ -10,7 +10,7 @@ Todo es puro (sin BD, sin reloj): `today` siempre se inyecta.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import astuple, dataclass
+from dataclasses import dataclass, fields
 from datetime import date
 from enum import StrEnum
 
@@ -124,11 +124,8 @@ class Compliance:
 
 def sum_compliance(items: Iterable[Compliance]) -> Compliance:
     """Suma de contadores (p. ej. total de planta: cada departamento con su propio umbral)."""
-    totals = [0] * 8
-    for c in items:
-        for i, v in enumerate(astuple(c)):
-            totals[i] += v
-    return Compliance(*totals)
+    items = list(items)
+    return Compliance(**{f.name: sum(getattr(c, f.name) for c in items) for f in fields(Compliance)})
 
 
 def compute_compliance(actions: Iterable[ActionDates], today: date, warn_days: int = DEFAULT_WARN_DAYS) -> Compliance:

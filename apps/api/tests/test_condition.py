@@ -38,6 +38,9 @@ def a(status=Status.PENDIENTE, due=DUE, **kw):
         (a(Status.CANCELADA, due=date(2026, 1, 1)), Condition.CANCELADA),
         (a(Status.EN_REVISION, due=date(2026, 10, 1), submitted_at=date(2026, 9, 30)), Condition.EN_REVISION),
         (a(Status.EN_REVISION, due=date(2026, 10, 1), submitted_at=date(2026, 10, 5)), Condition.VENCIDA),
+        # bordes: enviada o completada justo el día límite cuenta como a tiempo
+        (a(Status.EN_REVISION, due=date(2026, 10, 1), submitted_at=date(2026, 10, 1)), Condition.EN_REVISION),
+        (a(Status.COMPLETADA, due=date(2026, 10, 1), completed_at=date(2026, 10, 1)), Condition.CUMPLIDA),
     ],
 )
 def test_condition(action, expected):
@@ -82,6 +85,18 @@ def test_compliance_indicators():
     assert c.cumplimiento_a_la_fecha == pytest.approx(2 / 3)
     assert c.oportunidad == 0.5
     assert c.vencidas == 1
+
+
+def test_due_today_is_enforceable_and_por_vencer():
+    """Vence hoy: ya es exigible (resta en cumplimiento a la fecha) pero aún no está vencida (§4)."""
+    c = compute_compliance([a(due=TODAY)], TODAY)
+    assert (c.exigibles, c.exigibles_completadas, c.por_vencer, c.vencidas) == (1, 0, 1, 0)
+    assert c.cumplimiento_a_la_fecha == 0
+
+
+def test_completed_on_due_date_counts_as_on_time():
+    c = compute_compliance([a(Status.COMPLETADA, due=date(2026, 10, 1), completed_at=date(2026, 10, 1))], TODAY)
+    assert c.oportunidad == 1
 
 
 def test_compliance_empty_is_none_not_zero_division():

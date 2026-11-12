@@ -222,6 +222,17 @@ def _indicators(c: TestClient) -> dict:
     return r.json()
 
 
+def test_plant_total_uses_each_department_threshold(db, plant, login_as):
+    plant["rh"].warn_days = 20
+    db.commit()
+    _act(db, plant, due=d(18), plan=f.plan(db, plant["rh"]), dept="rh")  # por vencer en RH (20), no en SSO (15)
+    _act(db, plant, due=d(18))  # al día en SSO
+    body = _indicators(login_as(plant["coord"]))
+    by_code = {x["departamento"]["codigo"]: x["indicadores"]["por_vencer"] for x in body["departamentos"]}
+    assert by_code == {"RH": 1, "SSO": 0}
+    assert body["planta"]["por_vencer"] == 1
+
+
 def test_department_indicators_only_count_active_plans(db, plant, login_as):
     body = _indicators(login_as(plant["coord"]))
     assert body["hoy_planta"] == AS_OF.isoformat()

@@ -307,5 +307,8 @@ El importador es una función **permanente** de la plataforma, no solo la migrac
 - **Archivo duplicado** (mismo `sha256` que una importación **confirmada**, en cualquier departamento; las vistas
   previas descartadas no cuentan): la vista previa lo **advierte** con enlace al plan existente (el más reciente
   si hay varios) y solo continúa con **confirmación explícita** del usuario (que queda en `audit_log`).
+- **Condición en la vista previa:** hoy usa el umbral por defecto (`DEFAULT_WARN_DAYS`); cuando la vista previa
+  reciba el departamento de destino (fase 4) debe usar sus días de aviso (`warn_days`), igual que el plan ya
+  importado.
 - **Después de importar, el plan solo se edita en la plataforma.** Volver a importar una versión corregida del
   Excel crea otro plan; no modifica el anterior.

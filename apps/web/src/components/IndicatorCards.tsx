@@ -29,7 +29,7 @@ export function ComplianceSummary({ ind, size = 'lg' }: { ind: Indicators; size?
       <Progress
         value={value * 100}
         size="lg"
-        color={value >= 0.9 ? 'verde' : value >= 0.7 ? 'yellow' : 'red'}
+        // Color neutro: el cliente aún no fija umbrales de semáforo para este indicador
         aria-label={`Cumplimiento a la fecha ${formatPct(value)}`}
       />
     </Stack>

@@ -52,9 +52,12 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
   `app/services/audit.py`, departamentos y usuarios con alta por invitación (`app/services/departments.py`,
   `users.py`, `invitations.py`, `actors.py`; routers homónimos), planes y acciones
   (`app/domain/plans.py`, `app/services/plans.py`, `actions.py`; routers homónimos), transiciones de estado y lo que
-  la UI puede ofrecer (`workflow.available_targets`, `actions.capabilities`), `make seed` (`app/cli/seed.py`) y en `apps/web`: login,
+  la UI puede ofrecer (`workflow.available_targets`, `actions.capabilities`), condición e indicadores calculados
+  (`app/services/indicators.py`, `app/routers/indicators.py`; "hoy" por `Depends(plant_today_dep)`, que los tests
+  fijan con `fixed_today`), `make seed` (`app/cli/seed.py`) y en `apps/web`: login,
   ruta protegida, menú, departamentos, usuarios, `/invitacion`, planes (`/planes`, `/planes/:id`: lista, detalle,
-  formularios y cambios de estado) e inicio con "Por revisar" y "Mis acciones abiertas". `sql/schema_mysql.sql` es solo referencia.
+  formularios, cambios de estado, chips de condición y tarjetas KPI), `/indicadores` e inicio con "Por revisar" y
+  "Mis acciones abiertas". `sql/schema_mysql.sql` es solo referencia.
 - El rol `coordinador_planta` se muestra al usuario como **"Aprobador"** (`labels.ts` y mensajes de la API); el
   código, la API y la BD conservan `coordinador_planta`. Crear acciones: `can_create_action` (coordinador de planta
   o jefe del departamento del plan); editarlas sigue en `can_edit_action`; planes e importación, `can_manage_plans`.

@@ -43,6 +43,7 @@ function DepartmentForm({ department, onClose }: { department: Department | null
 
   function onSubmit(e: FormEvent) {
     e.preventDefault()
+    if (department && form.dias_aviso === '') return // al editar es obligatorio (el botón ya está deshabilitado)
     const { dias_aviso, ...rest } = form
     const body = { ...rest, sede: form.sede.trim() || null, ...(dias_aviso === '' ? {} : { dias_aviso }) }
     if (department) update.mutate({ id: department.id, ...body }, { onSuccess: onClose })
@@ -88,14 +89,15 @@ function DepartmentForm({ department, onClose }: { department: Department | null
           max={365}
           allowDecimal={false}
           value={form.dias_aviso}
-          error={errors.dias_aviso}
+          required={department !== null}
+          error={errors.dias_aviso ?? (department && form.dias_aviso === '' ? 'Indica los días de aviso' : undefined)}
           onChange={(v) => setForm({ ...form, dias_aviso: typeof v === 'number' ? v : '' })}
         />
         <Group justify="flex-end" mt="xs">
           <Button variant="default" onClick={onClose}>
             Cancelar
           </Button>
-          <Button type="submit" loading={mutation.isPending} disabled={!form.codigo.trim() || !form.nombre.trim()}>
+          <Button type="submit" loading={mutation.isPending} disabled={!form.codigo.trim() || !form.nombre.trim() || (department !== null && form.dias_aviso === '')}>
             {department ? 'Guardar cambios' : 'Crear departamento'}
           </Button>
         </Group>
