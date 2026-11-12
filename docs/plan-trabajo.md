@@ -121,17 +121,15 @@ rechaza:
     reales de personas en el repo ni en los seeds.
 - **Fase 3 — umbral "por vencer" e indicadores.** Decidido (ver "Decisiones de la fase 3"): `warn_days` del
   departamento, 15 por defecto; sin migración (la columna no tiene default en la base).
-- **Fase 4 — importador.**
-  - Detección explícita de perfil: hoy `detect_profile` nunca rechaza (si duda, cae en `accion_evidencia`); pasa
-    a rechazar lo que no encaje. RH y SSO comparten encabezados, así que se siguen distinguiendo por el contenido
-    de la columna A; la plantilla se reconoce por sus encabezados exactos (§9). La plantilla es un `.xlsx` estático con encabezados `accion_evidencia`
-    normalizados y un endpoint de descarga (sin perfil nuevo).
-  - El departamento deducido del archivo pasa a ser solo una sugerencia; al confirmar,
-    `import_batches.department_id` es obligatorio.
-  - Cambio de modelo: `responsible_aliases` único por (`department_id`, `alias_normalized`) en vez de
-    `alias_normalized` único en la planta. Requiere migración.
-  - Guardar `sha256` y nombre original; aviso de duplicado con enlace al plan existente y confirmación explícita
-    registrada en `audit_log`.
+- **Fase 4 — importador.** Hecha (ver `docs/demos/2026-11-12-fase-4.md` y reglas-negocio §9):
+  - Detección explícita de perfil: RH y SSO por el contenido de la columna A (≥ 0,7 / ≤ 0,3; la zona dudosa se
+    rechaza); la plantilla oficial por sus encabezados exactos (N° · Hallazgo · Acción · Evidencia · Responsable ·
+    Fecha inicio · Fecha límite · Estado, Hallazgo opcional), `.xlsx` estático con endpoint de descarga.
+  - Departamento elegido en la vista previa (el del archivo es solo sugerencia); `import_batches.department_id`
+    obligatorio. `responsible_aliases` único por (`department_id`, `alias_normalized`), con migración.
+  - Confirmación transaccional que reanaliza el archivo (mismo `sha256`); aviso de duplicado con enlace y
+    aceptación explícita en `audit_log`; filas omitidas con aceptación explícita; descarte sin rastro.
+  - Lectura acotada (defusedxml, streaming, 2.000 acciones, 1.000 columnas). Pantalla `/importar`.
 - **Fase 5 — evidencias y archivo original.** El almacenamiento seguro de archivos (UUID en disco, MIME/tamaño,
   endpoint autorizado) se construye aquí y también adjunta el archivo original de las importaciones de la fase 4. El
   archivo original lo descargan solo los coordinadores de planta (el admin no) y cada descarga queda en

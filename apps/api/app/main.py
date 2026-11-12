@@ -1,19 +1,14 @@
 import logging
-from datetime import date
 
-from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.config import deployment_warnings, get_settings
-from app.deps import plant_today_dep
-from app.importers.excel_plan import ColumnProfile, ImportError_, parse_workbook
-from app.routers import actions, auth, departments, indicators, invitations, plans, users
+from app.routers import actions, auth, departments, imports, indicators, invitations, plans, users
 from app.services.errors import Conflict, Forbidden, Invalid, NotFound, ServiceError
 from app.services.invitations import InvalidInvitation
 from app.validation_errors import traducir
-
-MAX_UPLOAD = 10 * 1024 * 1024
 
 logger = logging.getLogger("app")
 
@@ -27,6 +22,21 @@ get_settings()  # valida la configuración al arrancar (SECRET_KEY siempre; ENV=
 log_deployment_warnings()
 
 app = FastAPI(title="Plataforma de Planes de Acción", version="0.1.0")
+
+
+@app.middleware("http")
+async def limit_import_uploads(request: Request, call_next):
+    """Subidas al importador: se rechazan por `Content-Length` antes de recibir el cuerpo (FastAPI procesa el
+    multipart antes de comprobar la sesión). El proxy del despliegue debe fijar además su propio tope."""
+    if request.method == "POST" and request.url.path.startswith(imports.router.prefix):
+        length = request.headers.get("content-length")
+        if length is None or not length.isdigit():
+            return JSONResponse({"detail": "Falta el tamaño de la petición (Content-Length)"}, status_code=411)
+        if int(length) > imports.MAX_REQUEST:
+            return JSONResponse({"detail": imports.TOO_LARGE}, status_code=413)
+    return await call_next(request)
+
+
 app.include_router(auth.router)
 app.include_router(departments.router)
 app.include_router(users.router)
@@ -34,6 +44,7 @@ app.include_router(invitations.router)
 app.include_router(plans.router)
 app.include_router(actions.router)
 app.include_router(indicators.router)
+app.include_router(imports.router)
 
 # Errores de los servicios -> HTTP. 409 incluye `acciones` / `planes` cuando hay algo que impide el cambio.
 ERROR_STATUS = {Forbidden: 403, NotFound: 404, Conflict: 409, Invalid: 422, InvalidInvitation: 400}
@@ -61,23 +72,3 @@ app.add_exception_handler(RequestValidationError, validation_error)
 @app.get("/api/v1/health")
 def health() -> dict:
     return {"status": "ok"}
-
-
-@app.post("/api/v1/imports/preview")
-async def import_preview(
-    file: UploadFile = File(...),
-    as_of: date | None = Query(None, description="Fecha de corte (por defecto hoy)"),
-    profile: ColumnProfile | None = Query(None, description="Forzar perfil de columnas"),
-    today: date = Depends(plant_today_dep),
-) -> dict:
-    """Analiza un Excel de cronograma y devuelve lo que se importaría. No escribe en BD."""
-    if not (file.filename or "").lower().endswith((".xlsx", ".xlsm")):
-        raise HTTPException(415, "Solo se aceptan archivos .xlsx / .xlsm")
-    data = await file.read(MAX_UPLOAD + 1)
-    if len(data) > MAX_UPLOAD:
-        raise HTTPException(413, "Archivo demasiado grande (máx. 10 MB)")
-    try:
-        prev = parse_workbook(data, file.filename, as_of=as_of or today, profile=profile)
-    except ImportError_ as e:
-        raise HTTPException(422, str(e)) from e
-    return prev.to_dict()

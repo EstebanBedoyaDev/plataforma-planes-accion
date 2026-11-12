@@ -113,12 +113,16 @@ def test_less_than_equal(admin_client):
     assert _errores(r, "dias_aviso") == ["Debe ser menor o igual que 365"]
 
 
-def test_query_date_and_enum():
-    files = {"file": ("x.xlsx", b"no importa")}
-    r = TestClient(app).post("/api/v1/imports/preview?as_of=ayer&profile=otro", files=files)
-    assert _errores(r, "as_of") == ["Debe ser una fecha válida (AAAA-MM-DD)"]
-    assert _errores(r, "profile")[0].startswith("Valor no permitido. Opciones: ")
-    assert "ayer" not in r.text and "otro" not in r.text
+def test_query_date(admin_client):
+    r = admin_client.get("/api/v1/actions/plazo-sugerido?meses=1&inicio=ayer")
+    assert _errores(r, "inicio") == ["Debe ser una fecha válida (AAAA-MM-DD)"]
+    assert "ayer" not in r.text
+
+
+def test_query_enum(admin_client):
+    r = admin_client.get("/api/v1/plans?estado=otro")
+    assert _errores(r, "estado")[0].startswith("Valor no permitido. Opciones: ")
+    assert "otro" not in r.text
 
 
 def test_our_rule_on_memberships_put(db, admin_client):

@@ -11,6 +11,14 @@ Hechos de la plantilla real (ver docs/analisis-excel.md):
     perfil HALLAZGO_ACCION  -> "Actividades" = hallazgo, "Evidencia esperada" = acción (RH)
     perfil ACCION_EVIDENCIA -> "Actividades" = acción,   "Evidencia esperada" = evidencia (SSO)
 
+Plantilla oficial (reglas-negocio §9): encabezados normalizados exactos (`TEMPLATE_HEADERS`, con Hallazgo opcional);
+se reconoce por ellos y su mapeo es fijo. Los históricos (RH, SSO) comparten encabezados y se distinguen por el
+contenido de la columna A (`detect_profile`), que rechaza lo dudoso en vez de asumir un perfil.
+
+Lectura acotada: el libro se lee en modo streaming (`read_only`) sin fiarse de las dimensiones declaradas por la hoja
+(Excel las infla por formato). Se recorren como máximo `MAX_COLS` columnas y se deja de leer tras `EMPTY_RUN_STOP`
+filas vacías seguidas; más de `MAX_ACTIONS` filas de acciones se rechaza.
+
 El importador NUNCA escribe en BD: produce un `ImportPreview` que una persona confirma.
 """
 
@@ -19,6 +27,7 @@ from __future__ import annotations
 import hashlib
 import re
 import unicodedata
+import zipfile
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
 from enum import StrEnum
@@ -65,6 +74,25 @@ HEADER_ALIASES: dict[str, tuple[str, ...]] = {
     "status": ("status", "estado"),
 }
 
+# Plantilla oficial: encabezados ya normalizados con `_norm` ("N°" -> "n"), en este orden.
+TEMPLATE_HEADERS = ("n", "hallazgo", "accion", "evidencia", "responsable", "fecha inicio", "fecha limite", "estado")
+TEMPLATE_COLUMNS = ("seq", "finding", "col_a", "col_b", "responsible", "start", "due", "status")
+
+# Detección de perfil de los históricos: proporción de filas tipo hallazgo en la columna A.
+HALLAZGO_MIN_RATIO = 0.7
+ACCION_MAX_RATIO = 0.3
+
+# Plantilla oficial publicada (se genera con `make template`, app/cli/build_template.py).
+TEMPLATE_PATH = Path(__file__).resolve().parent / "plantilla_plan_accion.xlsx"
+
+MAX_ACTIONS = 2000  # filas de acciones con datos
+MAX_NAME_LEN = 160  # responsable: largo de responsible_aliases.alias_normalized
+MAX_UNZIPPED = 100 * 1024 * 1024  # suma descomprimida del .xlsx (openpyxl carga sharedStrings y estilos enteros)
+MAX_COLS = 1000  # dos años de columnas diarias + las fijas
+HEADER_SEARCH_ROWS = 40
+EMPTY_RUN_STOP = 200  # filas vacías seguidas tras las que se deja de leer (formato sin datos)
+MAX_SCANNED_ROWS = 20_000  # tope de filas recorridas aunque estén intercaladas con vacías
+
 FINDING_PATTERNS = re.compile(
     r"^(se requiere|se evidencia|se evidencian|se identific|existe|no se|el \d+ ?%|falta|ausencia)",
     re.IGNORECASE,
@@ -76,6 +104,9 @@ def _norm(s: Any) -> str:
     s = "" if s is None else str(s)
     s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode()
     return re.sub(r"\s+", " ", s).strip().lower()
+
+
+normalize_name = _norm  # clave de `responsible_aliases.alias_normalized`
 
 
 def _clean(s: Any) -> str | None:
@@ -122,6 +153,14 @@ class ActionDraft:
 
 
 @dataclass
+class SkippedRow:
+    """Fila del Excel que no se importa (p. ej. sin fecha límite). Sin textos de la fila: solo nº y motivo."""
+
+    row: int
+    reason: str
+
+
+@dataclass
 class ImportPreview:
     file_name: str
     sha256: str
@@ -137,6 +176,8 @@ class ImportPreview:
     unresolved_responsibles: list[str]
     as_of: date
     summary: dict[str, Any]
+    skipped: list[SkippedRow] = field(default_factory=list)
+    template: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
@@ -153,11 +194,124 @@ class ImportError_(ValueError):
 
 
 def detect_profile(col_a_texts: list[str]) -> ColumnProfile:
+    """Perfil de un Excel con encabezados históricos. Rechaza (ImportError_) lo que no encaje: nunca asume uno."""
     texts = [t for t in col_a_texts if t]
     if not texts:
+        raise ImportError_("El archivo no tiene filas de acciones para importar.")
+    ratio = sum(bool(FINDING_PATTERNS.match(t)) for t in texts) / len(texts)
+    if ratio >= HALLAZGO_MIN_RATIO:
+        return ColumnProfile.HALLAZGO_ACCION
+    if ratio <= ACCION_MAX_RATIO:
         return ColumnProfile.ACCION_EVIDENCIA
-    hits = sum(bool(FINDING_PATTERNS.match(t)) for t in texts)
-    return ColumnProfile.HALLAZGO_ACCION if hits / len(texts) >= 0.5 else ColumnProfile.ACCION_EVIDENCIA
+    raise ImportError_(
+        "No se pudo determinar si la columna 'Actividades' trae hallazgos (formato de RH) o acciones (formato de "
+        "SSO): las filas mezclan ambos. Usa la plantilla oficial, que separa Hallazgo y Acción."
+    )
+
+
+class _Cell:
+    __slots__ = ("value",)
+
+    def __init__(self, value: Any) -> None:
+        self.value = value
+
+
+class _Grid:
+    """Hoja ya leída (acotada): misma interfaz mínima que una hoja de openpyxl (`cell`, `max_row`, `max_column`)."""
+
+    def __init__(self, rows: list[tuple[Any, ...]]) -> None:
+        self.rows = rows
+        self.max_row = len(rows)
+        self.max_column = max((len(r) for r in rows), default=0)
+
+    def cell(self, r: int, c: int) -> _Cell:
+        row = self.rows[r - 1] if 1 <= r <= len(self.rows) else ()
+        return _Cell(row[c - 1] if 1 <= c <= len(row) else None)
+
+
+def _blank(row: tuple[Any, ...]) -> bool:
+    return all(v is None or (isinstance(v, str) and not v.strip()) for v in row)
+
+
+def _read_rows(ws: Any, limit: int | None = None) -> list[tuple[Any, ...]]:
+    """Filas de una hoja en streaming, como mucho MAX_COLS columnas; para tras EMPTY_RUN_STOP vacías seguidas."""
+    rows: list[tuple[Any, ...]] = []
+    empty_run = 0
+    for row in ws.iter_rows(max_col=MAX_COLS, values_only=True):
+        row = tuple(row)
+        while row and (row[-1] is None or row[-1] == ""):
+            row = row[:-1]
+        rows.append(row)
+        if limit is not None and len(rows) >= limit:
+            break
+        empty_run = empty_run + 1 if _blank(row) else 0
+        if empty_run >= EMPTY_RUN_STOP:
+            break
+        if len(rows) > MAX_SCANNED_ROWS:
+            raise ImportError_(
+                f"El archivo tiene demasiadas filas (se leen como máximo {MAX_SCANNED_ROWS}). Divide el plan en varios "
+                "archivos."
+            )
+    while rows and _blank(rows[-1]):
+        rows.pop()
+    return rows
+
+
+def _is_template_header(norm_row: list[str]) -> bool:
+    return [h for h in norm_row if h] == list(TEMPLATE_HEADERS)
+
+
+def _find_header(rows: list[tuple[Any, ...]]) -> tuple[int, bool] | None:
+    """(fila, es_plantilla) de la fila de encabezados entre las primeras HEADER_SEARCH_ROWS."""
+    for r, row in enumerate(rows[:HEADER_SEARCH_ROWS], start=1):
+        normed = [_norm(v) for v in row]
+        if _is_template_header(normed):
+            return r, True
+        if any(h in HEADER_ALIASES["col_a"] for h in normed):
+            return r, False
+    return None
+
+
+def _check_zip(data: bytes) -> None:
+    """Rechaza una bomba zip antes de que openpyxl descomprima nada."""
+    try:
+        total = sum(i.file_size for i in zipfile.ZipFile(BytesIO(data)).infolist())
+    except Exception as e:
+        raise ImportError_("No se pudo abrir el archivo: no es un Excel .xlsx válido.") from e
+    if total > MAX_UNZIPPED:
+        raise ImportError_("El archivo descomprimido es demasiado grande (máx. 100 MB): no se puede importar.")
+
+
+def _open_workbook(data: bytes, *, data_only: bool) -> Any:
+    try:
+        return openpyxl.load_workbook(BytesIO(data), read_only=True, data_only=data_only)
+    except Exception as e:  # zip roto, no es un libro, XML malicioso (defusedxml)…: siempre 422, nunca 500
+        raise ImportError_("No se pudo abrir el archivo: no es un Excel .xlsx válido.") from e
+
+
+def _load_sheets(data: bytes) -> tuple[str, _Grid, _Grid, int, bool]:
+    """Elige la hoja con la fila de encabezados y la lee acotada (fórmulas y valores)."""
+    _check_zip(data)
+    wb_f = _open_workbook(data, data_only=False)
+    wb_v = _open_workbook(data, data_only=True)
+    try:
+        names = [n for n in wb_f.sheetnames if _norm(n) == "cronograma"] or wb_f.sheetnames
+        for name in names:
+            found = _find_header(_read_rows(wb_f[name], limit=HEADER_SEARCH_ROWS))
+            if found:
+                header_row, is_template = found
+                return name, _Grid(_read_rows(wb_f[name])), _Grid(_read_rows(wb_v[name])), header_row, is_template
+    except ImportError_:
+        raise
+    except Exception as e:
+        raise ImportError_("No se pudo leer el archivo: no es un Excel .xlsx válido.") from e
+    finally:
+        wb_f.close()
+        wb_v.close()
+    raise ImportError_(
+        "No se encontró la fila de encabezados: el archivo no tiene la columna 'Actividades' de los cronogramas ni "
+        "los encabezados de la plantilla oficial."
+    )
 
 
 def parse_workbook(
@@ -171,25 +325,8 @@ def parse_workbook(
 ) -> ImportPreview:
     aliases = {_norm(k): v for k, v in (responsible_aliases or {}).items()}
     warnings: list[str] = []
-    try:
-        wb_f = openpyxl.load_workbook(BytesIO(data), data_only=False)
-        wb_v = openpyxl.load_workbook(BytesIO(data), data_only=True)
-    except Exception as e:
-        raise ImportError_(f"No se pudo abrir el archivo como Excel: {e}") from e
-
-    sheet_name = next((n for n in wb_f.sheetnames if _norm(n) == "cronograma"), None)
-    ws_f = ws_v = None
-    header_row = None
-    for name in [sheet_name] if sheet_name else wb_f.sheetnames:
-        f, v = wb_f[name], wb_v[name]
-        for r in range(1, min(f.max_row, 40) + 1):
-            if any(_norm(c.value) in HEADER_ALIASES["col_a"] for c in f[r]):
-                ws_f, ws_v, header_row, sheet_name = f, v, r, name
-                break
-        if header_row:
-            break
-    if not header_row:
-        raise ImportError_("No se encontró la fila de encabezados (columna 'Actividades').")
+    skipped: list[SkippedRow] = []
+    sheet_name, ws_f, ws_v, header_row, is_template = _load_sheets(data)
 
     def value(r: int, c: int) -> Any:
         """Valor calculado; si no hay caché y es una referencia simple (=$J$4), la resuelve."""
@@ -201,19 +338,24 @@ def parse_workbook(
             return ws_v.cell(int(m.group(2)), column_index_from_string(m.group(1))).value
         return None if isinstance(f, str) and f.startswith("=") else f
 
-    # Mapear columnas por texto del encabezado (tolera columnas movidas).
+    # Mapear columnas: la plantilla, por posición de sus encabezados exactos; los históricos, por texto del
+    # encabezado (tolera columnas movidas).
     cols: dict[str, int] = {}
     first_day_col = None
-    for c in range(1, ws_f.max_column + 1):
-        h = _norm(ws_f.cell(header_row, c).value)
-        for key, names in HEADER_ALIASES.items():
-            if key not in cols and h in names:
-                cols[key] = c
-        if first_day_col is None and isinstance(value(header_row, c), (datetime, date)):
-            first_day_col = c
-    missing = [k for k in ("col_a", "due") if k not in cols]
+    if is_template:
+        positions = [c for c in range(1, ws_f.max_column + 1) if _norm(ws_f.cell(header_row, c).value)]
+        cols = dict(zip(TEMPLATE_COLUMNS, positions, strict=True))
+    else:
+        for c in range(1, ws_f.max_column + 1):
+            h = _norm(ws_f.cell(header_row, c).value)
+            for key, names in HEADER_ALIASES.items():
+                if key not in cols and h in names:
+                    cols[key] = c
+            if first_day_col is None and isinstance(value(header_row, c), (datetime, date)):
+                first_day_col = c
+    missing = [label for k, label in (("col_a", "Actividades"), ("due", "Fecha Fin")) if k not in cols]
     if missing:
-        raise ImportError_(f"Faltan columnas obligatorias: {missing}")
+        raise ImportError_(f"Faltan columnas obligatorias: {', '.join(missing)}.")
     for key, label in (("status", "Status"), ("responsible", "Responsable")):
         if key not in cols:
             warnings.append(f"No se encontró la columna '{label}'; todas las filas quedan sin ese dato.")
@@ -235,7 +377,7 @@ def parse_workbook(
                 raw = ws_f.cell(r, c + 2).value or ws_f.cell(r, c + 1).value
                 if isinstance(raw, str) and raw.strip():
                     warnings.append(
-                        f"Encabezado 'FECHA FIN' guardado como texto ({raw!r}); se ignora y se usa la "
+                        "Encabezado 'FECHA FIN' guardado como texto; se ignora y se usa la "
                         "fecha límite más lejana de las actividades."
                     )
 
@@ -258,35 +400,57 @@ def parse_workbook(
         if a is None:
             if isinstance(seq_v, str) and _norm(seq_v).startswith("departamento"):
                 department_name = department_name or _clean(re.sub(r"(?i)^departamento", "", seq_v))
-            elif any(value(r, cols[k]) not in (None, "") for k in ("col_b", "responsible", "status") if k in cols) or (
-                isinstance(seq_v, (int, float))
-            ):
-                warnings.append(
-                    f"Fila {r}: tiene datos pero la columna 'Actividades' está vacía (¿celda combinada?); "
-                    "no se importó. Revisar manualmente."
-                )
+            elif any(
+                value(r, cols[k]) not in (None, "") for k in ("col_b", "finding", "responsible", "status") if k in cols
+            ) or (isinstance(seq_v, (int, float))):
+                label = "Acción" if is_template else "Actividades"
+                skipped.append(SkippedRow(r, f"Tiene datos pero la columna '{label}' está vacía (¿celda combinada?)"))
             continue
-        rows.append({"row": r, "seq": seq_v, "a": a, "b": _clean(value(r, cols["col_b"])) if "col_b" in cols else None})
+        rows.append(
+            {
+                "row": r,
+                "seq": seq_v,
+                "a": a,
+                "b": _clean(value(r, cols["col_b"])) if "col_b" in cols else None,
+                "finding": _clean(value(r, cols["finding"])) if "finding" in cols else None,
+            }
+        )
+        if len(rows) > MAX_ACTIONS:
+            raise ImportError_(f"El archivo tiene más de {MAX_ACTIONS} acciones. Divide el plan en varios archivos.")
 
     auto = profile is None
-    profile = profile or detect_profile([x["a"] for x in rows])
+    if is_template:
+        profile = profile or ColumnProfile.ACCION_EVIDENCIA
+        if not rows:
+            raise ImportError_("La plantilla no tiene filas de acciones para importar.")
+    else:
+        profile = profile or detect_profile([x["a"] for x in rows])
 
     actions: list[ActionDraft] = []
     unresolved: set[str] = set()
     for x in rows:
         r = x["row"]
         resp = _clean(value(r, cols["responsible"])) if "responsible" in cols else None
+        if resp and len(resp) > MAX_NAME_LEN:  # no cabe como alias (responsible_aliases.alias_normalized)
+            warnings.append(f"Fila {r}: el nombre del responsable es demasiado largo; se importa sin responsable.")
+            resp = None
         uid = aliases.get(_norm(resp)) if resp else None
-        if resp and uid is None:
-            unresolved.add(resp)
         start = _as_date(value(r, cols["start"])) if "start" in cols else None
         due = _as_date(value(r, cols["due"]))
         status_raw = _clean(value(r, cols["status"])) if "status" in cols else None
         status = STATUS_MAP.get(_norm(status_raw), Status.PENDIENTE)
         if status_raw and _norm(status_raw) not in STATUS_MAP:
-            warnings.append(f"Fila {r}: status desconocido {status_raw!r}; se importa como pendiente.")
+            warnings.append(f"Fila {r}: status desconocido; se importa como pendiente.")
         if due is None:
-            warnings.append(f"Fila {r}: sin fecha límite; no se puede calcular la condición.")
+            skipped.append(SkippedRow(r, "Sin fecha límite (o no es una fecha válida)"))
+            continue
+        if profile == ColumnProfile.HALLAZGO_ACCION and not x["b"]:
+            skipped.append(
+                SkippedRow(r, "Sin acción: la columna 'Evidencia esperada' (la acción en este formato) está vacía")
+            )
+            continue
+        if resp and uid is None:
+            unresolved.add(resp)
         if status == Status.COMPLETADA:
             warnings.append(
                 f"Fila {r}: marcada Completado en Excel sin evidencia ni fecha de cierre; "
@@ -304,7 +468,11 @@ def parse_workbook(
         if profile == ColumnProfile.HALLAZGO_ACCION:
             finding, action_text, evidence = x["a"], x["b"], None
         else:
-            finding, action_text, evidence = None, x["a"], x["b"]
+            finding, action_text, evidence = x["finding"], x["a"], x["b"]
+        start = start or plan_start
+        if start and start > due:
+            warnings.append(f"Fila {r}: la fecha de inicio es posterior a la fecha límite; se importa sin inicio.")
+            start = None
         draft = ActionDraft(
             row=r,
             seq=seq,
@@ -313,17 +481,16 @@ def parse_workbook(
             expected_evidence=evidence,
             responsible_raw=resp,
             responsible_user_id=uid,
-            start_date=start or plan_start,
+            start_date=start,
             due_date=due,
             status=status,
             status_raw=status_raw,
             day_marks=marks,
             excel_said_atrasado=_norm(status_raw) == "atrasado",
         )
-        if due:
-            ad = ActionDates(status=status, start_date=draft.start_date, due_date=due)
-            draft.condition = compute_condition(ad, as_of, warn_days).value
-            draft.days_remaining = (due - as_of).days if status != Status.COMPLETADA else None
+        ad = ActionDates(status=status, start_date=draft.start_date, due_date=due)
+        draft.condition = compute_condition(ad, as_of, warn_days).value
+        draft.days_remaining = (due - as_of).days if status != Status.COMPLETADA else None
         actions.append(draft)
 
     if profile == ColumnProfile.HALLAZGO_ACCION:
@@ -380,6 +547,8 @@ def parse_workbook(
         unresolved_responsibles=sorted(unresolved),
         as_of=as_of,
         summary=summary,
+        skipped=skipped,
+        template=is_template,
     )
 
 

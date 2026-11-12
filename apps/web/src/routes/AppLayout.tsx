@@ -16,6 +16,7 @@ function menuFor(me: Me): MenuItem[] {
     { to: '/', label: 'Inicio', visible: true },
     { to: '/planes', label: 'Planes', visible: me.permisos.ver_planes },
     { to: '/indicadores', label: 'Indicadores', visible: me.permisos.ver_planes },
+    { to: '/importar', label: 'Importar', visible: me.permisos.gestionar_planes },
     { to: '/departamentos', label: 'Departamentos', visible: me.permisos.gestionar_departamentos },
     { to: '/usuarios', label: 'Usuarios', visible: me.permisos.gestionar_usuarios },
   ].filter((item) => item.visible)

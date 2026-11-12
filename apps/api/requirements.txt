@@ -7,6 +7,7 @@ pydantic>=2.7
 pydantic-settings>=2.3
 python-multipart>=0.0.9
 openpyxl>=3.1
+defusedxml>=0.7  # openpyxl lo usa si está instalado (XML de archivos subidos)
 pwdlib[argon2]>=0.2
 pyjwt>=2.9
 aiosmtplib>=3.0

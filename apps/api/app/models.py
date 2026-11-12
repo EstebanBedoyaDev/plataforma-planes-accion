@@ -115,11 +115,17 @@ class UserInvitation(Base):
 
 
 class ResponsibleAlias(Base):
-    """Nombres libres de los Excel ('Ana', 'Pedro ') -> usuario. Lo usa el importador."""
+    """Nombres libres de los Excel ('Ana', 'Pedro ') -> usuario. Lo usa el importador (reglas-negocio §9).
+
+    Únicos por departamento: el mismo nombre puede ser personas distintas en dos departamentos. Se escriben solo al
+    confirmar una importación (con su audit_log).
+    """
 
     __tablename__ = "responsible_aliases"
+    __table_args__ = (UniqueConstraint("department_id", "alias_normalized"),)
     id: Mapped[int] = mapped_column(primary_key=True)
-    alias_normalized: Mapped[str] = mapped_column(String(160), unique=True)
+    department_id: Mapped[int] = mapped_column(ForeignKey("departments.id"))
+    alias_normalized: Mapped[str] = mapped_column(String(160))
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
 
 
@@ -323,13 +329,21 @@ class Notification(Base):
 
 
 class ImportBatch(Base):
+    """Una importación de Excel: nace en `preview` y termina `confirmado` (con su plan) o `descartado` (§9).
+
+    `report` guarda solo el resumen, las advertencias y el nº de fila de las omitidas: nunca las filas del Excel
+    ni los nombres de responsables (pueden traer datos personales y una vista previa descartada no los conserva).
+    """
+
     __tablename__ = "import_batches"
     id: Mapped[int] = mapped_column(primary_key=True)
     file_name: Mapped[str] = mapped_column(String(255))
     sha256: Mapped[str] = mapped_column(String(64), index=True)
-    department_id: Mapped[int | None] = mapped_column(ForeignKey("departments.id"))
+    department_id: Mapped[int] = mapped_column(ForeignKey("departments.id"))
     plan_id: Mapped[int | None] = mapped_column(ForeignKey("plans.id"))
+    profile: Mapped[str] = mapped_column(String(30))
     status: Mapped[str] = mapped_column(Enum("preview", "confirmado", "descartado", name="import_status"))
     report: Mapped[dict] = mapped_column(JSON)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime)  # UTC, al confirmar o descartar

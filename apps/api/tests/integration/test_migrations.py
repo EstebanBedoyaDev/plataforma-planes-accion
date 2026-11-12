@@ -89,3 +89,60 @@ def test_downgrade_leaves_database_empty(engine, migrated):
         assert set(inspect(engine).get_table_names()) <= {"alembic_version"}
     finally:
         command.upgrade(migrated, "head")
+
+
+IMPORTER_REV, BEFORE_IMPORTER_REV = "31aa3f3671ed", "21b9ab2480ea"
+
+
+def _insert_org(conn) -> None:
+    conn.execute(text("INSERT INTO departments (id, code, name, warn_days, active) VALUES (1, 'RH', 'RH', 15, 1)"))
+    conn.execute(text("INSERT INTO departments (id, code, name, warn_days, active) VALUES (2, 'SSO', 'SSO', 15, 1)"))
+    for uid in (1, 2):
+        conn.execute(
+            text(
+                "INSERT INTO users (id, email, full_name, global_role, active) "
+                f"VALUES ({uid}, 'p{uid}@example.com', 'Persona Ficticia {uid}', 'usuario', 1)"
+            )
+        )
+
+
+def _cleanup(engine) -> None:
+    with engine.begin() as conn:
+        for table in ("responsible_aliases", "import_batches", "users", "departments"):
+            conn.execute(text(f"DELETE FROM {table}"))
+
+
+def test_importer_migration_aliases_per_department(engine, migrated):
+    """Alias únicos por departamento al subir; bajar aborta si un alias existe en dos departamentos."""
+    try:
+        with engine.begin() as conn:
+            _insert_org(conn)
+            conn.execute(
+                text(
+                    "INSERT INTO responsible_aliases (department_id, alias_normalized, user_id) "
+                    "VALUES (1, 'ana', 1), (2, 'ana', 2)"
+                )
+            )
+        with pytest.raises(RuntimeError, match="alias repetidos"):
+            command.downgrade(migrated, BEFORE_IMPORTER_REV)
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM responsible_aliases WHERE department_id = 2"))
+        command.downgrade(migrated, BEFORE_IMPORTER_REV)
+        with engine.connect() as conn:
+            assert conn.execute(text("SELECT alias_normalized FROM responsible_aliases")).scalars().all() == ["ana"]
+    finally:
+        _cleanup(engine)
+        command.upgrade(migrated, "head")
+
+
+def test_importer_migration_aborts_with_existing_rows(engine, migrated):
+    command.downgrade(migrated, BEFORE_IMPORTER_REV)
+    try:
+        with engine.begin() as conn:
+            _insert_org(conn)
+            conn.execute(text("INSERT INTO responsible_aliases (alias_normalized, user_id) VALUES ('ana', 1)"))
+        with pytest.raises(RuntimeError, match="responsible_aliases tiene filas"):
+            command.upgrade(migrated, IMPORTER_REV)
+    finally:
+        _cleanup(engine)
+        command.upgrade(migrated, "head")
