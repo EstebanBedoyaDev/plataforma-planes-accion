@@ -2,6 +2,7 @@ from datetime import date
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, status
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
@@ -12,8 +13,9 @@ from app.domain.plans import PlanStatus as PlanState
 from app.domain.plans import requires_reason
 from app.models import Plan, User
 from app.routers.actions import ActionOut, DepartmentRefOut, PersonOut
+from app.routers.evidences import file_download
 from app.routers.indicators import IndicatorsOut
-from app.services import indicators
+from app.services import imports, indicators
 from app.services import plans as service
 
 router = APIRouter(prefix="/api/v1/plans", tags=["planes"])
@@ -76,11 +78,14 @@ class PlanOut(BaseModel):
 
 class PlanDetailOut(PlanOut):
     acciones: list[ActionOut]
+    archivo_original_descargable: bool  # plan importado con archivo guardado y el actor es coordinador de planta
 
     @classmethod
     def of(cls, p: Plan, viewer: User, db: Session, today: date) -> "PlanDetailOut":
         return cls(
-            **PlanOut.one(p, viewer, today).model_dump(), acciones=ActionOut.many(db, viewer, list(p.actions), today)
+            **PlanOut.one(p, viewer, today).model_dump(),
+            acciones=ActionOut.many(db, viewer, list(p.actions), today),
+            archivo_original_descargable=imports.can_download_original(db, viewer, p),
         )
 
 
@@ -127,6 +132,13 @@ def get_plan(
     today: date = Depends(plant_today_dep),
 ) -> PlanDetailOut:
     return PlanDetailOut.of(service.get(db, user, plan_id), user, db, today)
+
+
+@router.get("/{plan_id}/archivo-original")
+def download_original(plan_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)) -> FileResponse:
+    """Archivo original de un plan importado: solo coordinadores de planta; cada descarga queda en audit_log."""
+    d = imports.open_original(db, user, plan_id)
+    return file_download(d.path, d.mime_type, d.file_name)
 
 
 @router.get("/{plan_id}/responsables-posibles")

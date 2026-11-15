@@ -87,19 +87,7 @@ def xlsx() -> bytes:
 
 
 def xlsm() -> bytes:
-    """Un .xlsx con la parte principal de libro con macros y un vbaProject.bin."""
-    src = zipfile.ZipFile(BytesIO(xlsx()))
-    out = BytesIO()
-    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        for info in src.infolist():
-            data = src.read(info)
-            if info.filename == "[Content_Types].xml":
-                data = data.replace(
-                    b"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml", XLSM_MAIN.encode()
-                )
-            z.writestr(info, data)
-        z.writestr("xl/vbaProject.bin", b"\xd0\xcf\x11\xe0fake")
-    return out.getvalue()
+    return as_xlsm(xlsx())
 
 
 def xlsx_with_vba() -> bytes:
@@ -135,3 +123,19 @@ OLE_DOC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 512  # .doc/.xls antig
 HTML = b"<!DOCTYPE html><html><body><script>alert(1)</script></body></html>"
 SVG = b'<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
 EXE = b"MZ\x90\x00" + b"\x00" * 128
+
+
+def as_xlsm(data: bytes) -> bytes:
+    """Convierte un .xlsx en .xlsm (parte principal con macros y vbaProject.bin)."""
+    src = zipfile.ZipFile(BytesIO(data))
+    out = BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for info in src.infolist():
+            part = src.read(info)
+            if info.filename == "[Content_Types].xml":
+                part = part.replace(
+                    b"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml", XLSM_MAIN.encode()
+                )
+            z.writestr(info, part)
+        z.writestr("xl/vbaProject.bin", b"\xd0\xcf\x11\xe0fake")
+    return out.getvalue()

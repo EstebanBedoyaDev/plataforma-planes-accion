@@ -37,6 +37,7 @@ MIME = {
     FileKind.XLSX: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     FileKind.XLSM: "application/vnd.ms-excel.sheet.macroEnabled.12",
 }
+KIND_BY_MIME = {mime: kind for kind, mime in MIME.items()}
 # Extensiones aceptadas en el nombre visible; la primera es la que se añade si falta.
 EXTENSIONS = {
     FileKind.PDF: (".pdf",),
