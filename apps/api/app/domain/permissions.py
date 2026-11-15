@@ -9,6 +9,10 @@
   workflow.py) ni puede ser responsable de acciones.
 - Roles de departamento (jefe, responsable, consulta): ven su departamento. El jefe además crea acciones en los
   planes de su departamento (`can_create_action`), pero no las edita después.
+- Evidencias (§2.4): sube solo el responsable actual, con el plan activo y la acción pendiente o en progreso.
+  Descargan (y ven el nombre del archivo) los coordinadores de planta, el responsable actual, quien la subió y el
+  jefe del departamento, siempre que vean el departamento; el admin nunca. Los demás que ven el plan solo ven cuántas
+  hay, su fecha y su estado. Retira una evidencia pendiente quien la subió, antes de enviarla a revisión.
 Un actor inactivo no tiene ningún permiso.
 """
 
@@ -17,6 +21,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
+
+from .condition import Status
+from .plans import PlanStatus
 
 
 class GlobalRole(StrEnum):
@@ -150,3 +157,55 @@ def must_assign_responsible_on_create(a: Actor) -> bool:
 def can_update_progress(a: Actor, *, actor_is_responsible: bool) -> bool:
     """El avance (`progress_pct`) lo actualiza el responsable de la acción o quien puede editarla."""
     return a.active and (actor_is_responsible or can_edit_action(a, actor_is_responsible=False))
+
+
+# Estados de la acción en los que se sube o se retira evidencia (antes de enviarla a revisión).
+EVIDENCE_OPEN_STATUSES = frozenset({Status.PENDIENTE, Status.EN_PROGRESO})
+
+
+def _evidence_window(action_status: str, plan_status: str) -> bool:
+    return action_status in EVIDENCE_OPEN_STATUSES and plan_status == PlanStatus.ACTIVO
+
+
+def can_upload_evidence(
+    a: Actor, *, department_id: int, actor_is_responsible: bool, action_status: str, plan_status: str
+) -> bool:
+    """Solo el responsable actual (ni un coordinador de planta ni el jefe sobre una acción ajena), con el plan activo
+    y la acción pendiente o en progreso. En revisión, completada o cancelada no se sube."""
+    if not actor_is_responsible or a.global_role == GlobalRole.ADMIN:
+        return False
+    return can_view_department(a, department_id) and _evidence_window(action_status, plan_status)
+
+
+def can_download_evidence(a: Actor, *, department_id: int, actor_is_responsible: bool, actor_is_uploader: bool) -> bool:
+    """Descargar el archivo y ver su nombre: coordinador de planta, responsable actual, quien la subió o jefe del
+    departamento, y siempre que vea el departamento (quien perdió la membresía ya no). El admin nunca, aunque haya
+    sido responsable o la haya subido. Gerencia, consulta y otros miembros no (mínimo necesario: salud, maternidad)."""
+    if a.global_role == GlobalRole.ADMIN or not can_view_department(a, department_id):
+        return False
+    return (
+        is_plant_coordinator(a)
+        or actor_is_responsible
+        or actor_is_uploader
+        or a.memberships.get(department_id) == DeptRole.JEFE
+    )
+
+
+def can_withdraw_evidence(
+    a: Actor,
+    *,
+    department_id: int,
+    actor_is_uploader: bool,
+    review_status: str,
+    action_status: str,
+    plan_status: str,
+) -> bool:
+    """Quien la subió retira una evidencia pendiente mientras la acción siga pendiente o en progreso (antes de
+    enviarla a revisión) y vea el departamento. Una evidencia revisada (aprobada o rechazada) no se borra nunca."""
+    if not actor_is_uploader or a.global_role == GlobalRole.ADMIN:
+        return False
+    return (
+        can_view_department(a, department_id)
+        and review_status == "pendiente"
+        and _evidence_window(action_status, plan_status)
+    )

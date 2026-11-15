@@ -1,8 +1,8 @@
 # Reglas de negocio
 
-Estado: **v0.5** (v0.2: decisiones de la reunión con el cliente; v0.3: decisiones de diseño que cierran los
+Estado: **v0.6** (v0.2: decisiones de la reunión con el cliente; v0.3: decisiones de diseño que cierran los
 pendientes de v0.2; ambas registradas el 2026-10-15; v0.4: el cliente decide quién crea acciones y el nombre
-visible "Aprobador", 2026-11-10; v0.5: umbral de "por vencer" e indicadores, 2026-11-11). El proyecto se organiza
+visible "Aprobador", 2026-11-10; v0.5: umbral de "por vencer" e indicadores, 2026-11-11; v0.6: evidencias y archivo original, 2026-11-15). El proyecto se organiza
 en **8 fases** (fase N = antiguo sprint N−1; las referencias "S1"… de este documento son históricas). Los puntos marcados ❓ siguen abiertos; los marcados
 **PENDIENTE** los debe decidir el cliente: no se implementa una solución propia (como mucho, la propuesta por
 defecto o el valor provisional que se indique). La numeración de secciones se conserva porque el código cita `§8`.
@@ -41,7 +41,7 @@ Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora
 | Rol | Alcance | Qué hace |
 |---|---|---|
 | **Coordinador de planta** (`global_role`; en la interfaz, **"Aprobador"**) | todos los departamentos | crea planes, importa, crea y edita acciones, las asigna a responsables y es el **único** rol que aprueba, rechaza, cancela, reabre o reactiva acciones |
-| Gerencia (`global_role`) | todos los departamentos | consulta en lectura de todos los departamentos; el acceso a evidencias sensibles se define en la fase 5 |
+| Gerencia (`global_role`) | todos los departamentos | consulta en lectura de todos los departamentos; de las evidencias ve cuántas hay, su fecha y su estado, pero **no** el archivo ni su nombre (§2.4; ❓ si debe poder abrirlas, decisión pendiente del cliente) |
 | Administrador (`global_role`) | sistema; ve planes solo de los departamentos donde tiene membresía | gestiona usuarios, departamentos y configuración; **no** aprueba, rechaza, cancela, reabre ni reactiva acciones |
 | Jefe de departamento (rol por departamento) | su departamento | ve el avance de su departamento y **crea acciones** en sus planes (fija la fecha límite y el responsable, obligatorio, al crear); después no las edita ni cambia su fecha |
 | Consulta (rol por departamento) | su departamento | solo lectura |
@@ -156,6 +156,38 @@ se rechaza. Lo cambia solo un coordinador de planta (`app/domain/plans.py`, `app
 - El departamento de un plan no cambia después de crearlo.
 - La API devuelve en cada plan `transiciones_disponibles` (con `motivo_obligatorio`) para quien gestiona planes;
   cerrar se ofrece aunque haya acciones abiertas: el 409 las lista.
+
+### 2.4 Evidencias (decidido, 2026-11-15)
+- **Quién sube:** solo el **responsable actual** de la acción, con el plan **activo** y la acción en `pendiente` o
+  `en_progreso`. Nadie más (ni un coordinador de planta ni el jefe sobre una acción ajena). En `en_revision`,
+  `completada` o `cancelada` no se sube. Subir no cambia el estado: después el responsable la **envía a revisión**
+  (exige al menos una evidencia pendiente, §2.2).
+- **Tipos permitidos:** PDF, JPG/JPEG, PNG, Word `.docx` y Excel `.xlsx`. No se aceptan `.doc`/`.xls` antiguos,
+  archivos con macros (`.docm`/`.xlsm` o cualquier OOXML con `vbaProject.bin`), plantillas, ZIP, HTML, SVG, HEIC ni
+  ejecutables. Los Office **protegidos con contraseña** tampoco (el archivo cifrado no es un OOXML legible). El tipo
+  se decide por el **contenido** (firma del archivo; en OOXML, su estructura interna), nunca por la extensión ni por
+  el Content-Type del navegador. Desde el celular, la cámara entrega JPEG.
+- **Tamaño:** máximo 10 MB por archivo (`EVIDENCE_MAX_MB`); un archivo vacío se rechaza; máximo **10 evidencias
+  pendientes** por acción. El mismo archivo (mismo `sha256`) ya pendiente en la acción se rechaza (409 "Este archivo
+  ya está adjunto a la acción"): un reintento con mala señal no duplica copias.
+- **Quién descarga** (y ve el nombre del archivo): coordinadores de planta, el responsable actual de la acción, quien
+  la subió y el jefe del departamento, **siempre que vean el departamento** (quien perdió la membresía ya no). El
+  **admin nunca**, aunque figure como responsable o como quien la subió. Los demás que ven el plan (gerencia,
+  consulta, otros miembros, admin con membresía) ven cuántas evidencias hay, su fecha y su estado, pero **no** el
+  nombre, quién la subió, el comentario de revisión ni el archivo (mínimo necesario: puede haber datos de salud o
+  maternidad). `can_download_evidence` en `app/domain/permissions.py`.
+- **Retirar:** quien la subió retira una evidencia `pendiente` mientras la acción siga en `pendiente` o
+  `en_progreso` (antes de enviarla a revisión) y vea el departamento. Se borra la fila y el archivo, y queda en
+  `audit_log`. Una evidencia ya revisada (aprobada o rechazada) **no se borra nunca**. `can_withdraw_evidence`.
+- **Auditoría:** subir, retirar, revisar y **cada descarga** quedan en `audit_log` (quién, cuándo, id). El diff lleva
+  id, acción, tipo, tamaño y `sha256`; **nunca** el nombre del archivo (puede traer datos personales), que tampoco va
+  a los logs.
+- **Almacenamiento:** nombre en disco = UUID sin extensión bajo `STORAGE_DIR` (carpeta 0700, archivos 0600); nunca
+  se usa nada que venga del cliente para armar la ruta. Se escribe primero el archivo y luego la fila: si la
+  transacción falla se borra el archivo, así nunca queda una fila sin archivo. El nombre original se guarda saneado
+  (sin ruta ni caracteres de control, máx. 255) solo para mostrarlo a quien puede descargar. Descarga solo por
+  endpoint autorizado (`attachment`, `nosniff`, `no-store`).
+- **Conservación: PENDIENTE del cliente.** No hay borrado automático en esta fase.
 
 ## 3. Condición (la calcula el sistema, no se guarda)
 | Condición | Regla |
@@ -340,10 +372,14 @@ pantalla `/importar`).
   advertencias no repiten valores: un Status inventado puede traer un nombre o una nota de salud), porque una vista
   previa descartada no debe conservarlos; tampoco la condición ni los indicadores (se calculan, no se guardan).
   Pendiente: purgar los lotes `preview` abandonados.
-- **Archivo original:** en la fase 4 cada importación guarda el `sha256` y el nombre original del archivo. El archivo
-  se adjunta al plan en la fase 5, con el almacenamiento de evidencias (mismas reglas: nombre en disco = UUID, validar
-  MIME y tamaño, servir solo por endpoint autorizado). Puede contener datos personales: lo descargan **solo los
-  coordinadores de planta** (ni el admin, ni el jefe, ni el responsable) y cada descarga queda en `audit_log`.
+- **Archivo original (fase 5):** cada importación guarda el `sha256` y el nombre original; desde la fase 5 además el
+  archivo, **al confirmar** (nunca en la vista previa), con el almacenamiento de evidencias (§2.4: UUID en disco, tipo
+  por contenido, endpoint autorizado). La vista previa ya valida el tipo con el mismo detector (`.xlsx` o `.xlsm`;
+  el importador sigue aceptando `.xlsm` y el original se guarda tal cual), así ningún archivo pasa la vista previa y
+  falla al confirmar. Puede contener datos personales: lo descargan **solo los coordinadores de planta** (ni el admin,
+  ni el jefe, ni el responsable), siempre como adjunto, y cada descarga queda en `audit_log`. Las importaciones
+  anteriores a la fase 5 no tienen archivo: la interfaz no ofrece el botón. Conservación: PENDIENTE del cliente
+  (como §2.4).
 - **Archivo duplicado** (mismo `sha256` que una importación **confirmada**, en cualquier departamento; las vistas
   previas descartadas no cuentan): la vista previa lo **advierte** con enlace al plan existente (el más reciente
   si hay varios) y solo continúa con **confirmación explícita** del usuario (que queda en `audit_log`). Se vuelve a

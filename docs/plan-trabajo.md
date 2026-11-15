@@ -148,6 +148,13 @@ Cada una con la propuesta por defecto con la que se trabaja mientras el cliente 
 1. **Suplente del coordinador de planta:** ¿quién es? Propuesta: el cliente nombra a una persona; hasta entonces
    se trabaja con un suplente ficticio.
 2. **Resumen semanal por departamento:** propuesta, al **jefe del departamento y al coordinador de planta**.
+3. **Conservación de evidencias y archivos originales:** ¿cuánto tiempo se guardan? Propuesta: sin borrado
+   automático hasta que el cliente fije el plazo.
+4. **¿Gerencia abre las evidencias?** Propuesta: no; ve cuántas hay, su fecha y su estado (mínimo necesario).
+
+## Pendientes sin fase
+- Mostrar en la acción el **historial de motivos** (rechazo, cancelación, reapertura, cambio de fecha límite): hoy se
+  guardan (`comments`, diff de `audit_log`) pero no se ven en ninguna pantalla.
 
 ## Datos para el despliegue (fase 8)
 Hasta el despliegue se trabaja con usuarios y correos ficticios; en la fase 8 se cargan los datos reales:
