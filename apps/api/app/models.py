@@ -240,6 +240,8 @@ class Evidence(Base):
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime)
     review_comment: Mapped[str | None] = mapped_column(Text)
     action: Mapped[Action] = relationship(back_populates="evidences")
+    uploader: Mapped[User] = relationship(foreign_keys=[uploaded_by])  # solo ORM
+    reviewer: Mapped[User | None] = relationship(foreign_keys=[reviewed_by])
 
 
 class Comment(Base):

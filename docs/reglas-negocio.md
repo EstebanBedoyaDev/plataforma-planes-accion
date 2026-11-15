@@ -338,7 +338,9 @@ pantalla `/importar`).
   **rechaza** el archivo (422 en español): nunca se asume `accion_evidencia` por defecto.
 - **Lectura acotada del archivo subido:** máx. 10 MB, `.xlsx`/`.xlsm`. Las subidas a `/api/v1/imports` se rechazan
   por `Content-Length` (413, o 411 si falta) antes de recibir el cuerpo, incluso sin sesión; el proxy del despliegue
-  debe fijar además su propio tope de cuerpo (requisito de la fase 8). Bomba zip: más de 100 MB descomprimidos se
+  debe fijar además su propio tope de cuerpo (requisito de la fase 8). Desde la fase 5 **toda** petición con cuerpo
+  tiene tope: 1 MB por defecto; el tope mayor solo en las dos subidas (importador y evidencias: máx. del archivo +
+  512 KB); un cuerpo por trozos sin `Content-Length` → 411 (`app/main.py`). Bomba zip: más de 100 MB descomprimidos se
   rechaza antes de abrir el libro. XML con `defusedxml`; lectura en streaming
   sin fiarse de las dimensiones declaradas por la hoja (Excel las infla por formato). Se recorren como máximo 1.000
   columnas (dos años de columnas diarias) y se deja de leer tras 200 filas vacías seguidas; más de **2.000 filas de

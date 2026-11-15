@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, status
@@ -10,6 +10,7 @@ from app.deps import current_user, plant_today_dep
 from app.domain.condition import Status
 from app.domain.dates import shortcut_due_date
 from app.domain.workflow import requires_comment
+from app.file_types import LABELS, MIME
 from app.models import Action, Department, Plan, User
 from app.services import actions as service
 from app.services import indicators
@@ -37,6 +38,9 @@ API_FIELDS = {
 NULLABLE = {"hallazgo", "evidencia_esperada", "tipo_hallazgo", "fecha_inicio", "responsable_id"}
 
 
+MIME_LABELS = {mime: LABELS[kind] for kind, mime in MIME.items()}
+
+
 class PersonOut(BaseModel):
     id: int
     nombre: str
@@ -50,6 +54,45 @@ class DepartmentRefOut(BaseModel):
     @classmethod
     def of(cls, d: Department) -> "DepartmentRefOut":
         return cls(id=d.id, codigo=d.code, nombre=d.name)
+
+
+class EvidenceOut(BaseModel):
+    """Estado y fecha para todos los que ven la acción. Nombre, tipo, tamaño, quién la subió, quién la revisó y el
+    comentario solo para quien puede descargarla (`descargable`); para los demás van en null (§2.4)."""
+
+    id: int
+    estado_revision: str
+    subida_el: datetime  # UTC
+    descargable: bool
+    retirable: bool
+    nombre_archivo: str | None = None
+    tipo: str | None = None
+    tamano: int | None = None
+    subida_por: PersonOut | None = None
+    revisada_por: PersonOut | None = None
+    revisada_el: datetime | None = None
+    comentario_revision: str | None = None
+
+    @classmethod
+    def of(cls, view: service.EvidenceView) -> "EvidenceOut":
+        ev = view.evidence
+        out = cls(
+            id=ev.id,
+            estado_revision=ev.review_status,
+            subida_el=ev.uploaded_at,
+            descargable=view.descargable,
+            retirable=view.retirable,
+        )
+        if view.descargable:
+            out.nombre_archivo = ev.file_name
+            out.tipo = MIME_LABELS.get(ev.mime_type)
+            out.tamano = ev.size_bytes
+            out.subida_por = PersonOut(id=ev.uploader.id, nombre=ev.uploader.full_name)
+            if ev.reviewer is not None:
+                out.revisada_por = PersonOut(id=ev.reviewer.id, nombre=ev.reviewer.full_name)
+            out.revisada_el = ev.reviewed_at
+            out.comentario_revision = ev.review_comment
+        return out
 
 
 class TransitionOptionOut(BaseModel):
@@ -80,6 +123,8 @@ class ActionOut(BaseModel):
     editable: bool
     avance_editable: bool
     responsable_editable: bool
+    evidencia_subible: bool  # §2.4: solo el responsable, plan activo, acción pendiente o en progreso
+    evidencias: list[EvidenceOut]
     # Calculados en cada respuesta, nunca guardados (reglas-negocio §3)
     condicion: str
     dias_restantes: int | None  # negativo = días de atraso; null si está cerrada
@@ -112,6 +157,8 @@ class ActionOut(BaseModel):
             editable=caps.editable,
             avance_editable=caps.avance_editable,
             responsable_editable=caps.responsable_editable,
+            evidencia_subible=caps.evidencia_subible,
+            evidencias=[EvidenceOut.of(v) for v in caps.evidencias],
             condicion=t.condicion.value,
             dias_restantes=t.dias_restantes,
             avance_esperado=t.avance_esperado,
