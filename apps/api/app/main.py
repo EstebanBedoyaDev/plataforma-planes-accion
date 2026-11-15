@@ -6,7 +6,16 @@ from fastapi.responses import JSONResponse
 
 from app.config import deployment_warnings, get_settings
 from app.routers import actions, auth, departments, imports, indicators, invitations, plans, users
-from app.services.errors import Conflict, Forbidden, Invalid, NotFound, ServiceError
+from app.services.errors import (
+    Conflict,
+    Forbidden,
+    Invalid,
+    NotFound,
+    ServiceError,
+    StorageUnavailable,
+    TooLarge,
+    UnsupportedType,
+)
 from app.services.invitations import InvalidInvitation
 from app.validation_errors import traducir
 
@@ -47,7 +56,16 @@ app.include_router(indicators.router)
 app.include_router(imports.router)
 
 # Errores de los servicios -> HTTP. 409 incluye `acciones` / `planes` cuando hay algo que impide el cambio.
-ERROR_STATUS = {Forbidden: 403, NotFound: 404, Conflict: 409, Invalid: 422, InvalidInvitation: 400}
+ERROR_STATUS = {
+    Forbidden: 403,
+    NotFound: 404,
+    Conflict: 409,
+    TooLarge: 413,
+    UnsupportedType: 415,
+    Invalid: 422,
+    StorageUnavailable: 503,
+    InvalidInvitation: 400,
+}
 
 
 @app.exception_handler(ServiceError)

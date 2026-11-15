@@ -1,4 +1,4 @@
-"""Errores de los servicios; `app.main` los traduce a HTTP (403, 404, 409, 422). Mensajes en español."""
+"""Errores de los servicios; `app.main` los traduce a HTTP (403, 404, 409, 413, 415, 422, 503). Mensajes en español."""
 
 FORBIDDEN = "No tienes permiso para realizar esta acción"
 
@@ -29,3 +29,18 @@ class Conflict(ServiceError):
         super().__init__(mensaje)
         self.acciones = acciones or []
         self.planes = planes or []
+
+
+class TooLarge(ServiceError):
+    """El archivo supera el tope (413)."""
+
+
+class UnsupportedType(ServiceError):
+    """Tipo de archivo no permitido, decidido por el contenido (415)."""
+
+
+class StorageUnavailable(ServiceError):
+    """No se pudo escribir en el almacenamiento (disco lleno, permisos): 503, sin detalles internos."""
+
+    def __init__(self, mensaje: str = "No se pudo guardar el archivo; inténtalo más tarde") -> None:
+        super().__init__(mensaje)

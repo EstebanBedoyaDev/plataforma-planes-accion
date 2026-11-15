@@ -5,6 +5,7 @@ explícita que tiene prioridad sobre la de `apps/api/.env`.
 
 `db`: SQLite en memoria (StaticPool) compartida con la app vía `dependency_overrides[get_db]`.
 `fixed_today(d)`: fija el "hoy en la planta" que reciben los routers (`dependency_overrides[plant_today_dep]`).
+`storage_dir` (autouse): el almacenamiento de archivos apunta a `tmp_path`; ningún test escribe en el real.
 """
 
 import os
@@ -17,6 +18,7 @@ from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 
+from app import storage  # noqa: E402
 from app.config import get_settings, utcnow  # noqa: E402
 from app.db import get_db  # noqa: E402
 from app.deps import plant_today_dep  # noqa: E402
@@ -24,6 +26,13 @@ from app.main import app  # noqa: E402
 from app.models import Base, User  # noqa: E402
 from app.security import create_token  # noqa: E402
 from app.services.sessions import start_session  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def storage_dir(tmp_path, monkeypatch):
+    path = tmp_path / "storage"
+    monkeypatch.setattr(storage, "configured_dir", lambda: path)
+    return path
 
 
 @pytest.fixture

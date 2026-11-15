@@ -13,7 +13,10 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import Field, IPvAnyNetwork, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
-ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
+API_DIR = Path(__file__).resolve().parents[1]
+ENV_FILE = API_DIR / ".env"
+# Solo para desarrollo (ignorada por git). En producción STORAGE_DIR es obligatoria y absoluta.
+DEV_STORAGE_DIR = API_DIR / "storage"
 
 # Solo para desarrollo: coincide con infra/docker-compose.yml. En producción DATABASE_URL es obligatorio.
 DEV_DATABASE_URL = "mysql+pymysql://planes:planes_dev@localhost:3306/planes?charset=utf8mb4"
@@ -52,12 +55,22 @@ class Settings(BaseSettings):
     # Proxies inversos de los que se acepta X-Forwarded-For. Vacío = se usa la IP de la conexión TCP.
     trusted_proxies: Networks = []
 
+    # Archivos subidos (evidencias y originales del importador): nombre en disco = UUID (reglas-negocio §2.4).
+    storage_dir: Path | None = None
+    evidence_max_mb: int = Field(10, ge=1, le=100)
+    evidence_max_pending: int = Field(10, ge=1, le=100)  # evidencias pendientes por acción
+
     @field_validator("login_trusted_networks", "trusted_proxies", mode="before")
     @classmethod
     def _split_networks(cls, v: object) -> object:
         if isinstance(v, str):
             return [part.strip() for part in v.split(",") if part.strip()]
         return v
+
+    @field_validator("storage_dir", mode="before")
+    @classmethod
+    def _empty_is_none(cls, v: object) -> object:
+        return None if isinstance(v, str) and not v.strip() else v
 
     @field_validator("public_url")
     @classmethod
@@ -85,12 +98,24 @@ class Settings(BaseSettings):
             raise ValueError("ENV=production requiere definir DATABASE_URL (ver apps/api/.env.example)")
         if self.env == "production" and self.public_url == DEV_PUBLIC_URL:
             raise ValueError("ENV=production requiere definir PUBLIC_URL (ver apps/api/.env.example)")
+        if self.env == "production" and self.storage_dir is None:
+            raise ValueError("ENV=production requiere definir STORAGE_DIR (ver apps/api/.env.example)")
+        if self.env == "production" and not self.storage_dir.is_absolute():
+            raise ValueError("STORAGE_DIR debe ser una ruta absoluta en producción")
         return self
 
     @property
     def jwt_key(self) -> str:
         assert self.secret_key is not None  # garantizado por _required_secrets
         return self.secret_key.get_secret_value()
+
+    @property
+    def storage_path(self) -> Path:
+        return self.storage_dir or DEV_STORAGE_DIR
+
+    @property
+    def evidence_max_bytes(self) -> int:
+        return self.evidence_max_mb * 1024 * 1024
 
     @property
     def tz(self) -> ZoneInfo:
