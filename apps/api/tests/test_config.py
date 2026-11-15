@@ -246,3 +246,11 @@ def test_evidence_max_mb_is_bounded(clean_env, value):
 def test_empty_storage_dir_means_the_development_default(clean_env):
     clean_env.setenv("STORAGE_DIR", "")
     assert _settings().storage_path == API_DIR / "storage"
+
+
+def test_plant_date_converts_utc_to_the_plant_zone(clean_env):
+    from app.config import plant_date
+
+    clean_env.setenv("PLANT_TZ", "America/Guatemala")  # UTC-6
+    assert plant_date(datetime(2026, 11, 15, 3, 0, tzinfo=UTC).replace(tzinfo=None)) == date(2026, 11, 14)
+    assert plant_date(datetime(2026, 11, 15, 12, 0, tzinfo=UTC).replace(tzinfo=None)) == date(2026, 11, 15)

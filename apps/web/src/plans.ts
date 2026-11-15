@@ -53,6 +53,30 @@ export interface Plan {
   hoy_planta: string
 }
 
+export type ReviewStatus = 'pendiente' | 'aprobada' | 'rechazada'
+
+/**
+ * Evidencia de una acción. Estado y fecha los ve todo el que ve la acción; nombre, tipo, tamaño, quién la subió,
+ * quién la revisó y el comentario solo llegan (no null) a quien puede descargarla (`descargable`).
+ */
+export interface Evidence {
+  id: number
+  estado_revision: ReviewStatus
+  subida_el: string
+  /** Fecha en la zona de la planta (AAAA-MM-DD). */
+  fecha_subida: string
+  descargable: boolean
+  retirable: boolean
+  nombre_archivo: string | null
+  tipo: string | null
+  tamano: number | null
+  subida_por: Person | null
+  revisada_por: Person | null
+  revisada_el: string | null
+  fecha_revision: string | null
+  comentario_revision: string | null
+}
+
 export interface Action {
   id: number
   plan_id: number
@@ -74,6 +98,9 @@ export interface Action {
   editable: boolean
   avance_editable: boolean
   responsable_editable: boolean
+  /** Solo el responsable, con el plan activo y la acción pendiente o en progreso. */
+  evidencia_subible: boolean
+  evidencias: Evidence[]
   /** Calculados por la API en cada respuesta (nunca guardados). */
   condicion: Condition
   /** Negativo = días de atraso; null si está cerrada. */
@@ -84,6 +111,8 @@ export interface Action {
 
 export interface PlanDetail extends Plan {
   acciones: Action[]
+  /** Plan importado con su archivo guardado y el usuario es aprobador. */
+  archivo_original_descargable: boolean
 }
 
 export interface ActionWithPlan extends Action {
@@ -174,7 +203,7 @@ export function suggestDueDate(months: 1 | 2 | 3, start: string | null) {
 }
 
 /** Tras cualquier cambio: listas de planes, el detalle y las listas de inicio. */
-function useInvalidate() {
+export function useInvalidate() {
   const qc = useQueryClient()
   return (planId?: number) => {
     void qc.invalidateQueries({ queryKey: PLANS })

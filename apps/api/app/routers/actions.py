@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Query, status
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.orm import Session
 
+from app.config import plant_date
 from app.db import get_db
 from app.deps import current_user, plant_today_dep
 from app.domain.condition import Status
@@ -63,6 +64,7 @@ class EvidenceOut(BaseModel):
     id: int
     estado_revision: str
     subida_el: datetime  # UTC
+    fecha_subida: date  # en la zona de la planta, para mostrar
     descargable: bool
     retirable: bool
     nombre_archivo: str | None = None
@@ -71,6 +73,7 @@ class EvidenceOut(BaseModel):
     subida_por: PersonOut | None = None
     revisada_por: PersonOut | None = None
     revisada_el: datetime | None = None
+    fecha_revision: date | None = None  # en la zona de la planta
     comentario_revision: str | None = None
 
     @classmethod
@@ -80,6 +83,7 @@ class EvidenceOut(BaseModel):
             id=ev.id,
             estado_revision=ev.review_status,
             subida_el=ev.uploaded_at,
+            fecha_subida=plant_date(ev.uploaded_at),
             descargable=view.descargable,
             retirable=view.retirable,
         )
@@ -91,6 +95,7 @@ class EvidenceOut(BaseModel):
             if ev.reviewer is not None:
                 out.revisada_por = PersonOut(id=ev.reviewer.id, nombre=ev.reviewer.full_name)
             out.revisada_el = ev.reviewed_at
+            out.fecha_revision = plant_date(ev.reviewed_at) if ev.reviewed_at else None
             out.comentario_revision = ev.review_comment
         return out
 

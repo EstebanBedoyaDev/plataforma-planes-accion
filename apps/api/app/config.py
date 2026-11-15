@@ -143,6 +143,11 @@ def plant_today() -> date:
     return datetime.now(tz=get_settings().tz).date()
 
 
+def plant_date(utc: datetime) -> date:
+    """Fecha en la zona de la planta de una marca de tiempo UTC sin tzinfo (solo para mostrar)."""
+    return utc.replace(tzinfo=UTC).astimezone(get_settings().tz).date()
+
+
 def utcnow() -> datetime:
     """Marca de tiempo para columnas DateTime: UTC sin tzinfo. Nunca usar datetime.now() sin zona."""
     return datetime.now(tz=UTC).replace(tzinfo=None)

@@ -335,9 +335,18 @@ def test_viewers_see_count_date_and_state_but_not_the_file_name(db, org, login_a
     for item in (next(x for x in plan["acciones"] if x["id"] == a.id)["evidencias"][0], listed[0]):
         assert item["id"] == ev.id
         assert item["estado_revision"] == "rechazada"
-        assert item["subida_el"]
+        assert item["subida_el"] and item["fecha_subida"]
+        assert item["fecha_revision"] is None
         assert item["descargable"] is False and item["retirable"] is False
-        for hidden in ("nombre_archivo", "tipo", "tamano", "subida_por", "revisada_por", "comentario_revision"):
+        for hidden in (
+            "nombre_archivo",
+            "tipo",
+            "tamano",
+            "subida_por",
+            "revisada_por",
+            "revisada_el",
+            "comentario_revision",
+        ):
             assert item[hidden] is None
     assert SECRET_NAME not in json.dumps(plan) + json.dumps(listed)
     assert "médico" not in json.dumps(plan) + json.dumps(listed)
