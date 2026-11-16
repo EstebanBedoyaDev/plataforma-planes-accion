@@ -145,7 +145,15 @@ export function uploadWithProgress<T>(path: string, body: FormData, onProgress: 
         headers: { 'Content-Type': 'application/json' },
       })
       if (xhr.status >= 200 && xhr.status < 300) {
-        resolve((xhr.status === 204 ? undefined : JSON.parse(xhr.responseText)) as T)
+        if (xhr.status === 204) {
+          resolve(undefined as T)
+          return
+        }
+        try {
+          resolve(JSON.parse(xhr.responseText) as T)
+        } catch {
+          reject(new ApiError(xhr.status, FALLBACK_ERROR)) // 2xx sin JSON: nunca dejar la promesa colgada
+        }
       } else {
         void toApiError(res).then(reject)
       }

@@ -150,6 +150,8 @@ rechaza:
   - Pendientes de la fase 5: incluir `STORAGE_DIR` en los respaldos (junto con la BD: un respaldo de solo una de
     las dos deja filas sin archivo o archivos sin fila) y fijar en el proxy el tope de cuerpo (al menos
     `EVIDENCE_MAX_MB` + 0,5 MB en las subidas; 1 MB en el resto), además del de la aplicación.
+  - `STORAGE_DIR` debe pertenecer al usuario del servicio de la API: la app le aplica `chmod 0700` en cada acceso y,
+    si la carpeta no es suya, las descargas responden 500 (y las subidas, 503 "No se pudo guardar el archivo").
   - Limpieza periódica (job diario) de temporales `STORAGE_DIR/.tmp/*.part` que deja un proceso caído a mitad de
     una subida, y de archivos huérfanos (sin fila) por un borrado fallido tras retirar una evidencia.
 

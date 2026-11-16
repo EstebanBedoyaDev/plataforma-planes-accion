@@ -1,6 +1,6 @@
 import { Badge, Button, FileButton, Group, Modal, Paper, Progress, Stack, Text } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 import {
   evidenceDownloadPath,
@@ -160,8 +160,14 @@ function EvidenceUpload({ action }: { action: Action }) {
   const limits = useEvidenceLimits(true)
   const upload = useUploadEvidence()
   const [tooBig, setTooBig] = useState(false)
+  // Mantine no vacía el <input> tras elegir: sin esto, volver a elegir el mismo archivo (reintento tras un error, o
+  // tras retirarlo) no dispara "change" y no pasa nada.
+  const photoReset = useRef<() => void>(null)
+  const fileReset = useRef<() => void>(null)
 
   function send(file: File | null) {
+    photoReset.current?.()
+    fileReset.current?.()
     if (!file) return
     upload.reset()
     // Solo para no gastar datos del celular en un archivo que la API rechazaría; la API vuelve a validarlo.
@@ -178,14 +184,14 @@ function EvidenceUpload({ action }: { action: Action }) {
   return (
     <Stack gap={6}>
       <Group gap="xs">
-        <FileButton onChange={send} accept="image/jpeg,image/png" capture="environment">
+        <FileButton onChange={send} accept="image/jpeg,image/png" capture="environment" resetRef={photoReset}>
           {(props) => (
             <Button {...props} size="xs" hiddenFrom="sm" disabled={upload.isPending || !limits.data}>
               Tomar foto
             </Button>
           )}
         </FileButton>
-        <FileButton onChange={send} accept={limits.data?.accept}>
+        <FileButton onChange={send} accept={limits.data?.accept} resetRef={fileReset}>
           {(props) => (
             <Button {...props} size="xs" variant="light" disabled={upload.isPending || !limits.data}>
               Adjuntar evidencia
