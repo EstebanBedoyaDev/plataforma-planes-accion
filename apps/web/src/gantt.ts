@@ -27,7 +27,10 @@ export interface GanttWeek {
 export interface GanttMonth {
   offset: number
   length: number
+  /** "octubre 2026" */
   label: string
+  /** "oct 2026": pantallas estrechas */
+  shortLabel: string
 }
 
 export interface GanttScale {
@@ -72,7 +75,13 @@ export function buildScale(
   for (let day = startDay; day < endExclusive; ) {
     const next = Math.min(nextMonthStart(day), endExclusive)
     const { year, month } = partsOf(day)
-    months.push({ offset: day - startDay, length: next - day, label: `${MONTHS[month]} ${year}` })
+    const name = MONTHS[month]
+    months.push({
+      offset: day - startDay,
+      length: next - day,
+      label: `${name} ${year}`,
+      shortLabel: `${name.slice(0, 3)} ${year}`,
+    })
     day = next
   }
 

@@ -86,7 +86,17 @@
 .month {
   font-weight: 600;
   color: var(--mantine-color-text);
-  text-transform: capitalize;
+}
+
+/* Un mes más estrecho que su nombre se recorta con elipsis: nunca pisa al siguiente */
+.monthText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.monthText::first-letter {
+  text-transform: uppercase;
 }
 
 .headerRow {
