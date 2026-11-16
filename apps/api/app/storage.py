@@ -90,7 +90,9 @@ class Staged:
         self.discard()
 
 
-def stage(src: Readable | BinaryIO, *, max_bytes: int, allowed: frozenset[FileKind]) -> Staged:
+def stage(
+    src: Readable | BinaryIO, *, max_bytes: int, allowed: frozenset[FileKind], allow_active_content: bool = False
+) -> Staged:
     """Guarda `src` como archivo nuevo (ver docstring del módulo). Errores: `Invalid` (vacío), `TooLarge`,
     `UnsupportedType`, `StorageUnavailable` (disco lleno, permisos). Ningún error deja temporal."""
     key = str(uuid.uuid4())
@@ -116,7 +118,7 @@ def stage(src: Readable | BinaryIO, *, max_bytes: int, allowed: frozenset[FileKi
             raise Invalid(EMPTY)
         with open(tmp, "rb") as f:
             try:
-                kind = detect(f, allowed)
+                kind = detect(f, allowed, allow_active_content=allow_active_content)
             except UnsupportedFile as e:
                 raise UnsupportedType(str(e)) from e
         final = path_for(key)

@@ -103,7 +103,8 @@ def _valid_aliases(db: Session, department_id: int, candidates: list[User]) -> d
 
 def _parse(data: bytes, file_name: str, *, today: date, dept: Department, aliases: dict[str, int]) -> ImportPreview:
     try:
-        detect(BytesIO(data), IMPORT_KINDS)  # el mismo detector que al guardar: nada pasa la vista previa y falla luego
+        # El mismo detector que al guardar: nada pasa la vista previa y falla luego al confirmar.
+        detect(BytesIO(data), IMPORT_KINDS, allow_active_content=True)
     except UnsupportedFile as e:
         raise Invalid(str(e)) from e
     try:
@@ -200,7 +201,9 @@ def confirm(db: Session, actor: User, batch_id: int, *, data: bytes, decisions: 
     """Archivo original antes que la BD y sin cerrojos (E/S de disco): se guarda primero y se borra si la
     confirmación no llega al commit (cualquier validación que falle, incluida la del sha256)."""
     ensure_can_import(actor)
-    with storage.stage(BytesIO(data), max_bytes=MAX_UPLOAD, allowed=IMPORT_KINDS) as original:
+    with storage.stage(
+        BytesIO(data), max_bytes=MAX_UPLOAD, allowed=IMPORT_KINDS, allow_active_content=True
+    ) as original:
         plan = _confirm(db, actor, batch_id, data=data, decisions=decisions, today=today, original=original)
         original.keep()
     return plan

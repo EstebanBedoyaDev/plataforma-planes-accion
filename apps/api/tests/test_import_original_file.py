@@ -236,3 +236,13 @@ def test_real_files_pass_the_import_detector(file):
     from app.file_types import IMPORT_KINDS, detect
 
     detect(BytesIO((REAL / f"{file}.xlsx").read_bytes()), IMPORT_KINDS)
+
+
+def test_importer_still_accepts_excel_with_embedded_objects_and_controls(db, org, coord, storage_dir):
+    data = fb.xlsx_with_ole_and_activex(historic_xlsx(ROWS, department="SSO"))
+    lote = _preview(coord, org, data).json()["lote_id"]
+    assert _confirm(coord, lote, data).status_code == 201
+    db.expire_all()
+    batch = db.get(ImportBatch, lote)
+    assert batch.mime_type == XLSX_MIME
+    assert (storage_dir / batch.storage_key).read_bytes() == data

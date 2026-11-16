@@ -121,3 +121,59 @@ def as_xlsm(data: bytes) -> bytes:
             z.writestr(info, part)
         z.writestr("xl/vbaProject.bin", b"\xd0\xcf\x11\xe0fake")
     return out.getvalue()
+
+
+OLE_TYPE = '<Default Extension="bin" ContentType="application/vnd.openxmlformats-officedocument.oleObject"/>'
+ACTIVEX_TYPE = '<Override PartName="/xl/activeX/activeX1.xml" ContentType="application/vnd.ms-office.activeX+xml"/>'
+CTRLPROP_TYPE = (
+    '<Override PartName="/xl/ctrlProps/ctrlProp1.xml" ContentType="application/vnd.ms-excel.controlproperties+xml"/>'
+)
+XLSX_EMBED_TYPE = (
+    '<Default Extension="xlsx" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"/>'
+)
+XLSM_EMBED_TYPE = '<Default Extension="xlsm" ContentType="application/vnd.ms-excel.sheet.macroEnabled.12"/>'
+
+
+def with_parts(data: bytes, parts: dict[str, bytes], extra_types: str = "") -> bytes:
+    """Copia un OOXML añadiendo partes y declaraciones de tipo en [Content_Types].xml."""
+    src = zipfile.ZipFile(BytesIO(data))
+    out = BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for info in src.infolist():
+            part = src.read(info)
+            if info.filename == "[Content_Types].xml" and extra_types:
+                part = part.replace(b"</Types>", extra_types.encode() + b"</Types>")
+            z.writestr(info, part)
+        for name, content in parts.items():
+            z.writestr(name, content)
+    return out.getvalue()
+
+
+def docx_with_chart() -> bytes:
+    """Word con un gráfico: su hoja de datos va incrustada como .xlsx en word/embeddings/."""
+    return with_parts(
+        docx(),
+        {"word/charts/chart1.xml": b"<c:chartSpace/>", "word/embeddings/Microsoft_Excel_Worksheet.xlsx": xlsx()},
+        XLSX_EMBED_TYPE,
+    )
+
+
+def docx_with_embedded_xlsm() -> bytes:
+    return with_parts(docx(), {"word/embeddings/Microsoft_Excel_Macro-Enabled_Worksheet.xlsm": xlsm()}, XLSM_EMBED_TYPE)
+
+
+def xlsx_with_form_controls() -> bytes:
+    """Excel con controles de formulario comunes (casilla, lista): xl/ctrlProps, sin ActiveX."""
+    return with_parts(xlsx(), {"xl/ctrlProps/ctrlProp1.xml": b'<formControlPr objectType="CheckBox"/>'}, CTRLPROP_TYPE)
+
+
+def xlsx_with_ole_and_activex(data: bytes | None = None) -> bytes:
+    return with_parts(
+        data or xlsx(),
+        {
+            "xl/embeddings/oleObject1.bin": b"\xd0\xcf\x11\xe0fake",
+            "xl/activeX/activeX1.xml": b"<ax:ocx/>",
+            "xl/activeX/activeX1.bin": b"\xd0\xcf\x11\xe0fake",
+        },
+        OLE_TYPE + ACTIVEX_TYPE,
+    )

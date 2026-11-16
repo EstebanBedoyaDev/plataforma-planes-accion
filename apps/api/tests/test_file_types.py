@@ -82,12 +82,15 @@ def test_rejects_zip_bomb():
 
 
 def test_import_original_accepts_xlsx_and_xlsm_only():
-    assert _detect(fb.xlsx(), IMPORT_KINDS) == FileKind.XLSX
-    assert _detect(fb.xlsm(), IMPORT_KINDS) == FileKind.XLSM
-    assert _detect(fb.xlsx_with_vba(), IMPORT_KINDS) == FileKind.XLSM
+    def importer(data: bytes) -> FileKind:
+        return detect(BytesIO(data), IMPORT_KINDS, allow_active_content=True)
+
+    assert importer(fb.xlsx()) == FileKind.XLSX
+    assert importer(fb.xlsm()) == FileKind.XLSM
+    assert importer(fb.xlsx_with_vba()) == FileKind.XLSM
     for data in (fb.pdf(), fb.docx(), fb.docx(vba=True)):
         with pytest.raises(UnsupportedFile):
-            _detect(data, IMPORT_KINDS)
+            importer(data)
 
 
 def test_official_template_passes_the_import_detector():
@@ -130,3 +133,37 @@ def test_safe_display_name_is_cut_to_255_keeping_the_extension():
     name = safe_display_name("a" * 400 + ".pdf", FileKind.PDF)
     assert len(name) == 255
     assert name.endswith("a.pdf")
+
+
+# ---------- contenido activo: solo se rechaza en evidencias ----------
+
+ACTIVE = [
+    pytest.param(fb.docx(vba=True), id="docx-con-macros"),
+    pytest.param(fb.docx(extra_part="word/embeddings/oleObject1.bin"), id="docx-con-ole"),
+    pytest.param(fb.docx(extra_part="word/activeX/activeX1.bin"), id="docx-con-activex"),
+    pytest.param(fb.docx_with_embedded_xlsm(), id="docx-con-xlsm-incrustado"),
+    pytest.param(fb.xlsx_with_ole_and_activex(), id="xlsx-con-ole-y-activex"),
+    pytest.param(fb.xlsx_with_vba(), id="xlsx-con-macros"),
+]
+
+
+@pytest.mark.parametrize("data", ACTIVE)
+def test_active_content_message_says_to_save_as_pdf(data):
+    with pytest.raises(UnsupportedFile) as e:
+        _detect(data)
+    assert "guárdalo como PDF y súbelo de nuevo" in str(e.value)
+
+
+def test_word_with_a_chart_is_a_normal_document():
+    assert _detect(fb.docx_with_chart()) == FileKind.DOCX
+
+
+def test_excel_with_common_form_controls_is_a_normal_workbook():
+    assert _detect(fb.xlsx_with_form_controls()) == FileKind.XLSX
+
+
+def test_importer_accepts_embedded_objects_and_controls_as_a_plain_xlsx():
+    kw = {"allow_active_content": True}
+    assert detect(BytesIO(fb.xlsx_with_ole_and_activex()), IMPORT_KINDS, **kw) == FileKind.XLSX
+    assert detect(BytesIO(fb.xlsx_with_form_controls()), IMPORT_KINDS, **kw) == FileKind.XLSX
+    assert detect(BytesIO(fb.xlsx_with_vba()), IMPORT_KINDS, **kw) == FileKind.XLSM

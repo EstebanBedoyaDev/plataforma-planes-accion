@@ -163,11 +163,17 @@ se rechaza. Lo cambia solo un coordinador de planta (`app/domain/plans.py`, `app
   `completada` o `cancelada` no se sube. Subir no cambia el estado: después el responsable la **envía a revisión**
   (exige al menos una evidencia pendiente, §2.2).
 - **Tipos permitidos:** PDF, JPG/JPEG, PNG, Word `.docx` y Excel `.xlsx`. No se aceptan `.doc`/`.xls` antiguos,
-  archivos con macros (`.docm`/`.xlsm` o cualquier OOXML con `vbaProject.bin`), con objetos OLE incrustados o
-  ActiveX (pueden llevar un ejecutable), plantillas, ZIP, HTML, SVG, HEIC ni
+  archivos con macros (`.docm`/`.xlsm` o cualquier OOXML con `vbaProject.bin`), plantillas, ZIP, HTML, SVG, HEIC ni
   ejecutables. Los Office **protegidos con contraseña** tampoco (el archivo cifrado no es un OOXML legible). El tipo
   se decide por el **contenido** (firma del archivo; en OOXML, su estructura interna), nunca por la extensión ni por
   el Content-Type del navegador. Desde el celular, la cámara entrega JPEG.
+- **Contenido activo (decidido, 2026-11-15):** un Word o Excel con macros, **objetos OLE incrustados** (pueden
+  llevar un ejecutable) o **controles ActiveX**, o que incruste otro documento con macros (p. ej. un `.xlsm`), se
+  rechaza **como evidencia** con el mensaje "… guárdalo como PDF y súbelo de nuevo". **No** son contenido activo y se
+  aceptan: un Word con un gráfico (su hoja de datos va incrustada como `.xlsx` en `word/embeddings/`) y un Excel con
+  controles de formulario comunes (`xl/ctrlProps`). La regla es **solo para evidencias**: el Excel de un plan en el
+  importador (vista previa, confirmación y archivo original) se sigue aceptando con objetos incrustados, controles o
+  macros (§9). `detect(..., allow_active_content=True)` en `app/file_types.py` lo usa solo el importador.
 - **Tamaño:** máximo 10 MB por archivo (`EVIDENCE_MAX_MB`); un archivo vacío se rechaza; máximo **10 evidencias
   pendientes** por acción. El mismo archivo (mismo `sha256`) ya pendiente en la acción se rechaza (409 "Este archivo
   ya está adjunto a la acción"): un reintento con mala señal no duplica copias.

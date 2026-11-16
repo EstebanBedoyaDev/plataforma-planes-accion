@@ -167,7 +167,8 @@ def test_type_is_decided_by_content(db, org, login_as, storage_dir, data, name):
     a = _action(db, org, Status.EN_PROGRESO)
     r = _upload(login_as(org["resp"]), a.id, data=data, name=name, mime="application/pdf")
     assert r.status_code == 415
-    assert r.json()["detail"].startswith("Tipo de archivo no permitido")
+    detail = r.json()["detail"]  # genérico, o con la indicación de guardarlo como PDF si es contenido activo
+    assert detail.startswith("Tipo de archivo no permitido") or detail.endswith("guárdalo como PDF y súbelo de nuevo")
     assert name not in r.text
     assert _stored(storage_dir) == []
     assert db.scalars(select(Evidence)).all() == []
@@ -574,3 +575,18 @@ def test_small_bodies_and_empty_posts_still_work(db, org, login_as):
     client = login_as(org["resp"])
     assert client.post(f"/api/v1/actions/{a.id}/transicion", json={"destino": "en_progreso"}).status_code == 200
     assert client.post("/api/v1/auth/logout").status_code in (200, 204)
+
+
+def test_word_with_embedded_object_is_rejected_with_the_pdf_hint(db, org, login_as, storage_dir):
+    a = _action(db, org, Status.EN_PROGRESO)
+    r = _upload(
+        login_as(org["resp"]), a.id, data=fb.docx(extra_part="word/embeddings/oleObject1.bin"), name="acta.docx"
+    )
+    assert r.status_code == 415
+    assert "guárdalo como PDF y súbelo de nuevo" in r.json()["detail"]
+    assert _stored(storage_dir) == []
+
+
+def test_word_with_a_chart_is_accepted(db, org, login_as):
+    a = _action(db, org, Status.EN_PROGRESO)
+    assert _upload(login_as(org["resp"]), a.id, data=fb.docx_with_chart(), name="informe.docx").status_code == 201
