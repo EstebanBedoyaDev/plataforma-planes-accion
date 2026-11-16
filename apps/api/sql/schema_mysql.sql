@@ -209,10 +209,14 @@ CREATE TABLE import_batches (
 	created_by INTEGER, 
 	created_at DATETIME NOT NULL DEFAULT (now()), 
 	resolved_at DATETIME, 
+	storage_key VARCHAR(36), 
+	size_bytes INTEGER, 
+	mime_type VARCHAR(120), 
 	CONSTRAINT pk_import_batches PRIMARY KEY (id), 
 	CONSTRAINT fk_import_batches_department_id_departments FOREIGN KEY(department_id) REFERENCES departments (id), 
 	CONSTRAINT fk_import_batches_plan_id_plans FOREIGN KEY(plan_id) REFERENCES plans (id), 
-	CONSTRAINT fk_import_batches_created_by_users FOREIGN KEY(created_by) REFERENCES users (id)
+	CONSTRAINT fk_import_batches_created_by_users FOREIGN KEY(created_by) REFERENCES users (id), 
+	CONSTRAINT uq_import_batches_storage_key UNIQUE (storage_key)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE INDEX ix_import_batches_sha256 ON import_batches (sha256);

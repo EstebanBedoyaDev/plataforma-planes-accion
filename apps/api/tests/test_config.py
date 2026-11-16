@@ -1,11 +1,13 @@
 import logging
 from datetime import UTC, date, datetime
+from pathlib import Path
 
 import pytest
 from freezegun import freeze_time
 from pydantic import ValidationError
 
 from app.config import (
+    API_DIR,
     DEV_DATABASE_URL,
     DEV_PUBLIC_URL,
     Settings,
@@ -25,6 +27,8 @@ ENV_VARS = (
     "LOGIN_MAX_ATTEMPTS_PER_IP",
     "LOGIN_TRUSTED_NETWORKS",
     "TRUSTED_PROXIES",
+    "STORAGE_DIR",
+    "EVIDENCE_MAX_MB",
 )
 KEY = "k" * 40
 
@@ -108,6 +112,7 @@ def test_production_ok_with_all_values(clean_env):
     clean_env.setenv("ENV", "production")
     clean_env.setenv("DATABASE_URL", "mysql+pymysql://u:p@db:3306/x")
     clean_env.setenv("PUBLIC_URL", "https://planes.example.com/")
+    clean_env.setenv("STORAGE_DIR", "/srv/planes/storage")
     clean_env.setenv("SECRET_KEY", "s" * 40)
     s = _settings()
     assert s.env == "production"
@@ -169,6 +174,7 @@ def test_production_without_trusted_proxies_starts_with_warning(clean_env, caplo
     clean_env.setenv("ENV", "production")
     clean_env.setenv("DATABASE_URL", "mysql+pymysql://u:p@db:3306/x")
     clean_env.setenv("PUBLIC_URL", "https://planes.example.com")
+    clean_env.setenv("STORAGE_DIR", "/srv/planes/storage")
     s = _settings()  # arranca igual
     assert any("TRUSTED_PROXIES" in w for w in deployment_warnings(s))
     clean_env.setenv("TRUSTED_PROXIES", "10.9.0.1")
@@ -183,8 +189,68 @@ def test_startup_logs_deployment_warnings(clean_env, caplog):
     clean_env.setenv("ENV", "production")
     clean_env.setenv("DATABASE_URL", "mysql+pymysql://u:p@db:3306/x")
     clean_env.setenv("PUBLIC_URL", "https://planes.example.com")
+    clean_env.setenv("STORAGE_DIR", "/srv/planes/storage")
     from app.main import log_deployment_warnings
 
     with caplog.at_level(logging.WARNING, logger="app"):
         log_deployment_warnings()
     assert any("TRUSTED_PROXIES" in r.getMessage() and r.levelno == logging.WARNING for r in caplog.records)
+
+
+# ---------- almacenamiento de archivos (§2.4) ----------
+
+
+def test_storage_defaults_for_development(clean_env):
+    s = _settings()
+    assert s.storage_path == API_DIR / "storage"  # ignorado por git
+    assert s.evidence_max_mb == 10
+    assert s.evidence_max_bytes == 10 * 1024 * 1024
+    assert s.evidence_max_pending == 10
+
+
+def _production(clean_env):
+    clean_env.setenv("ENV", "production")
+    clean_env.setenv("DATABASE_URL", "mysql+pymysql://u:p@db:3306/x")
+    clean_env.setenv("PUBLIC_URL", "https://planes.example.com")
+
+
+def test_production_requires_storage_dir(clean_env):
+    _production(clean_env)
+    with pytest.raises(ValidationError, match="STORAGE_DIR"):
+        _settings()
+
+
+def test_production_requires_an_absolute_storage_dir(clean_env):
+    _production(clean_env)
+    clean_env.setenv("STORAGE_DIR", "storage")
+    with pytest.raises(ValidationError, match="STORAGE_DIR.*absoluta"):
+        _settings()
+
+
+def test_production_with_storage_dir(clean_env):
+    _production(clean_env)
+    clean_env.setenv("STORAGE_DIR", "/srv/planes/storage")
+    clean_env.setenv("EVIDENCE_MAX_MB", "5")
+    s = _settings()
+    assert s.storage_path == Path("/srv/planes/storage")
+    assert s.evidence_max_bytes == 5 * 1024 * 1024
+
+
+@pytest.mark.parametrize("value", ["0", "101"])
+def test_evidence_max_mb_is_bounded(clean_env, value):
+    clean_env.setenv("EVIDENCE_MAX_MB", value)
+    with pytest.raises(ValidationError):
+        _settings()
+
+
+def test_empty_storage_dir_means_the_development_default(clean_env):
+    clean_env.setenv("STORAGE_DIR", "")
+    assert _settings().storage_path == API_DIR / "storage"
+
+
+def test_plant_date_converts_utc_to_the_plant_zone(clean_env):
+    from app.config import plant_date
+
+    clean_env.setenv("PLANT_TZ", "America/Guatemala")  # UTC-6
+    assert plant_date(datetime(2026, 11, 15, 3, 0, tzinfo=UTC).replace(tzinfo=None)) == date(2026, 11, 14)
+    assert plant_date(datetime(2026, 11, 15, 12, 0, tzinfo=UTC).replace(tzinfo=None)) == date(2026, 11, 15)

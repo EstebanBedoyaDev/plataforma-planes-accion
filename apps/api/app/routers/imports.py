@@ -18,7 +18,7 @@ from app.services import imports as service
 
 router = APIRouter(prefix="/api/v1/imports", tags=["importador"])
 
-MAX_UPLOAD = 10 * 1024 * 1024
+MAX_UPLOAD = service.MAX_UPLOAD
 MAX_REQUEST = MAX_UPLOAD + 512 * 1024  # el archivo más el resto del formulario multipart
 TOO_LARGE = "Archivo demasiado grande (máx. 10 MB)"
 EXTENSIONS = (".xlsx", ".xlsm")

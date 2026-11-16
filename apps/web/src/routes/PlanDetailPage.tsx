@@ -1,13 +1,14 @@
 import { Anchor, Button, Group, Loader, Modal, Select, Stack, Text, Title } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
 import { useMemo, useState } from 'react'
-import { Link, useOutletContext, useParams } from 'react-router'
+import { Link, useOutletContext, useParams, useSearchParams } from 'react-router'
 
 import { ApiError } from '../api'
 import type { Me } from '../auth'
 import { ActionForm } from '../components/ActionForm'
 import { ActionCard, ActionDetail, ActionTable } from '../components/ActionViews'
 import { ErrorAlert } from '../components/ConflictDetails'
+import { originalFilePath, useDownload } from '../evidences'
 import { IndicatorCards } from '../components/IndicatorCards'
 import { NoAccess } from '../components/NoAccess'
 import { PlanForm } from '../components/PlanForm'
@@ -25,7 +26,17 @@ export function PlanDetailPage() {
   const id = Number(useParams().id)
   const plan = usePlan(id)
   const fullScreen = useMediaQuery('(max-width: 36em)')
-  const [viewing, setViewing] = useState<number | null>(null)
+  // `?accion=ID` abre esa acción (enlace desde "Por revisar" y "Mis acciones abiertas")
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [viewing, setViewingState] = useState<number | null>(() => {
+    const fromUrl = Number(searchParams.get('accion'))
+    return Number.isInteger(fromUrl) && fromUrl > 0 ? fromUrl : null
+  })
+  const setViewing = (actionId: number | null) => {
+    setViewingState(actionId)
+    if (actionId === null && searchParams.has('accion')) setSearchParams({}, { replace: true })
+  }
+  const download = useDownload()
   const [editing, setEditing] = useState<number | 'new' | null>(null)
   const [editingPlan, setEditingPlan] = useState(false)
   const [condition, setCondition] = useState<string | null>(null)
@@ -75,6 +86,16 @@ export function PlanDetailPage() {
           </Text>
         </Stack>
         <Group gap="xs">
+          {p.archivo_original_descargable && (
+            <Button
+              size="sm"
+              variant="default"
+              loading={download.isPending}
+              onClick={() => download.mutate({ path: originalFilePath(p.id) })}
+            >
+              Descargar archivo original
+            </Button>
+          )}
           {p.editable && (
             <Button size="sm" variant="default" onClick={() => setEditingPlan(true)}>
               Editar plan
@@ -83,6 +104,7 @@ export function PlanDetailPage() {
           <PlanStatusButtons plan={p} />
         </Group>
       </Group>
+      {download.isError && <ErrorAlert error={download.error} />}
       <IndicatorCards ind={p.indicadores} cutoff={formatCutoff(p.hoy_planta)} />
 
       {p.estado === 'borrador' && (

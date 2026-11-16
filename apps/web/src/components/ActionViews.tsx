@@ -14,6 +14,7 @@ import {
 import type { Action, ActionWithPlan } from '../plans'
 import { ActionStatusButtons } from './ActionStatusButtons'
 import { ConditionBadge } from './ConditionBadge'
+import { EvidenceSection } from './EvidenceSection'
 import { ProgressBar, ProgressControl } from './ProgressControl'
 
 /** Estado de la acción (lo registra una persona). La condición la calcula la API (ConditionBadge). */
@@ -38,7 +39,8 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-/** Todos los campos de una acción, su avance y sus cambios de estado (para el modal de detalle). */
+/** Todos los campos de una acción, sus evidencias, su avance y sus cambios de estado (modal de detalle): quien
+ * aprueba tiene la evidencia a la vista antes de los botones de aprobar o rechazar. */
 export function ActionDetail({ action, onEdit }: { action: Action; onEdit?: () => void }) {
   const rescheduled = action.fecha_limite !== action.fecha_limite_original
   return (
@@ -69,6 +71,8 @@ export function ActionDetail({ action, onEdit }: { action: Action; onEdit?: () =
         {action.fecha_envio && <Field label="Enviada a revisión">{formatDate(action.fecha_envio)}</Field>}
         {action.fecha_cierre && <Field label="Completada">{formatDate(action.fecha_cierre)}</Field>}
       </Group>
+      <Divider />
+      <EvidenceSection action={action} />
       <Divider />
       <Text size="xs" c="dimmed" fw={500}>
         Avance
@@ -184,10 +188,18 @@ export function ActionCard({ action, onOpen }: { action: Action | ActionWithPlan
         <ExpectedProgress action={action} />
         <Group justify="space-between" gap="xs">
           <ActionStatusButtons action={action} />
-          {onOpen && (
+          {onOpen ? (
             <Button size="xs" variant="subtle" onClick={onOpen}>
               Ver detalle
             </Button>
+          ) : (
+            plan && (
+              <Button size="xs" variant="subtle" component={Link} to={`/planes/${plan.id}?accion=${action.id}`}>
+                {action.evidencias.length
+                  ? `Ver detalle y evidencias (${action.evidencias.length})`
+                  : 'Ver detalle'}
+              </Button>
+            )
           )}
         </Group>
       </Stack>

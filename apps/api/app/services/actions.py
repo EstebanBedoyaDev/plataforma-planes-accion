@@ -19,7 +19,8 @@ de las suyas. Cada cambio deja diff en audit_log. Las acciones no se borran: se 
 
 Orden de bloqueos: plan -> candidato a responsable (usuario y membresías) -> acción -> sus evidencias. Es
 compatible con el de users.py (usuario -> sus acciones) y con el de plans.py / departments.py (departamento -> plan
--> acciones). La subida de evidencias (S4) debe bloquear plan -> acción antes de insertar.
+-> acciones). La subida y el retiro de evidencias (app/services/evidences.py) siguen el mismo orden: plan -> acción
+-> sus evidencias.
 """
 
 from collections.abc import Iterable, Mapping
@@ -150,6 +151,36 @@ class Caps:
     editable: bool  # campos y responsable (`update`)
     avance_editable: bool  # `update_progress`
     responsable_editable: bool  # además, no en revisión (§2.2)
+    evidencia_subible: bool = False  # `can_upload_evidence` (§2.4)
+    evidencias: tuple["EvidenceView", ...] = ()
+
+
+@dataclass(frozen=True)
+class EvidenceView:
+    """Una evidencia con lo que el actor puede hacer con ella. Sin `descargable`, la API no muestra el nombre del
+    archivo, quién la subió ni el comentario de revisión (§2.4: mínimo necesario)."""
+
+    evidence: Evidence
+    descargable: bool
+    retirable: bool
+
+
+def evidence_view(a: p.Actor, actor: User, plan: Plan, action: Action, ev: Evidence) -> EvidenceView:
+    uploader, own = ev.uploaded_by == actor.id, action.responsible_id == actor.id
+    return EvidenceView(
+        evidence=ev,
+        descargable=p.can_download_evidence(
+            a, department_id=plan.department_id, actor_is_responsible=own, actor_is_uploader=uploader
+        ),
+        retirable=p.can_withdraw_evidence(
+            a,
+            department_id=plan.department_id,
+            actor_is_uploader=uploader,
+            review_status=ev.review_status,
+            action_status=action.status,
+            plan_status=plan.status,
+        ),
+    )
 
 
 def capabilities(db: Session, actor: User, actions: Iterable[Action]) -> dict[int, Caps]:
@@ -159,16 +190,19 @@ def capabilities(db: Session, actor: User, actions: Iterable[Action]) -> dict[in
     coord = p.is_plant_coordinator(a)
     pending: set[int] = set()
     uploaded: set[int] = set()
+    by_action: dict[int, list[Evidence]] = {}
     if actions:
-        for action_id, uploader, review in db.execute(
-            select(Evidence.action_id, Evidence.uploaded_by, Evidence.review_status).where(
-                Evidence.action_id.in_([x.id for x in actions])
-            )
+        for ev in db.scalars(
+            select(Evidence)
+            .where(Evidence.action_id.in_([x.id for x in actions]))
+            .options(joinedload(Evidence.uploader), joinedload(Evidence.reviewer))
+            .order_by(Evidence.id)
         ):
-            if review == "pendiente":
-                pending.add(action_id)
-            if uploader == actor.id:
-                uploaded.add(action_id)
+            by_action.setdefault(ev.action_id, []).append(ev)
+            if ev.review_status == "pendiente":
+                pending.add(ev.action_id)
+            if ev.uploaded_by == actor.id:
+                uploaded.add(ev.action_id)
     out: dict[int, Caps] = {}
     for action in actions:
         plan, own = action.plan, action.responsible_id == actor.id
@@ -192,6 +226,14 @@ def capabilities(db: Session, actor: User, actions: Iterable[Action]) -> dict[in
             editable=editable,
             avance_editable=visible and not frozen and p.can_update_progress(a, actor_is_responsible=own),
             responsable_editable=editable and action.status != Status.EN_REVISION,
+            evidencia_subible=p.can_upload_evidence(
+                a,
+                department_id=plan.department_id,
+                actor_is_responsible=own,
+                action_status=action.status,
+                plan_status=plan.status,
+            ),
+            evidencias=tuple(evidence_view(a, actor, plan, action, ev) for ev in by_action.get(action.id, [])),
         )
     return out
 

@@ -39,6 +39,7 @@ import openpyxl
 from openpyxl.utils import column_index_from_string
 
 from app.domain.condition import DEFAULT_WARN_DAYS, ActionDates, Status, compute_compliance, compute_condition
+from app.ooxml import ZipTooLarge, check_zip_bomb
 
 
 class ColumnProfile(StrEnum):
@@ -87,7 +88,6 @@ TEMPLATE_PATH = Path(__file__).resolve().parent / "plantilla_plan_accion.xlsx"
 
 MAX_ACTIONS = 2000  # filas de acciones con datos
 MAX_NAME_LEN = 160  # responsable: largo de responsible_aliases.alias_normalized
-MAX_UNZIPPED = 100 * 1024 * 1024  # suma descomprimida del .xlsx (openpyxl carga sharedStrings y estilos enteros)
 MAX_COLS = 1000  # dos años de columnas diarias + las fijas
 HEADER_SEARCH_ROWS = 40
 EMPTY_RUN_STOP = 200  # filas vacías seguidas tras las que se deja de leer (formato sin datos)
@@ -273,13 +273,14 @@ def _find_header(rows: list[tuple[Any, ...]]) -> tuple[int, bool] | None:
 
 
 def _check_zip(data: bytes) -> None:
-    """Rechaza una bomba zip antes de que openpyxl descomprima nada."""
+    """Rechaza una bomba zip antes de que openpyxl descomprima nada (app/ooxml.py, compartido con las evidencias)."""
     try:
-        total = sum(i.file_size for i in zipfile.ZipFile(BytesIO(data)).infolist())
+        with zipfile.ZipFile(BytesIO(data)) as zf:
+            check_zip_bomb(zf)
+    except ZipTooLarge as e:
+        raise ImportError_("El archivo descomprimido es demasiado grande (máx. 100 MB): no se puede importar.") from e
     except Exception as e:
         raise ImportError_("No se pudo abrir el archivo: no es un Excel .xlsx válido.") from e
-    if total > MAX_UNZIPPED:
-        raise ImportError_("El archivo descomprimido es demasiado grande (máx. 100 MB): no se puede importar.")
 
 
 def _open_workbook(data: bytes, *, data_only: bool) -> Any:

@@ -130,15 +130,30 @@ rechaza:
   - Confirmación transaccional que reanaliza el archivo (mismo `sha256`); aviso de duplicado con enlace y
     aceptación explícita en `audit_log`; filas omitidas con aceptación explícita; descarte sin rastro.
   - Lectura acotada (defusedxml, streaming, 2.000 acciones, 1.000 columnas). Pantalla `/importar`.
-- **Fase 5 — evidencias y archivo original.** El almacenamiento seguro de archivos (UUID en disco, MIME/tamaño,
-  endpoint autorizado) se construye aquí y también adjunta el archivo original de las importaciones de la fase 4. El
-  archivo original lo descargan solo los coordinadores de planta (el admin no) y cada descarga queda en
-  `audit_log`. Aprobación de acciones del coordinador de planta por otro coordinador de planta; quien subió cualquier
-  evidencia de la acción (en cualquier ciclo, incluidas las rechazadas) no la aprueba ni la rechaza.
+- **Fase 5 — evidencias y archivo original.** Hecha (ver `docs/demos/2026-11-15-fase-5.md` y reglas-negocio §2.4
+  y §9):
+  - Almacenamiento (`app/storage.py`): UUID sin extensión bajo `STORAGE_DIR` (0700/0600), lectura por trozos con
+    tope, sha256, temporal y renombre; archivo antes que la fila (se borra si la transacción falla).
+  - Tipo por contenido (`app/file_types.py`): PDF, JPG, PNG, `.docx` y `.xlsx` sin macros; nombre visible saneado.
+  - Evidencias (`app/services/evidences.py`): sube el responsable (plan activo, acción pendiente o en progreso),
+    máx. 10 MB y 10 pendientes, sin archivos repetidos; descargan coordinadores de planta, responsable, quien subió
+    y jefe (siempre que vean el departamento; el admin nunca); retira quien subió antes de enviarla a revisión.
+    Descargas en `audit_log`, nunca el nombre del archivo.
+  - Archivo original de cada importación confirmada, descargable solo por coordinadores de planta.
+  - Tope de cuerpo de 1 MB para toda petición (mayor solo en las dos subidas); chunked sin `Content-Length` → 411.
+  - Web: evidencias en el detalle de la acción (cámara o archivo, progreso), enlace directo desde "Por revisar",
+    botón "Descargar archivo original".
 - **Fase 7 — alertas.** Correo por Gmail (cuenta dedicada con contraseña de aplicación). Avisos a los días de
   aviso del departamento (15 por defecto) y un correo adicional a 3 días (no cambia la condición). Resumen semanal con la propuesta por
   defecto (jefe y coordinadores de planta) mientras el cliente no diga otra cosa.
 - **Fase 8 — despliegue y datos reales.** Hosting a decidir en esta fase; falta escribir `docs/despliegue.md`. Carga de usuarios, departamentos y jefes reales (ver "Datos para el despliegue").
+  - Pendientes de la fase 5: incluir `STORAGE_DIR` en los respaldos (junto con la BD: un respaldo de solo una de
+    las dos deja filas sin archivo o archivos sin fila) y fijar en el proxy el tope de cuerpo (al menos
+    `EVIDENCE_MAX_MB` + 0,5 MB en las subidas; 1 MB en el resto), además del de la aplicación.
+  - `STORAGE_DIR` debe pertenecer al usuario del servicio de la API: la app le aplica `chmod 0700` en cada acceso y,
+    si la carpeta no es suya, las descargas responden 500 (y las subidas, 503 "No se pudo guardar el archivo").
+  - Limpieza periódica (job diario) de temporales `STORAGE_DIR/.tmp/*.part` que deja un proceso caído a mitad de
+    una subida, y de archivos huérfanos (sin fila) por un borrado fallido tras retirar una evidencia.
 
 ## Definición de MVP para el piloto
 RH y SSO usando la plataforma 4 semanas en paralelo al Excel; al final, el Excel se congela.
@@ -148,6 +163,13 @@ Cada una con la propuesta por defecto con la que se trabaja mientras el cliente 
 1. **Suplente del coordinador de planta:** ¿quién es? Propuesta: el cliente nombra a una persona; hasta entonces
    se trabaja con un suplente ficticio.
 2. **Resumen semanal por departamento:** propuesta, al **jefe del departamento y al coordinador de planta**.
+3. **Conservación de evidencias y archivos originales:** ¿cuánto tiempo se guardan? Propuesta: sin borrado
+   automático hasta que el cliente fije el plazo.
+4. **¿Gerencia abre las evidencias?** Propuesta: no; ve cuántas hay, su fecha y su estado (mínimo necesario).
+
+## Pendientes sin fase
+- Mostrar en la acción el **historial de motivos** (rechazo, cancelación, reapertura, cambio de fecha límite): hoy se
+  guardan (`comments`, diff de `audit_log`) pero no se ven en ninguna pantalla.
 
 ## Datos para el despliegue (fase 8)
 Hasta el despliegue se trabaja con usuarios y correos ficticios; en la fase 8 se cargan los datos reales:

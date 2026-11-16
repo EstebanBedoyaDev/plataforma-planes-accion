@@ -7,6 +7,7 @@ import pytest
 from app.domain import permissions as p
 from app.domain.condition import Status as S
 from app.domain.permissions import Actor, DeptRole, GlobalRole
+from app.domain.plans import PlanStatus as P
 from app.domain.workflow import TransitionError, check_transition
 
 RH, SSO, CAL = 1, 2, 3
@@ -282,6 +283,20 @@ BOOL_CHECKS = {
     "can_view_all_departments": p.can_view_all_departments,
     "can_edit_action": lambda a: p.can_edit_action(a, actor_is_responsible=False),
     "can_update_progress": lambda a: p.can_update_progress(a, actor_is_responsible=True),
+    "can_upload_evidence": lambda a: p.can_upload_evidence(
+        a, department_id=SSO, actor_is_responsible=True, action_status=S.EN_PROGRESO, plan_status=P.ACTIVO
+    ),
+    "can_download_evidence": lambda a: p.can_download_evidence(
+        a, department_id=SSO, actor_is_responsible=False, actor_is_uploader=False
+    ),
+    "can_withdraw_evidence": lambda a: p.can_withdraw_evidence(
+        a,
+        department_id=SSO,
+        actor_is_uploader=True,
+        review_status="pendiente",
+        action_status=S.EN_PROGRESO,
+        plan_status=P.ACTIVO,
+    ),
 }
 STRONG_ACTORS = {
     "admin": Actor(GlobalRole.ADMIN, {SSO: DeptRole.JEFE}),
@@ -365,3 +380,92 @@ def test_can_view_all_departments(actor, expected):
     assert p.can_view_all_departments(actor) is expected
     if expected:  # quien ve el total de planta ve cada departamento
         assert all(p.can_view_department(actor, d) for d in (RH, SSO, CAL))
+
+
+# ---------- Evidencias (§2.4) ----------
+
+OPEN_FOR_EVIDENCE = (S.PENDIENTE, S.EN_PROGRESO)
+
+
+@pytest.mark.parametrize("plan_status", list(P))
+@pytest.mark.parametrize("action_status", list(S))
+def test_only_the_responsible_uploads_while_open_in_an_active_plan(action_status, plan_status):
+    expected = action_status in OPEN_FOR_EVIDENCE and plan_status == P.ACTIVO
+    for actor in (RESP_SSO, JEFE_SSO, COORD):  # el coordinador, cuando es el responsable
+        assert (
+            p.can_upload_evidence(
+                actor,
+                department_id=SSO,
+                actor_is_responsible=True,
+                action_status=action_status,
+                plan_status=plan_status,
+            )
+            is expected
+        )
+
+
+@cases(dict.fromkeys(ALL_ACTORS, False))
+def test_nobody_uploads_to_someone_elses_action(actor, expected):
+    """Ni el aprobador ni el jefe suben evidencia de una acción de otro."""
+    assert (
+        p.can_upload_evidence(
+            actor, department_id=SSO, actor_is_responsible=False, action_status=S.EN_PROGRESO, plan_status=P.ACTIVO
+        )
+        is expected
+    )
+
+
+@cases(
+    {
+        "admin": False,
+        "admin_consulta_rh": False,
+        "coord": True,
+        "gerencia": False,  # ve cuántas hay, su fecha y estado; no el archivo (§2.1)
+        "jefe_sso": True,
+        "consulta_sso": False,
+        "resp_sso": False,  # miembro, pero no es el responsable ni la subió
+        "sin_dpto": False,
+    }
+)
+def test_who_downloads_an_evidence_by_role(actor, expected):
+    assert p.can_download_evidence(actor, department_id=SSO, actor_is_responsible=False, actor_is_uploader=False) is (
+        expected
+    )
+
+
+def test_responsible_and_uploader_download_while_they_see_the_department():
+    for flags in (
+        {"actor_is_responsible": True, "actor_is_uploader": False},
+        {"actor_is_responsible": False, "actor_is_uploader": True},
+    ):
+        assert p.can_download_evidence(RESP_SSO, department_id=SSO, **flags)
+        assert p.can_download_evidence(CONSULTA_SSO, department_id=SSO, **flags)
+        # Perdió la membresía (p. ej. acción cerrada y luego lo sacaron del departamento): ya no descarga.
+        assert not p.can_download_evidence(SIN_DPTO, department_id=SSO, **flags)
+        assert not p.can_download_evidence(RESP_SSO, department_id=RH, **flags)
+
+
+@pytest.mark.parametrize("role", list(DeptRole))
+def test_admin_never_downloads_evidence_even_if_listed_as_uploader_or_responsible(role):
+    admin = Actor(GlobalRole.ADMIN, {SSO: role})
+    assert not p.can_download_evidence(admin, department_id=SSO, actor_is_responsible=True, actor_is_uploader=True)
+
+
+@pytest.mark.parametrize("plan_status", list(P))
+@pytest.mark.parametrize("action_status", list(S))
+@pytest.mark.parametrize("review_status", ["pendiente", "aprobada", "rechazada"])
+def test_uploader_withdraws_only_pending_evidence_before_review(review_status, action_status, plan_status):
+    expected = review_status == "pendiente" and action_status in OPEN_FOR_EVIDENCE and plan_status == P.ACTIVO
+    kw = {"review_status": review_status, "action_status": action_status, "plan_status": plan_status}
+    assert p.can_withdraw_evidence(RESP_SSO, department_id=SSO, actor_is_uploader=True, **kw) is expected
+
+
+@cases(dict.fromkeys(ALL_ACTORS, False))
+def test_only_the_uploader_withdraws(actor, expected):
+    kw = {"review_status": "pendiente", "action_status": S.EN_PROGRESO, "plan_status": P.ACTIVO}
+    assert p.can_withdraw_evidence(actor, department_id=SSO, actor_is_uploader=False, **kw) is expected
+
+
+def test_uploader_who_no_longer_sees_the_department_does_not_withdraw():
+    kw = {"review_status": "pendiente", "action_status": S.EN_PROGRESO, "plan_status": P.ACTIVO}
+    assert not p.can_withdraw_evidence(SIN_DPTO, department_id=SSO, actor_is_uploader=True, **kw)

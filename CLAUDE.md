@@ -58,15 +58,19 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
   (`app/services/indicators.py`, `app/routers/indicators.py`; "hoy" por `Depends(plant_today_dep)`, que los tests
   fijan con `fixed_today`), importador permanente (`app/importers/excel_plan.py`, `app/services/imports.py`,
   `app/routers/imports.py`: vista previa por departamento → confirmación transaccional; plantilla oficial
-  `app/importers/plantilla_plan_accion.xlsx`, `make template`), `make seed` (`app/cli/seed.py`) y en `apps/web`: login,
+  `app/importers/plantilla_plan_accion.xlsx`, `make template`), evidencias y archivo original (`app/storage.py`,
+  `app/file_types.py`, `app/ooxml.py`, `app/services/evidences.py`, `app/routers/evidences.py`; descarga del original
+  en `GET /plans/{id}/archivo-original`), `make seed` (`app/cli/seed.py`) y en `apps/web`: login,
   ruta protegida, menú, departamentos, usuarios, `/invitacion`, planes (`/planes`, `/planes/:id`: lista, detalle,
-  formularios, cambios de estado, chips de condición y tarjetas KPI), `/indicadores`, `/importar` (tres pasos) e inicio con "Por revisar" y
-  "Mis acciones abiertas". `sql/schema_mysql.sql` es solo referencia.
+  formularios, cambios de estado, chips de condición, tarjetas KPI y evidencias en el detalle de la acción),
+  `/indicadores`, `/importar` (tres pasos) e inicio con "Por revisar" y "Mis acciones abiertas" (enlazan a
+  `/planes/:id?accion=:id`). `sql/schema_mysql.sql` es solo referencia.
 - El rol `coordinador_planta` se muestra al usuario como **"Aprobador"** (`labels.ts` y mensajes de la API); el
   código, la API y la BD conservan `coordinador_planta`. Crear acciones: `can_create_action` (coordinador de planta
   o jefe del departamento del plan); editarlas sigue en `can_edit_action`; planes e importación, `can_manage_plans`.
 - Frontend sin reglas de permisos propias: el menú y los botones salen de `permisos` de `/auth/me`, de
-  `gestionable` de cada usuario y de `transiciones_disponibles`/`editable` de planes y acciones (calculados con `permissions.py`); la UI solo oculta. Códigos internos (roles,
+  `gestionable` de cada usuario, de `transiciones_disponibles`/`editable` de planes y acciones y de
+  `evidencia_subible`/`descargable`/`retirable`/`archivo_original_descargable` (calculados con `permissions.py`); la UI solo oculta. Códigos internos (roles,
   estados) siempre con etiquetas de `apps/web/src/labels.ts`; errores con `ErrorAlert` (409 con su lista) y
   `fieldErrors` (422 por campo).
 - `SECRET_KEY` es obligatoria en TODO entorno (mín. 32): nunca una clave fija de respaldo (`ENV` vale
@@ -94,7 +98,11 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
   cualquier otro `ValueError` sale como "Valor no válido". Errores de servicio (`Invalid` incluido, también 422) y
   del importador siguen como `{"detail": ...}`: no todo 422 trae `errores`. Formularios: marcar campos con
   `ApiError.errores` (`apps/web/src/api.ts`).
-- Evidencias: nombre en disco = UUID, validar MIME y tamaño, servir solo por endpoint autorizado.
+- Evidencias y archivos subidos (reglas-negocio §2.4): nombre en disco = UUID bajo `STORAGE_DIR` (obligatoria y
+  absoluta con `ENV=production`; en desarrollo `apps/api/storage/`); tipo por contenido (`file_types.detect`, nunca
+  extensión ni Content-Type); tope `EVIDENCE_MAX_MB`; siempre `storage.stage(...)` como `with` y `keep()` después del
+  commit; servir solo por endpoint autorizado (`attachment`, `nosniff`, `no-store`). El nombre original nunca va a
+  logs ni a `audit_log`. Los tests nunca tocan el storage real (fixture autouse `storage_dir`).
 - Datos personales (salud, maternidad): mínimo necesario, nunca en logs ni en correos.
 
 ## Definición de terminado

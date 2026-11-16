@@ -123,3 +123,79 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!res.ok) throw await toApiError(res)
   return (res.status === 204 ? undefined : await res.json()) as T
 }
+
+/**
+ * Subida multipart con progreso (fetch no informa el progreso de subida). Mismos errores que `api`.
+ * `onProgress` recibe 0..1.
+ */
+export function uploadWithProgress<T>(path: string, body: FormData, onProgress: (ratio: number) => void): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', path)
+    xhr.withCredentials = true
+    xhr.setRequestHeader('Accept', 'application/json')
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && e.total > 0) onProgress(e.loaded / e.total)
+    }
+    xhr.onerror = () => reject(new ApiError(0, FALLBACK_ERROR))
+    xhr.onabort = () => reject(new ApiError(0, FALLBACK_ERROR))
+    xhr.onload = () => {
+      const res = new Response(xhr.responseText || null, {
+        status: xhr.status,
+        headers: { 'Content-Type': 'application/json' },
+      })
+      if (xhr.status >= 200 && xhr.status < 300) {
+        if (xhr.status === 204) {
+          resolve(undefined as T)
+          return
+        }
+        try {
+          resolve(JSON.parse(xhr.responseText) as T)
+        } catch {
+          reject(new ApiError(xhr.status, FALLBACK_ERROR)) // 2xx sin JSON: nunca dejar la promesa colgada
+        }
+      } else {
+        void toApiError(res).then(reject)
+      }
+    }
+    xhr.send(body)
+  })
+}
+
+/** Nombre del archivo en `Content-Disposition` (`filename*=utf-8''…` o `filename="…"`). */
+function dispositionName(header: string | null): string | null {
+  if (!header) return null
+  const star = /filename\*=(?:UTF-8|utf-8)''([^;]+)/.exec(header)
+  if (star) {
+    try {
+      return decodeURIComponent(star[1])
+    } catch {
+      return null
+    }
+  }
+  const plain = /filename="([^"]+)"/.exec(header)
+  return plain ? plain[1] : null
+}
+
+/**
+ * Descarga autorizada (evidencias, archivo original): con la sesión, y los errores como `ApiError` para mostrarlos
+ * con ErrorAlert en vez de abrir una página con JSON.
+ */
+export async function downloadFile(path: string, fallbackName = 'archivo'): Promise<void> {
+  let res: Response
+  try {
+    res = await fetch(path, { credentials: 'same-origin' })
+  } catch {
+    throw new ApiError(0, FALLBACK_ERROR)
+  }
+  if (!res.ok) throw await toApiError(res)
+  const blob = await res.blob()
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = dispositionName(res.headers.get('Content-Disposition')) ?? fallbackName
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}

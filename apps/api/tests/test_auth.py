@@ -291,6 +291,7 @@ def test_cookie_is_secure_in_production(db, user, monkeypatch):
     monkeypatch.setenv("ENV", "production")
     monkeypatch.setenv("DATABASE_URL", "mysql+pymysql://u:p@db:3306/planes")
     monkeypatch.setenv("PUBLIC_URL", "https://planes.example.com")
+    monkeypatch.setenv("STORAGE_DIR", "/srv/planes/storage")
     get_settings.cache_clear()
     try:
         r = _login(_client())

@@ -240,6 +240,8 @@ class Evidence(Base):
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime)
     review_comment: Mapped[str | None] = mapped_column(Text)
     action: Mapped[Action] = relationship(back_populates="evidences")
+    uploader: Mapped[User] = relationship(foreign_keys=[uploaded_by])  # solo ORM
+    reviewer: Mapped[User | None] = relationship(foreign_keys=[reviewed_by])
 
 
 class Comment(Base):
@@ -347,3 +349,7 @@ class ImportBatch(Base):
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime)  # UTC, al confirmar o descartar
+    # Archivo original (fase 5): se guarda al confirmar. NULL en vistas previas y en importaciones anteriores.
+    storage_key: Mapped[str | None] = mapped_column(String(36), unique=True)  # UUID, nunca el nombre original
+    size_bytes: Mapped[int | None] = mapped_column(Integer)
+    mime_type: Mapped[str | None] = mapped_column(String(120))

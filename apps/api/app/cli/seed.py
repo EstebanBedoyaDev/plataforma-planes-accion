@@ -4,8 +4,8 @@
 - La contraseña de todos los usuarios activos sale de la variable SEED_PASSWORD (obligatoria, mín. 12); nunca
   se imprime ni va a audit_log. Uso sin dejarla en el historial del shell:
   `read -rs SEED_PASSWORD && export SEED_PASSWORD && make seed; unset SEED_PASSWORD`
-- Todo pasa por los servicios (quedan en audit_log). Única excepción: la evidencia ficticia (el servicio de
-  evidencias llega en S4), que se inserta sin archivo en disco y se registra en audit_log con `ficticia: true`.
+- Todo pasa por los servicios (quedan en audit_log), también las evidencias: archivos ficticios pequeños generados
+  en código (PDF o PNG, app/cli/fake_files.py) que el servicio de evidencias guarda en STORAGE_DIR.
 - Idempotente: si ya existe alguno de sus correos o códigos de departamento, avisa y no escribe nada.
 - `today` = hoy en la planta (`plant_today()`); los plazos se calculan respecto a él.
 """
@@ -14,16 +14,17 @@ import os
 import sys
 from dataclasses import dataclass
 from datetime import date, timedelta
-from uuid import uuid4
+from io import BytesIO
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.config import get_settings, plant_today, utcnow
+from app.cli import fake_files
+from app.config import get_settings, plant_today
 from app.domain.condition import Status
-from app.models import Action, Department, Evidence, User
+from app.models import Action, Department, User
 from app.security import MIN_PASSWORD_LEN
-from app.services import actions, audit, departments, invitations, plans, users
+from app.services import actions, departments, evidences, invitations, plans, users
 from app.services.auth import create_user as create_console_user
 from app.services.errors import ServiceError
 
@@ -188,29 +189,12 @@ PLAN_START_DAYS_AGO = 60
 
 
 def _fake_evidence(db: Session, action: Action, uploader: User) -> None:
-    """Evidencia sin archivo (el servicio de evidencias llega en S4); queda en audit_log como ficticia."""
-    ev = Evidence(
-        action_id=action.id,
-        file_name="evidencia-ficticia.pdf",
-        storage_key=str(uuid4()),
-        mime_type="application/pdf",
-        size_bytes=0,
-        sha256="0" * 64,
-        uploaded_by=uploader.id,
-        uploaded_at=utcnow(),
-        review_status="pendiente",
-    )
-    db.add(ev)
-    db.flush()
-    audit.record(
-        db,
-        entity="evidence",
-        entity_id=ev.id,
-        event="create",
-        user_id=uploader.id,
-        diff={"action_id": action.id, "file_name": ev.file_name, "ficticia": True},
-    )
-    db.commit()
+    """Sube una evidencia ficticia (PDF o PNG generado en código) con el servicio real: storage + audit_log."""
+    if action.seq % 2:
+        data, name = fake_files.pdf(f"Evidencia ficticia - accion {action.seq}"), f"evidencia-ficticia-{action.seq}.pdf"
+    else:
+        data, name = fake_files.png(rgb=(40, 120, (action.seq * 37) % 256)), f"foto-ficticia-{action.seq}.png"
+    evidences.upload(db, uploader, action.id, BytesIO(data), name)
 
 
 def _drive(db: Session, action: Action, target: Status, *, responsible: User, coordinator: User, today: date) -> None:

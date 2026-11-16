@@ -194,3 +194,22 @@ export const IMPORT_PROFILE_LABEL: Record<string, string> = {
   hallazgo_accion: 'Hallazgo → acción (formato de RH)',
   accion_evidencia: 'Acción → evidencia (formato de SSO)',
 }
+
+/** Revisión de una evidencia (reglas-negocio §2.4). */
+export const REVIEW_STATUS_LABEL: Record<string, string> = {
+  pendiente: 'Pendiente de revisión',
+  aprobada: 'Aprobada',
+  rechazada: 'Rechazada',
+}
+
+export const REVIEW_STATUS_COLOR: Record<string, string> = {
+  pendiente: 'yellow',
+  aprobada: 'verde',
+  rechazada: 'red',
+}
+
+/** Tamaño de archivo legible: "850 KB", "2,4 MB". */
+export function formatSize(bytes: number): string {
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
+  return `${(bytes / (1024 * 1024)).toLocaleString('es', { maximumFractionDigits: 1 })} MB`
+}

@@ -79,7 +79,8 @@ def action(
 
 
 def evidence(db: Session, action: Action, uploaded_by: User, *, review_status: str = "pendiente") -> Evidence:
-    """Solo la fila: la subida real de archivos llega en S4."""
+    """Solo la fila, sin archivo en disco (como las evidencias de antes de la fase 5). Para un archivo real: el
+    servicio `app.services.evidences.upload`."""
     e = Evidence(
         action_id=action.id,
         file_name="evidencia.pdf",
