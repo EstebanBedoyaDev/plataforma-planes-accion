@@ -1,11 +1,11 @@
 """Archivos ficticios generados en código para probar la detección de tipos (nunca archivos reales del cliente)."""
 
-import struct
 import zipfile
-import zlib
 from io import BytesIO
 
 import openpyxl
+
+from app.cli import fake_files
 
 DOCX_MAIN = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
 DOCM_MAIN = "application/vnd.ms-word.document.macroEnabled.main+xml"
@@ -21,33 +21,11 @@ RELS = (
 
 
 def pdf() -> bytes:
-    """PDF mínimo válido de una página en blanco."""
-    objs = [
-        b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>",
-    ]
-    out = BytesIO()
-    out.write(b"%PDF-1.4\n")
-    offsets = []
-    for i, body in enumerate(objs, start=1):
-        offsets.append(out.tell())
-        out.write(f"{i} 0 obj\n".encode() + body + b"\nendobj\n")
-    xref = out.tell()
-    out.write(f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode())
-    for off in offsets:
-        out.write(f"{off:010d} 00000 n \n".encode())
-    out.write(f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode())
-    return out.getvalue()
+    return fake_files.pdf()
 
 
-def png(width: int = 2, height: int = 2) -> bytes:
-    def chunk(kind: bytes, data: bytes) -> bytes:
-        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-
-    raw = b"".join(b"\x00" + b"\xff\x00\x00" * width for _ in range(height))
-    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
-    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+def png() -> bytes:
+    return fake_files.png()
 
 
 def jpeg() -> bytes:
@@ -55,7 +33,9 @@ def jpeg() -> bytes:
     return b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00" + b"\x00" * 64 + b"\xff\xd9"
 
 
-def docx(*, main: str = DOCX_MAIN, vba: bool = False, extra_types: str = "", with_part: bool = True) -> bytes:
+def docx(
+    *, main: str = DOCX_MAIN, vba: bool = False, extra_types: str = "", with_part: bool = True, extra_part: str = ""
+) -> bytes:
     out = BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr(
@@ -75,6 +55,8 @@ def docx(*, main: str = DOCX_MAIN, vba: bool = False, extra_types: str = "", wit
             )
         if vba:
             z.writestr("word/vbaProject.bin", b"\xd0\xcf\x11\xe0fake")
+        if extra_part:
+            z.writestr(extra_part, b"\xd0\xcf\x11\xe0fake")
     return out.getvalue()
 
 

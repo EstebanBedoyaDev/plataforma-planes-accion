@@ -12,8 +12,8 @@
 - Duplicado: mismo sha256 que un lote confirmado (cualquier departamento) → exige aceptación explícita.
 - Importar otra vez crea otro plan: nunca modifica uno existente.
 - Archivo original (fase 5): la vista previa valida su tipo con el detector común (.xlsx/.xlsm, `IMPORT_KINDS`) sin
-  guardarlo; la confirmación lo guarda en el almacenamiento tras todas las validaciones y dentro de la misma
-  transacción (archivo -> BD: si algo falla se borra). Lo descargan solo los coordinadores de planta
+  guardarlo; la confirmación lo guarda en el almacenamiento al empezar, antes de tomar ningún cerrojo (E/S de
+  disco), y lo borra si la transacción no llega al commit (archivo -> BD). Lo descargan solo los coordinadores de planta
   (`can_download_original_file`), con audit_log de cada descarga; nunca el nombre en el diff.
 
 Orden de bloqueos: lote -> candidatos a responsable (usuario -> membresías, como users.py y actions.py) ->
@@ -197,7 +197,25 @@ def _sequence(prev: ImportPreview) -> tuple[list[int], list[str]]:
 
 
 def confirm(db: Session, actor: User, batch_id: int, *, data: bytes, decisions: Decisions, today: date) -> Plan:
+    """Archivo original antes que la BD y sin cerrojos (E/S de disco): se guarda primero y se borra si la
+    confirmación no llega al commit (cualquier validación que falle, incluida la del sha256)."""
     ensure_can_import(actor)
+    with storage.stage(BytesIO(data), max_bytes=MAX_UPLOAD, allowed=IMPORT_KINDS) as original:
+        plan = _confirm(db, actor, batch_id, data=data, decisions=decisions, today=today, original=original)
+        original.keep()
+    return plan
+
+
+def _confirm(
+    db: Session,
+    actor: User,
+    batch_id: int,
+    *,
+    data: bytes,
+    decisions: Decisions,
+    today: date,
+    original: storage.Staged,
+) -> Plan:
     batch = _lock_own_batch(db, actor, batch_id)
     if hashlib.sha256(data).hexdigest() != batch.sha256:
         raise Conflict("El archivo no es el mismo de la vista previa: vuelve a cargarlo para revisarlo de nuevo")
@@ -230,81 +248,78 @@ def confirm(db: Session, actor: User, batch_id: int, *, data: bytes, decisions: 
     if prev.skipped and not decisions.accept_skipped:
         raise Conflict(f"{len(prev.skipped)} fila(s) no se pueden importar. Para continuar sin ellas, acéptalo.")
 
-    # Archivo original: después de todas las validaciones; se borra si la transacción no llega al commit.
-    with storage.stage(BytesIO(data), max_bytes=MAX_UPLOAD, allowed=IMPORT_KINDS) as original:
-        dated_starts = [a.start_date for a in prev.actions if a.start_date]
-        start_date = prev.plan_start or min(dated_starts, default=None) or min(a.due_date for a in prev.actions)
-        plan = insert(
-            db,
-            actor,
-            department_id=dept.id,
-            title=title,
-            start_date=start_date,
-            status=decisions.status,
-            event="import",
-            extra_diff={"import_batch_id": batch.id},
-        )
+    dated_starts = [a.start_date for a in prev.actions if a.start_date]
+    start_date = prev.plan_start or min(dated_starts, default=None) or min(a.due_date for a in prev.actions)
+    plan = insert(
+        db,
+        actor,
+        department_id=dept.id,
+        title=title,
+        start_date=start_date,
+        status=decisions.status,
+        event="import",
+        extra_diff={"import_batch_id": batch.id},
+    )
 
-        seqs, seq_warnings = _sequence(prev)
-        for seq, draft in zip(seqs, prev.actions, strict=True):
-            responsible_id = draft.responsible_user_id or new_aliases.get(normalize_name(draft.responsible_raw or ""))
-            values = {
-                "finding": draft.finding,
-                "action_text": draft.action_text,
-                "expected_evidence": draft.expected_evidence,
-                "responsible_id": responsible_id,
-                "start_date": draft.start_date,
-                "due_date": draft.due_date,
-                "original_due_date": draft.due_date,
-                "status": draft.status,
-            }
-            action = Action(plan_id=plan.id, seq=seq, **values)
-            db.add(action)
-            db.flush()
-            audit.record(
-                db,
-                entity="action",
-                entity_id=action.id,
-                event="import",
-                user_id=actor.id,
-                diff={
-                    "plan_id": [None, plan.id],
-                    "seq": [None, seq],
-                    **{f: [None, as_json(v.value if isinstance(v, Status) else v)] for f, v in values.items()},
-                    "import_batch_id": batch.id,
-                    "fila_excel": draft.row,
-                },
-            )
-
-        try:
-            _save_aliases(db, actor, dept.id, new_aliases)
-        except IntegrityError as e:  # respaldo del único (department_id, alias_normalized)
-            db.rollback()
-            raise Conflict(RETRY) from e
-
-        batch.status = "confirmado"
-        batch.plan_id = plan.id
-        batch.resolved_at = utcnow()
-        batch.report = _report(prev, seq_warnings)
-        batch.storage_key, batch.size_bytes, batch.mime_type = original.key, original.size, MIME[original.kind]
+    seqs, seq_warnings = _sequence(prev)
+    for seq, draft in zip(seqs, prev.actions, strict=True):
+        responsible_id = draft.responsible_user_id or new_aliases.get(normalize_name(draft.responsible_raw or ""))
+        values = {
+            "finding": draft.finding,
+            "action_text": draft.action_text,
+            "expected_evidence": draft.expected_evidence,
+            "responsible_id": responsible_id,
+            "start_date": draft.start_date,
+            "due_date": draft.due_date,
+            "original_due_date": draft.due_date,
+            "status": draft.status,
+        }
+        action = Action(plan_id=plan.id, seq=seq, **values)
+        db.add(action)
+        db.flush()
         audit.record(
             db,
-            entity="import_batch",
-            entity_id=batch.id,
-            event="confirm",
+            entity="action",
+            entity_id=action.id,
+            event="import",
             user_id=actor.id,
             diff={
-                "status": ["preview", "confirmado"],
                 "plan_id": [None, plan.id],
-                "acciones": len(prev.actions),
-                "duplicado_aceptado": duplicate.plan_id if duplicate else None,
-                "omitidas_aceptadas": len(prev.skipped),
-                "size_bytes": original.size,  # archivo original guardado (nunca su nombre)
-                "sha256": original.sha256,
+                "seq": [None, seq],
+                **{f: [None, as_json(v.value if isinstance(v, Status) else v)] for f, v in values.items()},
+                "import_batch_id": batch.id,
+                "fila_excel": draft.row,
             },
         )
-        db.commit()
-        original.keep()
+
+    try:
+        _save_aliases(db, actor, dept.id, new_aliases)
+    except IntegrityError as e:  # respaldo del único (department_id, alias_normalized)
+        db.rollback()
+        raise Conflict(RETRY) from e
+
+    batch.status = "confirmado"
+    batch.plan_id = plan.id
+    batch.resolved_at = utcnow()
+    batch.report = _report(prev, seq_warnings)
+    batch.storage_key, batch.size_bytes, batch.mime_type = original.key, original.size, MIME[original.kind]
+    audit.record(
+        db,
+        entity="import_batch",
+        entity_id=batch.id,
+        event="confirm",
+        user_id=actor.id,
+        diff={
+            "status": ["preview", "confirmado"],
+            "plan_id": [None, plan.id],
+            "acciones": len(prev.actions),
+            "duplicado_aceptado": duplicate.plan_id if duplicate else None,
+            "omitidas_aceptadas": len(prev.skipped),
+            "size_bytes": original.size,  # archivo original guardado (nunca su nombre)
+            "sha256": original.sha256,
+        },
+    )
+    db.commit()
     return plan
 
 

@@ -55,6 +55,15 @@ def test_detection_leaves_the_stream_at_the_start():
             fb.docx(extra_types='<Default Extension="bin" ContentType="application/vnd.ms-office.vbaProject"/>'),
             id="docx-que-declara-vba",
         ),
+        pytest.param(
+            fb.docx(
+                extra_types='<Default Extension="bin" '
+                'ContentType="application/vnd.openxmlformats-officedocument.oleObject"/>'
+            ),
+            id="docx-con-objeto-ole",
+        ),
+        pytest.param(fb.docx(extra_part="word/embeddings/oleObject1.bin"), id="docx-con-oleObject-bin"),
+        pytest.param(fb.docx(extra_part="word/activeX/activeX1.bin"), id="docx-con-activex"),
         pytest.param(fb.xlsm(), id="xlsm"),
         pytest.param(fb.xlsx_with_vba(), id="xlsx-con-vbaProject"),
         pytest.param(b"PK\x03\x04roto", id="zip-roto"),

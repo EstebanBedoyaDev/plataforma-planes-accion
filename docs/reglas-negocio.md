@@ -163,7 +163,8 @@ se rechaza. Lo cambia solo un coordinador de planta (`app/domain/plans.py`, `app
   `completada` o `cancelada` no se sube. Subir no cambia el estado: después el responsable la **envía a revisión**
   (exige al menos una evidencia pendiente, §2.2).
 - **Tipos permitidos:** PDF, JPG/JPEG, PNG, Word `.docx` y Excel `.xlsx`. No se aceptan `.doc`/`.xls` antiguos,
-  archivos con macros (`.docm`/`.xlsm` o cualquier OOXML con `vbaProject.bin`), plantillas, ZIP, HTML, SVG, HEIC ni
+  archivos con macros (`.docm`/`.xlsm` o cualquier OOXML con `vbaProject.bin`), con objetos OLE incrustados o
+  ActiveX (pueden llevar un ejecutable), plantillas, ZIP, HTML, SVG, HEIC ni
   ejecutables. Los Office **protegidos con contraseña** tampoco (el archivo cifrado no es un OOXML legible). El tipo
   se decide por el **contenido** (firma del archivo; en OOXML, su estructura interna), nunca por la extensión ni por
   el Content-Type del navegador. Desde el celular, la cámara entrega JPEG.

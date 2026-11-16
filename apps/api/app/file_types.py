@@ -2,9 +2,10 @@
 
 Nunca se mira la extensión ni el Content-Type del navegador. PDF, JPEG y PNG por su firma; Word y Excel (OOXML) por
 su estructura: ZIP válido sin bomba, `[Content_Types].xml` (leído acotado y con defusedxml) cuya parte principal es
-exactamente la de un documento o un libro, que existe en el ZIP, y sin macros (`vbaProject.bin`, `vbaData.xml` o un
-tipo `macroEnabled`/`vbaProject`). Plantillas (.dotx/.xltx), .doc/.xls antiguos y Office con contraseña (contenedor
-OLE) no pasan. `XLSM` existe solo para el archivo original del importador (que acepta .xlsm, §9).
+exactamente la de un documento o un libro, que existe en el ZIP, y sin contenido activo: macros (`vbaProject.bin`,
+`vbaData.xml` o un tipo `macroEnabled`/`vbaProject`), objetos OLE incrustados (`oleObject*`) ni ActiveX.
+Plantillas (.dotx/.xltx), .doc/.xls antiguos y Office con contraseña (contenedor OLE) no pasan.
+`XLSM` existe solo para el archivo original del importador (que acepta .xlsm, §9).
 """
 
 from __future__ import annotations
@@ -70,8 +71,10 @@ _DOCX_MAIN = "application/vnd.openxmlformats-officedocument.wordprocessingml.doc
 _XLSX_MAIN = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"
 _XLSM_MAIN = "application/vnd.ms-excel.sheet.macroEnabled.main+xml"
 _MAIN_TYPES = {_DOCX_MAIN: FileKind.DOCX, _XLSX_MAIN: FileKind.XLSX, _XLSM_MAIN: FileKind.XLSM}
+# Contenido activo: macros VBA, objetos OLE incrustados (un "Package" puede llevar un ejecutable) y ActiveX.
 _MACRO_PARTS = ("vbaproject.bin", "vbadata.xml")
-_MACRO_TYPES = ("macroenabled", "vbaproject")
+_ACTIVE_PART_PREFIXES = ("oleobject", "activex")
+_MACRO_TYPES = ("macroenabled", "vbaproject", "oleobject", "activex")
 _CT_NS = "{http://schemas.openxmlformats.org/package/2006/content-types}"
 _MAX_CONTENT_TYPES = 1024 * 1024
 
@@ -113,7 +116,8 @@ def _ooxml(f: BinaryIO) -> FileKind | None:
     with zipfile.ZipFile(f) as zf:
         check_zip_bomb(zf)
         names = {n.lstrip("/") for n in zf.namelist()}
-        has_macros = any(n.lower().rsplit("/", 1)[-1] in _MACRO_PARTS for n in names)
+        bases = [n.lower().rsplit("/", 1)[-1] for n in names]
+        has_macros = any(b in _MACRO_PARTS or b.startswith(_ACTIVE_PART_PREFIXES) for b in bases)
         with zf.open("[Content_Types].xml") as ct:
             raw = ct.read(_MAX_CONTENT_TYPES + 1)
     if len(raw) > _MAX_CONTENT_TYPES:

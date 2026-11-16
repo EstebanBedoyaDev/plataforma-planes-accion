@@ -8,6 +8,7 @@ from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app import storage
 from app.cli import seed
 from app.domain.condition import DEFAULT_WARN_DAYS, ActionDates, Condition, Status, compute_condition
 from app.models import Action, AuditLog, Department, Evidence, Plan, User, UserDepartment
@@ -33,10 +34,16 @@ def session_factory():
 
 
 @pytest.fixture(scope="module")
-def seeded():
-    """Una sola corrida para las comprobaciones de datos (argon2 por usuario es lento)."""
+def seed_storage(tmp_path_factory):
+    return tmp_path_factory.mktemp("seed") / "storage"
+
+
+@pytest.fixture(scope="module")
+def seeded(seed_storage):
+    """Una sola corrida para las comprobaciones de datos (argon2 por usuario es lento). Archivos en `seed_storage`."""
     mp = pytest.MonkeyPatch()
     mp.setenv("SEED_PASSWORD", PASSWORD)
+    mp.setattr(storage, "configured_dir", lambda: seed_storage)
     engine, factory = _factory()
     code = seed.main(factory, today=AS_OF)
     yield code, factory
@@ -168,8 +175,22 @@ def test_review_and_completed_have_fake_evidence(seeded):
             assert ev.review_status == "aprobada"
             assert ev.reviewed_by not in (None, a.responsible_id, ev.uploaded_by)
             assert a.completed_at == AS_OF
-        evidence_logs = db.scalars(select(AuditLog).where(AuditLog.entity == "evidence", AuditLog.event == "create"))
-        assert all(log.diff["ficticia"] is True for log in evidence_logs)
+        evidence_logs = list(
+            db.scalars(select(AuditLog).where(AuditLog.entity == "evidence", AuditLog.event == "create"))
+        )
+        assert evidence_logs
+        assert all("ficticia" not in str(log.diff) for log in evidence_logs)  # sin nombre de archivo
+
+
+def test_fake_evidence_files_go_through_the_storage(seeded, seed_storage):
+    _, factory = seeded
+    with factory() as db:
+        rows = db.scalars(select(Evidence)).all()
+    assert rows
+    assert {ev.mime_type for ev in rows} <= {"application/pdf", "image/png"}
+    assert sorted(p.name for p in seed_storage.iterdir() if p.is_file()) == sorted(ev.storage_key for ev in rows)
+    for ev in rows:
+        assert (seed_storage / ev.storage_key).stat().st_size == ev.size_bytes > 0
 
 
 def test_an_action_belongs_to_a_plant_coordinator(seeded):

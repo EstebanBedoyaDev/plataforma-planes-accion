@@ -1,9 +1,11 @@
 """Evidencias de las acciones (docs/reglas-negocio.md §2.4): subir, listar, descargar y retirar.
 
 - Sube solo el responsable actual, con el plan activo y la acción pendiente o en progreso (`can_upload_evidence`).
-  El permiso se comprueba sin bloqueo ANTES de leer el archivo; luego se guarda en el almacenamiento (sin bloqueos:
-  E/S de disco) y por último se bloquea plan -> acción -> sus evidencias (orden de app/services/actions.py), se
-  revalida todo con las filas releídas y se inserta. Orden archivo -> BD: si algo falla, `Staged` borra el archivo.
+  El permiso se comprueba sin bloqueo ANTES de copiar el archivo al almacenamiento (Starlette ya recibió el
+  multipart en un temporal: el tope previo al cuerpo es el del middleware y el del proxy); luego se guarda en el
+  almacenamiento (sin bloqueos: E/S de disco) y por último se bloquea plan -> acción -> sus evidencias (orden de
+  app/services/actions.py), se revalida todo con las filas releídas y se inserta. Orden archivo -> BD: si algo
+  falla, `Staged` borra el archivo.
 - Máximo `EVIDENCE_MAX_PENDING` pendientes por acción; el mismo archivo (sha256) ya pendiente → 409.
 - Descarga (`can_download_evidence`): cada descarga queda en audit_log. Fuera de alcance → 404, como planes y
   acciones; visible sin permiso → 403.
@@ -106,7 +108,7 @@ def upload(db: Session, actor: User, action_id: int, src: BinaryIO, file_name: s
     a = actor_of(actor)
     if action is None or not _visible(a, action.plan):
         raise NotFound(ACTION_NOT_FOUND)
-    _check_upload(a, actor, action.plan, action)  # aviso temprano: de quien no puede subir no se lee nada
+    _check_upload(a, actor, action.plan, action)  # aviso temprano: de quien no puede subir no se guarda nada
 
     settings = get_settings()
     with storage.stage(src, max_bytes=settings.evidence_max_bytes, allowed=EVIDENCE_KINDS) as staged:
