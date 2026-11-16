@@ -34,7 +34,7 @@ def engine():
         eng.dispose()
         if os.getenv("REQUIRE_MYSQL") == "1":
             pytest.fail(f"REQUIRE_MYSQL=1 pero MySQL no está disponible: {e}")
-        pytest.skip("MySQL no disponible (make up y crea planes_test; ver README)")
+        pytest.skip("MySQL no disponible (make up y crea planes_test; ver docs/desarrollo.md)")
     yield eng
     eng.dispose()
 

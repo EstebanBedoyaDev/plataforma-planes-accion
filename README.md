@@ -1,77 +1,91 @@
-# Plataforma de Planes de Acción
+# Action Plan Platform
 
-Reemplaza los Excel de "Cronograma de actividades" por departamento (planes de acción RSPO) por una
-plataforma con condición automática, evidencias con aprobación, alertas y consolidado de planta.
+A web platform that replaces the spreadsheets an RSPO-certified palm-oil mill uses to track its
+**audit findings and corrective actions**, one Excel "activity schedule" per department.
 
-## Empezar
-    cd apps/api && pip install -r requirements.txt
-    cp apps/api/.env.example apps/api/.env      # ENV, DATABASE_URL, PLANT_TZ, SECRET_KEY (obligatoria)
-    python -c "import secrets; print(secrets.token_urlsafe(48))"   # pega el resultado en SECRET_KEY
-    make up                                     # MySQL 8.4 + Mailpit (infra/docker-compose.yml)
-    make migrate                                # alembic upgrade head sobre la BD `planes`
-    make create-admin                           # pide correo, nombre y contraseña (mín. 12) por consola
-    read -rs SEED_PASSWORD && export SEED_PASSWORD && make seed; unset SEED_PASSWORD   # datos ficticios (solo desarrollo)
-    make test                                   # dominio, flujo, importador, auth, API, config y migraciones
-    make import-check FILE=apps/api/tests/fixtures/real/SSO.xlsx DATE=2026-10-11
-    make api                                    # uvicorn --reload en http://127.0.0.1:8000 (docs en /docs)
-    cd apps/web && npm install && cd ../..
-    make web                                    # Vite en http://localhost:5173 (proxy /api → :8000)
+In the spreadsheets, status was typed by hand, overdue items were easy to miss and nobody could
+see the plant-wide picture. The platform gives each department a living action plan:
 
-## Autenticación
-- `POST /api/v1/auth/login` (`{email, password}`) deja la sesión en una cookie httpOnly `planes_session`
-  (JWT, SameSite=Lax, `Secure` con `ENV=production`, dura `SESSION_HOURS`, 8 h por defecto).
-  Cada login crea una sesión en `user_sessions` (su id va en el JWT como `jti`). `POST /api/v1/auth/logout`
-  revoca solo esa sesión en el servidor y borra la cookie; desactivar un usuario o cambiar su contraseña revoca
-  todas (`app/services/sessions.py`). `GET /api/v1/auth/me` devuelve el usuario, sus roles por departamento y `permisos` (qué
-  puede ofrecer la UI, calculado en el dominio).
-- Error de login siempre genérico ("Correo o contraseña incorrectos"). 5 fallos en 15 min para el mismo
-  correo + IP, o 30 desde una misma IP con cualquier correo (`LOGIN_MAX_ATTEMPTS_PER_IP`), dan 429 hasta que
-  salen de la ventana. El conteo es atómico (cerrojo de fila en `login_locks`). Cada intento queda en
-  `login_attempts` y en `audit_log` (nunca la contraseña).
-- Despliegue: define `TRUSTED_PROXIES` (de qué proxy aceptar `X-Forwarded-For`) y `LOGIN_TRUSTED_NETWORKS`
-  (redes/NAT de la planta, sin tope por IP). Ver `docs/reglas-negocio.md` §8.
-- Rutas protegidas: `Depends(current_user)` de `app/deps.py`.
-- `SECRET_KEY` es obligatoria en todos los entornos (mín. 32 caracteres); sin ella la API, Alembic y
-  `make create-admin` no arrancan. Los tests usan su propia clave (`tests/conftest.py`).
+- **Automatic condition tracking.** Each action is *on track*, *due soon*, *overdue*,
+  *completed late* and so on, calculated every day from its due date. People never set it by hand.
+- **Evidence-based completion.** An action only counts as done after a plant approver reviews and
+  accepts its evidence. Nobody can approve, reject or cancel their own action.
+- **Plant-wide KPIs.** Compliance to date, plan progress and timeliness are shown per plan, per
+  department and for the whole plant.
+- **Excel importer.** Existing spreadsheets come in through a preview → human confirmation →
+  transactional commit flow. It tolerates the different column layouts departments actually use
+  and offers an official template for new ones.
+- **Full audit trail.** Every write records who changed what and when, with a diff.
 
-## Datos de prueba (`make seed`)
-- Solo desarrollo: se niega con `ENV=production`. Crea departamentos RH, SSO y CAL, un admin, dos coordinadores
-  de planta (titular y suplente), gerencia, un jefe y dos responsables por departamento y un usuario con la
-  invitación pendiente (todos `@example.com`), y planes con acciones en todos los estados (alguna vencida respecto
-  a hoy en la planta). Todo pasa por los servicios y queda en `audit_log`; la evidencia es ficticia (sin archivo,
-  marcada `ficticia` en `audit_log`) hasta que llegue el servicio de evidencias (S4).
-- La contraseña de todos sale de `SEED_PASSWORD` (mín. 12). Para que no quede en el historial del shell:
-  `read -rs SEED_PASSWORD && export SEED_PASSWORD && make seed; unset SEED_PASSWORD`.
-- Es idempotente: si ya existe alguno de sus correos o departamentos, avisa y no crea nada. Si se interrumpe a
-  medias, vacía la BD de desarrollo y vuelve a correrlo.
+> **Status:** in active development, phases 1–4 of 8 done (auth, departments and users, plans and
+> actions, KPIs, importer). Next: evidence upload and review, Gantt and calendar views, and daily
+> email alerts.
 
-## Frontend y prueba desde el celular
-- `make web` levanta Vite en `0.0.0.0:5173`; el proxy envía `/api` a la API, así la cookie es del mismo origen.
-  Abre en el celular `http://<IP-de-tu-PC>:5173` (misma red Wi-Fi). La API queda solo en `127.0.0.1`.
-- **WSL2**: el celular no ve la IP interna de WSL. Opciones: `networkingMode=mirrored` en `%UserProfile%\.wslconfig`
-  (y `wsl --shutdown`), o `netsh interface portproxy add v4tov4 listenport=5173 connectport=5173
-  connectaddress=<IP-de-WSL>` como administrador. En ambos casos abre el puerto 5173 en el firewall de Windows.
-- Con el repo en `/mnt/c/...` Vite usa polling para detectar cambios (inotify no funciona en discos de Windows).
+## Tech stack
 
-## Base de datos
-- `make migrate`: aplica migraciones (`alembic upgrade head`). `make revision MSG="..."`: autogenera una nueva
-  desde `app/models.py` (revisarla a mano antes de commitear). `make db-shell`: consola MySQL de `planes`.
-- Marcas de tiempo (`created_at`, `audit_log.at`…) en **UTC**: cada conexión fija `time_zone='+00:00'`.
-  `PLANT_TZ` solo se usa para calcular "hoy" y para mostrar.
-- `SECRET_KEY` es obligatoria siempre; `ENV=production` exige además `DATABASE_URL`. Sin ellas la API no arranca.
-- Los tests de `tests/integration/` (marca `mysql`: migraciones y login concurrente) corren contra la BD aislada
-  `planes_test` (`TEST_DATABASE_URL`) y la dejan vacía. Si no hay MySQL se salta; en CI (`REQUIRE_MYSQL=1`) es obligatorio.
-  `infra/mysql-init/` crea `planes_test` solo al crear el volumen; si ya tenías uno, recréalo con
-  `docker compose -f infra/docker-compose.yml down -v && make up` (borra los datos locales) o crea la BD como root.
+| Layer          | Technology                                                                 |
+| -------------- | -------------------------------------------------------------------------- |
+| Backend        | Python 3.12, FastAPI, SQLAlchemy 2.0, Pydantic v2                          |
+| Database       | MySQL 8.4, Alembic migrations                                              |
+| Frontend       | React 19, TypeScript, Vite, TanStack Query, React Router, Mantine          |
+| Auth           | JWT in an httpOnly cookie, server-side sessions, Argon2 password hashing   |
+| Excel          | openpyxl (import and official template generation)                         |
+| Testing        | pytest (unit, API and MySQL integration tests), freezegun                  |
+| Quality / CI   | Ruff, oxlint, TypeScript type-check, GitHub Actions (with a MySQL service) |
+| Local infra    | Docker Compose (MySQL + Mailpit), Makefile                                 |
 
-Para que corran los tests con datos reales, copia los Excel del cliente a `apps/api/tests/fixtures/real/`
-como `RH.xlsx` y `SSO.xlsx` (esa carpeta está fuera de git).
+## Engineering highlights
 
-## Documentos
-- `CLAUDE.md`: contexto y reglas para Claude Code.
-- `docs/analisis-excel.md`: qué tienen y qué fallan los Excel actuales.
-- `docs/reglas-negocio.md`: estado vs. condición, flujo, indicadores, alertas.
-- `docs/plan-trabajo.md`: sprints, roles y preguntas para el cliente.
-- `apps/web/`: frontend (Vite + React + TypeScript + Mantine), ver `apps/web/README.md`.
-- `apps/api/migrations/`: migraciones Alembic (fuente de verdad del esquema en BD).
-- `apps/api/sql/schema_mysql.sql`: DDL de referencia (17 tablas), regenerado con `make schema`.
+- **Pure domain layer.** Condition, workflow transitions and permissions live in `app/domain/` as
+  pure functions. Services handle the database, and routers stay thin. "Today" is always injected
+  in the plant's time zone, so date rules are fully testable with fixed dates.
+- **Status ≠ condition.** The status a person sets (pending, in progress, in review…) is stored.
+  The condition (overdue, due soon…) is always computed and never persisted.
+- **Server-driven UI permissions.** The API tells the frontend which actions and transitions each
+  user may perform. The UI only hides things and has no permission rules of its own.
+- **Hardened login.** Generic error messages and atomic per-email and per-IP rate limiting with
+  row locks. Every attempt is logged. Deactivating a user or changing a password revokes all of
+  their sessions.
+- **Consistent validation errors.** API errors are field-level and Spanish-language, and never
+  echo the submitted value back.
+
+## Architecture
+
+```
+apps/
+  api/                FastAPI backend
+    app/domain/       pure business rules (condition, workflow, permissions, dates)
+    app/services/     database logic, every write goes through audit_log
+    app/routers/      thin HTTP layer
+    app/importers/    Excel importer + official template
+    migrations/       Alembic (source of truth for the schema)
+    tests/            pytest: domain, API, importer, MySQL integration
+  web/                React + Vite + TypeScript SPA
+infra/                docker-compose: MySQL, Mailpit
+docs/                 business rules, Excel analysis, work plan, dev guide (Spanish)
+```
+
+## Getting started
+
+Requirements: Python 3.12+, Node 20+, Docker.
+
+```bash
+cd apps/api && pip install -r requirements.txt && cd ../..
+cp apps/api/.env.example apps/api/.env   # set SECRET_KEY (32+ chars), DATABASE_URL, PLANT_TZ
+make up          # MySQL + Mailpit
+make migrate     # apply Alembic migrations
+make create-admin
+make seed        # fictitious demo data (development only)
+make api         # http://127.0.0.1:8000 (OpenAPI docs at /docs)
+
+cd apps/web && npm install && cd ../..
+make web         # http://localhost:5173
+```
+
+Run the checks with `make test` and `make lint` (backend) and `npm run lint && npm run typecheck`
+(frontend). The full Spanish development guide is in [`docs/desarrollo.md`](docs/desarrollo.md),
+and the business rules are in [`docs/reglas-negocio.md`](docs/reglas-negocio.md).
+
+## Author
+
+**Esteban Bedoya**: software developer, Medellín, Colombia.
