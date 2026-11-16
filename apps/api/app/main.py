@@ -6,7 +6,18 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.config import deployment_warnings, get_settings
-from app.routers import actions, auth, departments, evidences, imports, indicators, invitations, plans, users
+from app.routers import (
+    actions,
+    auth,
+    calendar,
+    departments,
+    evidences,
+    imports,
+    indicators,
+    invitations,
+    plans,
+    users,
+)
 from app.services.errors import (
     Conflict,
     Forbidden,
@@ -79,6 +90,7 @@ app.include_router(actions.router)
 app.include_router(indicators.router)
 app.include_router(imports.router)
 app.include_router(evidences.router)
+app.include_router(calendar.router)
 
 # Errores de los servicios -> HTTP. 409 incluye `acciones` / `planes` cuando hay algo que impide el cambio.
 ERROR_STATUS = {

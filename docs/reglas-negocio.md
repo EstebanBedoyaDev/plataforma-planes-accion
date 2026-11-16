@@ -1,8 +1,9 @@
 # Reglas de negocio
 
-Estado: **v0.6** (v0.2: decisiones de la reunión con el cliente; v0.3: decisiones de diseño que cierran los
+Estado: **v0.7** (v0.2: decisiones de la reunión con el cliente; v0.3: decisiones de diseño que cierran los
 pendientes de v0.2; ambas registradas el 2026-10-15; v0.4: el cliente decide quién crea acciones y el nombre
-visible "Aprobador", 2026-11-10; v0.5: umbral de "por vencer" e indicadores, 2026-11-11; v0.6: evidencias y archivo original, 2026-11-15). El proyecto se organiza
+visible "Aprobador", 2026-11-10; v0.5: umbral de "por vencer" e indicadores, 2026-11-11; v0.6: evidencias y archivo original, 2026-11-15; v0.7: gerencia abre las evidencias, conservación y tipos confirmados por el
+cliente, y vistas de solo lectura de la fase 6 (§10), 2026-11-16). El proyecto se organiza
 en **8 fases** (fase N = antiguo sprint N−1; las referencias "S1"… de este documento son históricas). Los puntos marcados ❓ siguen abiertos; los marcados
 **PENDIENTE** los debe decidir el cliente: no se implementa una solución propia (como mucho, la propuesta por
 defecto o el valor provisional que se indique). La numeración de secciones se conserva porque el código cita `§8`.
@@ -41,7 +42,7 @@ Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora
 | Rol | Alcance | Qué hace |
 |---|---|---|
 | **Coordinador de planta** (`global_role`; en la interfaz, **"Aprobador"**) | todos los departamentos | crea planes, importa, crea y edita acciones, las asigna a responsables y es el **único** rol que aprueba, rechaza, cancela, reabre o reactiva acciones |
-| Gerencia (`global_role`) | todos los departamentos | consulta en lectura de todos los departamentos; de las evidencias ve cuántas hay, su fecha y su estado, pero **no** el archivo ni su nombre (§2.4; ❓ si debe poder abrirlas, decisión pendiente del cliente) |
+| Gerencia (`global_role`) | todos los departamentos | consulta en lectura de todos los departamentos y **abre las evidencias** (archivo, nombre, quién la subió y comentario de revisión, igual que el jefe; decidido por el cliente, 2026-11-16, §2.4) |
 | Administrador (`global_role`) | sistema; ve planes solo de los departamentos donde tiene membresía | gestiona usuarios, departamentos y configuración; **no** aprueba, rechaza, cancela, reabre ni reactiva acciones |
 | Jefe de departamento (rol por departamento) | su departamento | ve el avance de su departamento y **crea acciones** en sus planes (fija la fecha límite y el responsable, obligatorio, al crear); después no las edita ni cambia su fecha |
 | Consulta (rol por departamento) | su departamento | solo lectura |
@@ -164,7 +165,9 @@ se rechaza. Lo cambia solo un coordinador de planta (`app/domain/plans.py`, `app
   (exige al menos una evidencia pendiente, §2.2).
 - **Tipos permitidos:** PDF, JPG/JPEG, PNG, Word `.docx` y Excel `.xlsx`. No se aceptan `.doc`/`.xls` antiguos,
   archivos con macros (`.docm`/`.xlsm` o cualquier OOXML con `vbaProject.bin`), plantillas, ZIP, HTML, SVG, HEIC ni
-  ejecutables. Los Office **protegidos con contraseña** tampoco (el archivo cifrado no es un OOXML legible). El tipo
+  ejecutables. Los Office **protegidos con contraseña** tampoco (el archivo cifrado no es un OOXML legible).
+  **Confirmado por el cliente (2026-11-16):** usarán fotos del teléfono, Word y Excel; la lista no cambia. HEIC,
+  `.doc`/`.xls` y Office con contraseña siguen rechazados: queda como verificación del piloto con teléfonos reales. El tipo
   se decide por el **contenido** (firma del archivo; en OOXML, su estructura interna), nunca por la extensión ni por
   el Content-Type del navegador. Desde el celular, la cámara entrega JPEG.
 - **Contenido activo (decidido, 2026-11-15):** un Word o Excel con macros, **objetos OLE incrustados** (pueden
@@ -177,16 +180,17 @@ se rechaza. Lo cambia solo un coordinador de planta (`app/domain/plans.py`, `app
 - **Tamaño:** máximo 10 MB por archivo (`EVIDENCE_MAX_MB`); un archivo vacío se rechaza; máximo **10 evidencias
   pendientes** por acción. El mismo archivo (mismo `sha256`) ya pendiente en la acción se rechaza (409 "Este archivo
   ya está adjunto a la acción"): un reintento con mala señal no duplica copias.
-- **Quién descarga** (y ve el nombre del archivo): coordinadores de planta, el responsable actual de la acción, quien
-  la subió y el jefe del departamento, **siempre que vean el departamento** (quien perdió la membresía ya no). El
-  **admin nunca**, aunque figure como responsable o como quien la subió. Los demás que ven el plan (gerencia,
-  consulta, otros miembros, admin con membresía) ven cuántas evidencias hay, su fecha y su estado, pero **no** el
+- **Quién descarga** (y ve el nombre del archivo, quién la subió y el comentario de revisión): coordinadores de
+  planta, **gerencia** (decidido por el cliente, 2026-11-16), el responsable actual de la acción, quien la subió y el
+  jefe del departamento, **siempre que vean el departamento** (quien perdió la membresía ya no). El **admin nunca**,
+  aunque figure como responsable o como quien la subió. Los demás que ven el plan (consulta, otros miembros, admin
+  con membresía) ven cuántas evidencias hay, su fecha y su estado, pero **no** el
   nombre, quién la subió, el comentario de revisión ni el archivo (mínimo necesario: puede haber datos de salud o
   maternidad). `can_download_evidence` en `app/domain/permissions.py`.
 - **Retirar:** quien la subió retira una evidencia `pendiente` mientras la acción siga en `pendiente` o
   `en_progreso` (antes de enviarla a revisión) y vea el departamento. Se borra la fila y el archivo, y queda en
   `audit_log`. Una evidencia ya revisada (aprobada o rechazada) **no se borra nunca**. `can_withdraw_evidence`.
-- **Auditoría:** subir, retirar, revisar y **cada descarga** quedan en `audit_log` (quién, cuándo, id). El diff lleva
+- **Auditoría:** subir, retirar, revisar y **cada descarga** (también las de gerencia) quedan en `audit_log` (quién, cuándo, id). El diff lleva
   id, acción, tipo, tamaño y `sha256`; **nunca** el nombre del archivo (puede traer datos personales), que tampoco va
   a los logs.
 - **Almacenamiento:** nombre en disco = UUID sin extensión bajo `STORAGE_DIR` (carpeta 0700, archivos 0600); nunca
@@ -194,7 +198,10 @@ se rechaza. Lo cambia solo un coordinador de planta (`app/domain/plans.py`, `app
   transacción falla se borra el archivo, así nunca queda una fila sin archivo. El nombre original se guarda saneado
   (sin ruta ni caracteres de control, máx. 255) solo para mostrarlo a quien puede descargar. Descarga solo por
   endpoint autorizado (`attachment`, `nosniff`, `no-store`).
-- **Conservación: PENDIENTE del cliente.** No hay borrado automático en esta fase.
+- **Conservación (decidido por el cliente, 2026-11-16):** las evidencias y los archivos originales del importador
+  **no se borran nunca**: sin plazo ni borrado automático. La única excepción sigue siendo **Retirar** una evidencia
+  pendiente que aún no se envió a revisión (arriba). Consecuencia para el despliegue (fase 8): el almacenamiento solo
+  crece; hay que dimensionar el disco y los respaldos.
 
 ## 3. Condición (la calcula el sistema, no se guarda)
 | Condición | Regla |
@@ -387,8 +394,8 @@ pantalla `/importar`).
   el importador sigue aceptando `.xlsm` y el original se guarda tal cual), así ningún archivo pasa la vista previa y
   falla al confirmar. Puede contener datos personales: lo descargan **solo los coordinadores de planta** (ni el admin,
   ni el jefe, ni el responsable), siempre como adjunto, y cada descarga queda en `audit_log`. Las importaciones
-  anteriores a la fase 5 no tienen archivo: la interfaz no ofrece el botón. Conservación: PENDIENTE del cliente
-  (como §2.4).
+  anteriores a la fase 5 no tienen archivo: la interfaz no ofrece el botón. Conservación: no se borra nunca (como §2.4,
+  decidido 2026-11-16).
 - **Archivo duplicado** (mismo `sha256` que una importación **confirmada**, en cualquier departamento; las vistas
   previas descartadas no cuentan): la vista previa lo **advierte** con enlace al plan existente (el más reciente
   si hay varios) y solo continúa con **confirmación explícita** del usuario (que queda en `audit_log`). Se vuelve a
@@ -397,3 +404,21 @@ pantalla `/importar`).
   ya importado.
 - **Después de importar, el plan solo se edita en la plataforma.** Volver a importar una versión corregida del
   Excel crea otro plan; no modifica el anterior.
+
+## 10. Vistas de solo lectura: cronograma y calendario (fase 6)
+Ninguna de las dos escribe nada (no hay `audit_log`): muestran datos que ya existen, con la condición calculada en
+cada respuesta (§3) y "hoy" de la planta (`hoy_planta`), nunca la fecha del navegador. Todas las fechas son `DATE`
+sin hora; la web las trata como cadenas AAAA-MM-DD o días enteros en UTC (`apps/web/src/dates.ts`).
+- **Cronograma del plan** (`/planes/:id?vista=cronograma`): una fila por acción en el orden del plan (N°). Barra de
+  `start_date` a `due_date` (ambos días incluidos); sin fecha de inicio, un hito (rombo) en la fecha límite. Color de
+  la condición, siempre acompañado de su texto en la fila. Marca en `original_due_date` si se reprogramó, marca en
+  `completed_at` si está cerrada (se ve si fue antes o después del límite), canceladas atenuadas, relleno con el
+  avance manual y línea "Hoy". Precisión de día: semanas y meses son solo la cabecera. El rango va de la fecha más
+  temprana a la más tardía de todas esas marcas, con 7 días de margen. **No se arrastra nada:** la fecha límite solo
+  la cambia el coordinador de planta, con motivo, desde el formulario (§1.1). Clic o Enter en una fila abre el
+  mismo detalle que la lista.
+- **Calendario** (`/calendario`, `GET /api/v1/calendario`): una entrada por acción en su `due_date`, de planes
+  **activos** de los departamentos que el usuario puede ver (misma visibilidad que Planes; un admin sin membresía
+  no ve nada). Filtros: departamento (nunca amplía la visibilidad), "Solo mis acciones" (de las que es responsable),
+  "Ocultar cerradas" (completadas) y "Mostrar canceladas" (ocultas por defecto). Rango de máximo 12 meses
+  (366 días; más → 422); sin rango, el mes de hoy en la planta. Respuesta ligera: sin evidencias.

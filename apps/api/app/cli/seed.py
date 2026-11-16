@@ -62,6 +62,8 @@ class Spec:
     due_in_days: int  # respecto a hoy; negativo = vencida
     responsible: str  # "r1", "r2" o "suplente"
     status: Status
+    with_start: bool = True  # False: sin fecha de inicio (hito en el cronograma)
+    reschedule_days: int = 0  # > 0: el aprobador mueve la fecha límite estos días, con motivo
 
 
 SPECS: dict[str, list[Spec]] = {
@@ -89,6 +91,15 @@ SPECS: dict[str, list[Spec]] = {
             -10,
             "r1",
             Status.PENDIENTE,
+        ),
+        Spec(
+            "Reglamento interno sin difundir al personal de turno",
+            "Difundir el reglamento interno en los tres turnos",
+            "Listas de asistencia de los tres turnos",
+            8,
+            "r1",
+            Status.EN_PROGRESO,
+            reschedule_days=21,
         ),
         Spec(
             "Procedimiento de quejas sin actualizar",
@@ -147,6 +158,23 @@ SPECS: dict[str, list[Spec]] = {
             25,
             "suplente",
             Status.PENDIENTE,
+        ),
+        Spec(
+            "Hojas de seguridad de químicos sin actualizar",
+            "Actualizar las hojas de seguridad del almacén de químicos",
+            "Hojas de seguridad vigentes",
+            20,
+            "r2",
+            Status.PENDIENTE,
+            with_start=False,
+        ),
+        Spec(
+            "Capacitación en uso de extintores sin registro",
+            "Capacitar a las brigadas en el uso de extintores",
+            "Registro de capacitación firmado",
+            -4,
+            "r1",
+            Status.COMPLETADA,  # se aprueba hoy, después del límite: cumplida tarde
         ),
         Spec(
             "Señalización de rutas de evacuación incompleta",
@@ -271,10 +299,18 @@ def run(db: Session, password: str, today: date) -> dict[str, int]:
                 action_text=spec.action_text,
                 expected_evidence=spec.expected_evidence,
                 finding_type="nc_menor",
-                start_date=start,
+                start_date=start if spec.with_start else None,
                 due_date=today + timedelta(days=spec.due_in_days),
                 responsible_id=responsible.id,
             )
+            if spec.reschedule_days:
+                actions.update(
+                    db,
+                    titular,
+                    action.id,
+                    {"due_date": action.due_date + timedelta(days=spec.reschedule_days)},
+                    reason="El área pidió más plazo por paradas de planta (dato de prueba)",
+                )
             # El suplente no se aprueba ni se cancela a sí mismo: sus acciones las gestiona el titular.
             _drive(db, action, spec.status, responsible=responsible, coordinator=titular, today=today)
             n_actions += 1

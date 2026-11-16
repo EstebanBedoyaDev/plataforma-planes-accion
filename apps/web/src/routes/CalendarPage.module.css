@@ -1,0 +1,49 @@
+/* FullCalendar trae su propio CSS; aquí solo se ajusta al tema de la app. */
+.calendar {
+  max-width: 100%;
+  padding: var(--mantine-spacing-sm);
+  background: var(--mantine-color-white);
+  border: 1px solid var(--mantine-color-gray-3);
+  border-radius: var(--mantine-radius-md);
+  --fc-button-bg-color: var(--mantine-color-verde-7);
+  --fc-button-border-color: var(--mantine-color-verde-7);
+  --fc-button-hover-bg-color: var(--mantine-color-verde-8);
+  --fc-button-hover-border-color: var(--mantine-color-verde-8);
+  --fc-button-active-bg-color: var(--mantine-color-verde-9);
+  --fc-button-active-border-color: var(--mantine-color-verde-9);
+  --fc-today-bg-color: var(--mantine-color-yellow-0);
+}
+
+.calendar :global(.fc-toolbar-title) {
+  font-size: var(--mantine-font-size-lg);
+  text-transform: capitalize;
+}
+
+.calendar :global(.fc-daygrid-event) {
+  white-space: normal;
+}
+
+.event {
+  display: block;
+  overflow: hidden;
+  padding: 1px 3px;
+  font-size: var(--mantine-font-size-xs);
+  color: var(--mantine-color-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 36em) {
+  .calendar {
+    padding: var(--mantine-spacing-xs);
+  }
+
+  .calendar :global(.fc-toolbar) {
+    flex-wrap: wrap;
+    gap: var(--mantine-spacing-xs);
+  }
+
+  .event {
+    white-space: normal;
+  }
+}

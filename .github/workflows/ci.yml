@@ -87,5 +87,20 @@ jobs:
       - name: typecheck
         run: npm run typecheck
 
+      # Módulos puros de fechas (Gantt y calendario). Los tests ya recorren UTC, UTC-5 y UTC-6 por dentro; se
+      # repiten con la zona del proceso en UTC-5 y UTC-6 para que nada se corra un día por la zona del navegador.
+      - name: test
+        run: npm test
+
+      - name: test (UTC-5)
+        run: npm test
+        env:
+          TZ: America/Bogota
+
+      - name: test (UTC-6)
+        run: npm test
+        env:
+          TZ: America/Mexico_City
+
       - name: build
         run: npm run build

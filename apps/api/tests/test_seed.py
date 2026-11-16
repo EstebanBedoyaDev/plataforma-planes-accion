@@ -135,8 +135,51 @@ def test_actions_cover_every_status_and_one_overdue(seeded):
         actions = list(db.scalars(select(Action)))
         assert {a.status for a in actions} == set(Status)
         assert any(a.status in (Status.PENDIENTE, Status.EN_PROGRESO) and a.due_date < AS_OF for a in actions)
-        assert all(a.original_due_date == a.due_date for a in actions)
         assert all(p.status == "activo" for p in db.scalars(select(Plan)))
+
+
+def _conditions(db) -> dict[int, Condition]:
+    return {
+        a.id: compute_condition(
+            ActionDates(Status(a.status), a.start_date, a.due_date, a.completed_at, a.submitted_at),
+            AS_OF,
+            a.plan.department.warn_days,
+        )
+        for a in db.scalars(select(Action))
+    }
+
+
+def test_gantt_and_calendar_cases(seeded):
+    """Fase 6: lo que el cronograma y el calendario deben poder mostrar con datos del seed."""
+    _, factory = seeded
+    with factory() as db:
+        actions = list(db.scalars(select(Action)))
+        assert any(a.start_date is None for a in actions)  # hito
+        conditions = set(_conditions(db).values())
+        assert {
+            Condition.CUMPLIDA,
+            Condition.CUMPLIDA_TARDE,
+            Condition.CANCELADA,
+            Condition.VENCIDA,
+            Condition.POR_VENCER,
+            Condition.AL_DIA,
+        } <= conditions
+        late = [a for a in actions if a.status == Status.COMPLETADA and a.completed_at > a.due_date]
+        assert late
+
+
+def test_one_action_is_rescheduled_with_a_reason(seeded):
+    _, factory = seeded
+    with factory() as db:
+        moved = [a for a in db.scalars(select(Action)) if a.original_due_date != a.due_date]
+        assert len(moved) == 1
+        (a,) = moved
+        assert a.due_date > a.original_due_date
+        (log,) = db.scalars(
+            select(AuditLog).where(AuditLog.entity == "action", AuditLog.entity_id == a.id, AuditLog.event == "update")
+        )
+        assert log.diff["due_date"] == [a.original_due_date.isoformat(), a.due_date.isoformat()]
+        assert log.diff["motivo"]
 
 
 def test_departments_use_default_warn_days_and_show_each_open_condition(seeded):

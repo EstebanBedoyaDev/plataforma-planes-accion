@@ -1,3 +1,5 @@
+import { Loader } from '@mantine/core'
+import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes } from 'react-router'
 
 import { AppLayout } from './routes/AppLayout'
@@ -12,6 +14,9 @@ import { PlansPage } from './routes/PlansPage'
 import { RequireAuth } from './routes/RequireAuth'
 import { UsersPage } from './routes/UsersPage'
 
+// Carga diferida: FullCalendar no entra en el paquete principal
+const CalendarPage = lazy(() => import('./routes/CalendarPage'))
+
 export function App() {
   return (
     <Routes>
@@ -25,6 +30,14 @@ export function App() {
           <Route path="planes" element={<PlansPage />} />
           <Route path="planes/:id" element={<PlanDetailPage />} />
           <Route path="indicadores" element={<IndicatorsPage />} />
+          <Route
+            path="calendario"
+            element={
+              <Suspense fallback={<Loader aria-label="Cargando" />}>
+                <CalendarPage />
+              </Suspense>
+            }
+          />
           <Route path="importar" element={<ImportPage />} />
         </Route>
       </Route>

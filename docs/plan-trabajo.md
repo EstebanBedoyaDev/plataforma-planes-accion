@@ -42,6 +42,15 @@ Ya hecho (antes de la fase 1): análisis de los Excel, reglas de negocio, modelo
   importación: solo el coordinador de planta. Nadie se asigna una acción a sí mismo.
 - **"Aprobador":** el rol coordinador de planta se muestra así en la interfaz; código, API y BD no cambian.
 
+### Decisiones del cliente (2026-11-16)
+Detalle en `docs/reglas-negocio.md` §2.1 y §2.4 (v0.7).
+1. **Gerencia abre las evidencias:** archivo, nombre, quién la subió y comentario de revisión, igual que el jefe. Sus
+   descargas quedan en `audit_log`. Consulta, otros miembros y admin siguen sin acceso.
+2. **Conservación:** las evidencias y los archivos originales no se borran nunca (sin plazo ni borrado automático).
+   Se mantiene "Retirar" para una evidencia pendiente aún no enviada a revisión.
+3. **Tipos de archivo:** fotos del teléfono, Word y Excel confirmados; el código no cambia (JPG, PNG, PDF, `.docx`,
+   `.xlsx`). HEIC, `.doc`/`.xls` y Office con contraseña siguen rechazados (verificación del piloto).
+
 ### Decisiones de la fase 3 (2026-11-11)
 Detalle en `docs/reglas-negocio.md` §3 y §4 (v0.5).
 1. **Umbral de "por vencer":** los días de aviso del departamento del plan (`departments.warn_days`), ajustables
@@ -143,6 +152,14 @@ rechaza:
   - Tope de cuerpo de 1 MB para toda petición (mayor solo en las dos subidas); chunked sin `Content-Length` → 411.
   - Web: evidencias en el detalle de la acción (cámara o archivo, progreso), enlace directo desde "Por revisar",
     botón "Descargar archivo original".
+- **Fase 6 — Gantt del plan y calendario.** Hecha (ver `docs/demos/2026-11-16-fase-6.md` y reglas-negocio §10):
+  - Ajustes de la fase 5 por respuestas del cliente (2026-11-16): gerencia abre las evidencias; evidencias y
+    originales no se borran nunca; tipos confirmados.
+  - Cronograma (Gantt) propio con CSS grid en `/planes/:id?vista=cronograma`, de solo lectura y con precisión de día.
+  - Calendario `/calendario` (FullCalendar 6.1.22, solo paquetes MIT, carga diferida) y `GET /api/v1/calendario`.
+  - Tests de la web con Vitest (fechas en UTC, UTC-5 y UTC-6), con su paso en el job `web` de CI.
+  - Pendiente: la comparación lado a lado con el Excel la hace el líder del proyecto en local (nada de eso entra a
+    git). FullCalendar 7 aún no tiene `daygrid`/`list` compatibles: revisar la migración más adelante.
 - **Fase 7 — alertas.** Correo por Gmail (cuenta dedicada con contraseña de aplicación). Avisos a los días de
   aviso del departamento (15 por defecto) y un correo adicional a 3 días (no cambia la condición). Resumen semanal con la propuesta por
   defecto (jefe y coordinadores de planta) mientras el cliente no diga otra cosa.
@@ -152,6 +169,10 @@ rechaza:
     `EVIDENCE_MAX_MB` + 0,5 MB en las subidas; 1 MB en el resto), además del de la aplicación.
   - `STORAGE_DIR` debe pertenecer al usuario del servicio de la API: la app le aplica `chmod 0700` en cada acceso y,
     si la carpeta no es suya, las descargas responden 500 (y las subidas, 503 "No se pudo guardar el archivo").
+  - **El almacenamiento solo crece** (evidencias y originales no se borran nunca, decisión del 2026-11-16):
+    dimensionar el disco y los respaldos con margen, y vigilar el espacio libre.
+  - Piloto: verificar con teléfonos reales qué entregan la cámara y la galería (HEIC se rechaza; el mensaje debe
+    orientar a enviar JPG o PDF).
   - Limpieza periódica (job diario) de temporales `STORAGE_DIR/.tmp/*.part` que deja un proceso caído a mitad de
     una subida, y de archivos huérfanos (sin fila) por un borrado fallido tras retirar una evidencia.
 
@@ -163,9 +184,9 @@ Cada una con la propuesta por defecto con la que se trabaja mientras el cliente 
 1. **Suplente del coordinador de planta:** ¿quién es? Propuesta: el cliente nombra a una persona; hasta entonces
    se trabaja con un suplente ficticio.
 2. **Resumen semanal por departamento:** propuesta, al **jefe del departamento y al coordinador de planta**.
-3. **Conservación de evidencias y archivos originales:** ¿cuánto tiempo se guardan? Propuesta: sin borrado
-   automático hasta que el cliente fije el plazo.
-4. **¿Gerencia abre las evidencias?** Propuesta: no; ve cuántas hay, su fecha y su estado (mínimo necesario).
+
+Decididas el 2026-11-16 (ver "Decisiones del cliente (2026-11-16)"): conservación de evidencias y archivos originales
+(no se borran nunca) y acceso de gerencia a las evidencias (sí, como el jefe).
 
 ## Pendientes sin fase
 - Mostrar en la acción el **historial de motivos** (rechazo, cancelación, reapertura, cambio de fecha límite): hoy se
@@ -187,8 +208,9 @@ Resuelto (2026-11-11):
 - **Hosting:** lo elegimos nosotros y se decide en la fase 8. Opciones: un VPS de 2 GB (cerca de 15 USD al mes
   con respaldos) o un equipo del cliente.
 - **Contacto de TI del cliente:** se define después de la presentación al cliente.
+- **Conservación de evidencias (2026-11-16):** no se borran nunca. Tipos: fotos del teléfono, Word y Excel.
 
 Abiertas:
 1. ¿País de la planta? (define la ley de datos personales y la zona horaria).
-2. ¿Cuánto tiempo hay que conservar las evidencias? ¿Tamaño típico (fotos, PDF)?
+2. ¿Tamaño típico de las evidencias (fotos, PDF)? (para dimensionar el disco: no se borran nunca)
 3. ¿Soporte mensual después de la entrega? ¿Quién paga el hosting después de la entrega?

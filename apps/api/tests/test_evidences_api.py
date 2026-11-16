@@ -289,7 +289,7 @@ def test_state_change_seen_under_lock_rejects_and_deletes_the_file(db, org, stor
 # ---------- listar y descargar ----------
 
 
-@pytest.mark.parametrize("who", ["coord", "resp", "jefe", "coord2"])
+@pytest.mark.parametrize("who", ["coord", "resp", "jefe", "coord2", "gerencia"])
 def test_who_downloads(db, org, login_as, who):
     a = _action(db, org, Status.EN_PROGRESO)
     ev = _svc_upload(db, org["resp"], a, name="acta firmada.pdf")
@@ -315,7 +315,7 @@ def test_uploader_downloads_after_being_replaced_as_responsible(db, org, login_a
 
 @pytest.mark.parametrize(
     ("who", "code"),
-    [("gerencia", 403), ("consulta", 403), ("resp2", 403), ("admin_sso", 403), ("resp_rh", 404), ("admin", 404)],
+    [("consulta", 403), ("resp2", 403), ("admin_sso", 403), ("resp_rh", 404), ("admin", 404)],
 )
 def test_who_does_not_download(db, org, login_as, who, code):
     a = _action(db, org, Status.EN_PROGRESO)
@@ -324,7 +324,7 @@ def test_who_does_not_download(db, org, login_as, who, code):
     assert _audit(db, "evidence", "download") == []
 
 
-@pytest.mark.parametrize("who", ["gerencia", "consulta", "admin_sso"])
+@pytest.mark.parametrize("who", ["consulta", "admin_sso"])
 def test_viewers_see_count_date_and_state_but_not_the_file_name(db, org, login_as, who):
     a = _action(db, org, Status.EN_PROGRESO)
     ev = _svc_upload(db, org["resp"], a, name=SECRET_NAME)
@@ -358,13 +358,27 @@ def test_list_for_someone_who_cannot_see_the_plan_is_404(db, org, login_as):
     assert login_as(org["resp_rh"]).get(f"/api/v1/actions/{a.id}/evidencias").status_code == 404
 
 
-def test_download_is_audited(db, org, login_as):
+@pytest.mark.parametrize("who", ["coord", "gerencia"])
+def test_download_is_audited(db, org, login_as, who):
     a = _action(db, org, Status.EN_PROGRESO)
     ev = _svc_upload(db, org["resp"], a)
-    login_as(org["coord"]).get(f"/api/v1/evidences/{ev.id}/descarga")
+    login_as(org[who]).get(f"/api/v1/evidences/{ev.id}/descarga")
     (row,) = _audit(db, "evidence", "download")
-    assert (row.entity_id, row.user_id) == (ev.id, org["coord"].id)
+    assert (row.entity_id, row.user_id) == (ev.id, org[who].id)
     assert row.diff == {"action_id": a.id}
+
+
+def test_gerencia_sees_name_uploader_and_review_comment(db, org, login_as):
+    """Gerencia abre las evidencias como el jefe (cliente, 2026-11-16): archivo, nombre, quién subió, comentario."""
+    a = _action(db, org, Status.EN_PROGRESO)
+    _svc_upload(db, org["resp"], a, name="acta firmada.pdf")
+    _move(db, org["resp"], a, Status.EN_REVISION)
+    _move(db, org["coord"], a, Status.EN_PROGRESO, "Falta la firma")
+    (item,) = login_as(org["gerencia"]).get(f"/api/v1/actions/{a.id}/evidencias").json()
+    assert item["descargable"] is True and item["retirable"] is False
+    assert item["nombre_archivo"] == "acta firmada.pdf"
+    assert item["subida_por"]["id"] == org["resp"].id
+    assert item["comentario_revision"] == "Falta la firma"
 
 
 def test_evidence_without_a_file_on_disk_is_404_not_500(db, org, login_as):
@@ -495,7 +509,7 @@ def test_capabilities_by_actor(db, org, login_as):
         ("resp", True, True, True),
         ("coord", False, True, False),
         ("jefe", False, True, False),
-        ("gerencia", False, False, False),
+        ("gerencia", False, True, False),  # abre las evidencias (cliente, 2026-11-16)
     ):
         detail = login_as(org[who]).get(f"/api/v1/plans/{org['plan'].id}").json()
         item = next(x for x in detail["acciones"] if x["id"] == a.id)

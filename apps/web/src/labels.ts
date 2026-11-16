@@ -115,7 +115,8 @@ export function byUrgency(
   )
 }
 
-const MONTHS = [
+/** Nombres de los meses en minúscula (índice 0 = enero). */
+export const MONTHS = [
   'enero',
   'febrero',
   'marzo',

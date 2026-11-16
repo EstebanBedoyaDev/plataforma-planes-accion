@@ -238,7 +238,9 @@ def capabilities(db: Session, actor: User, actions: Iterable[Action]) -> dict[in
     return out
 
 
-def _in_visible_active_plans(db: Session, actor: User, *where) -> list[Action]:
+def in_visible_active_plans(db: Session, actor: User, *where) -> list[Action]:
+    """Acciones de planes activos que el actor ve (`can_view_department`), con plan, departamento y responsable
+    cargados. `where` puede filtrar por columnas de `Plan` (ya va unido)."""
     a = actor_of(actor)
     rows = db.scalars(
         select(Action)
@@ -255,7 +257,7 @@ def _in_visible_active_plans(db: Session, actor: User, *where) -> list[Action]:
 
 def list_mine(db: Session, actor: User) -> list[Action]:
     """Acciones abiertas de las que `actor` es responsable, en planes activos que puede ver."""
-    return _in_visible_active_plans(
+    return in_visible_active_plans(
         db, actor, Action.responsible_id == actor.id, Action.status.in_(OPEN_ACTION_STATUSES)
     )
 
@@ -264,7 +266,7 @@ def list_to_review(db: Session, actor: User) -> list[Action]:
     """Acciones en revisión que `actor` puede aprobar ahora (no las propias ni las que tienen evidencia suya)."""
     if not p.is_plant_coordinator(actor_of(actor)):
         return []
-    rows = _in_visible_active_plans(db, actor, Action.status == Status.EN_REVISION)
+    rows = in_visible_active_plans(db, actor, Action.status == Status.EN_REVISION)
     caps = capabilities(db, actor, rows)
     rows = [x for x in rows if Status.COMPLETADA in caps[x.id].transiciones]
     return sorted(rows, key=lambda x: (x.submitted_at is None, x.submitted_at or date.min, x.plan_id, x.seq))
