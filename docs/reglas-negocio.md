@@ -3,7 +3,7 @@
 Estado: **v0.7** (v0.2: decisiones de la reunión con el cliente; v0.3: decisiones de diseño que cierran los
 pendientes de v0.2; ambas registradas el 2026-10-15; v0.4: el cliente decide quién crea acciones y el nombre
 visible "Aprobador", 2026-11-10; v0.5: umbral de "por vencer" e indicadores, 2026-11-11; v0.6: evidencias y archivo original, 2026-11-15; v0.7: gerencia abre las evidencias, conservación y tipos confirmados por el
-cliente, 2026-11-16). El proyecto se organiza
+cliente, y vistas de solo lectura de la fase 6 (§10), 2026-11-16). El proyecto se organiza
 en **8 fases** (fase N = antiguo sprint N−1; las referencias "S1"… de este documento son históricas). Los puntos marcados ❓ siguen abiertos; los marcados
 **PENDIENTE** los debe decidir el cliente: no se implementa una solución propia (como mucho, la propuesta por
 defecto o el valor provisional que se indique). La numeración de secciones se conserva porque el código cita `§8`.
@@ -404,3 +404,21 @@ pantalla `/importar`).
   ya importado.
 - **Después de importar, el plan solo se edita en la plataforma.** Volver a importar una versión corregida del
   Excel crea otro plan; no modifica el anterior.
+
+## 10. Vistas de solo lectura: cronograma y calendario (fase 6)
+Ninguna de las dos escribe nada (no hay `audit_log`): muestran datos que ya existen, con la condición calculada en
+cada respuesta (§3) y "hoy" de la planta (`hoy_planta`), nunca la fecha del navegador. Todas las fechas son `DATE`
+sin hora; la web las trata como cadenas AAAA-MM-DD o días enteros en UTC (`apps/web/src/dates.ts`).
+- **Cronograma del plan** (`/planes/:id?vista=cronograma`): una fila por acción en el orden del plan (N°). Barra de
+  `start_date` a `due_date` (ambos días incluidos); sin fecha de inicio, un hito (rombo) en la fecha límite. Color de
+  la condición, siempre acompañado de su texto en la fila. Marca en `original_due_date` si se reprogramó, marca en
+  `completed_at` si está cerrada (se ve si fue antes o después del límite), canceladas atenuadas, relleno con el
+  avance manual y línea "Hoy". Precisión de día: semanas y meses son solo la cabecera. El rango va de la fecha más
+  temprana a la más tardía de todas esas marcas, con 7 días de margen. **No se arrastra nada:** la fecha límite solo
+  la cambia el coordinador de planta, con motivo, desde el formulario (§1.1). Clic o Enter en una fila abre el
+  mismo detalle que la lista.
+- **Calendario** (`/calendario`, `GET /api/v1/calendario`): una entrada por acción en su `due_date`, de planes
+  **activos** de los departamentos que el usuario puede ver (misma visibilidad que Planes; un admin sin membresía
+  no ve nada). Filtros: departamento (nunca amplía la visibilidad), "Solo mis acciones" (de las que es responsable),
+  "Ocultar cerradas" (completadas) y "Mostrar canceladas" (ocultas por defecto). Rango de máximo 12 meses
+  (366 días; más → 422); sin rango, el mes de hoy en la planta. Respuesta ligera: sin evidencias.

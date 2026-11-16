@@ -149,6 +149,7 @@ def test_entry_shape_and_no_evidence_fields(db, org, login_as):
 
 def test_condition_is_computed_with_plant_today_and_department_threshold(db, org, login_as, fixed_today):
     late = _act(db, org, due=d(-1))
+    due_today = _act(db, org, due=AS_OF)  # vence hoy: por vencer, no vencida
     soon_sso = _act(db, org, due=d(5))  # SSO avisa a 5 días
     far_sso = _act(db, org, due=d(6))
     soon_rh = _act(db, org, "rh", due=d(6))  # RH usa el valor por defecto (15)
@@ -160,6 +161,7 @@ def test_condition_is_computed_with_plant_today_and_department_threshold(db, org
     entries = {e["accion_id"]: e for e in login_as(org["coord"]).get(URL, params=OCT).json()["entradas"]}
     assert {i: e["condicion"] for i, e in entries.items()} == {
         late.id: "vencida",
+        due_today.id: "por_vencer",
         soon_sso.id: "por_vencer",
         far_sso.id: "al_dia",
         soon_rh.id: "por_vencer",
@@ -169,6 +171,7 @@ def test_condition_is_computed_with_plant_today_and_department_threshold(db, org
         unassigned.id: "al_dia",
     }
     assert entries[late.id]["dias_restantes"] == -1
+    assert entries[due_today.id]["dias_restantes"] == 0
     assert entries[done.id]["dias_restantes"] is None
     assert entries[unassigned.id]["responsable"] is None
 
@@ -192,7 +195,7 @@ def test_without_range_returns_the_plant_month(db, org, login_as, fixed_today):
         {"desde": "2026-10-01"},  # solo uno de los dos
         {"hasta": "2026-10-31"},
         {"desde": "2026-10-31", "hasta": "2026-10-01"},  # al revés
-        {"desde": "2026-01-01", "hasta": "2027-01-03"},  # más de 12 meses
+        {"desde": "2026-01-01", "hasta": "2027-01-02"},  # 367 días: más de 12 meses
         {"desde": "2026-10-01", "hasta": "no-es-fecha"},
     ],
 )
@@ -203,7 +206,7 @@ def test_invalid_range_is_422(db, org, login_as, params):
 
 
 def test_twelve_months_is_allowed(db, org, login_as):
-    r = login_as(org["coord"]).get(URL, params={"desde": "2026-01-01", "hasta": "2027-01-02"})
+    r = login_as(org["coord"]).get(URL, params={"desde": "2026-01-01", "hasta": "2027-01-01"})  # 366 días
     assert r.status_code == 200
 
 

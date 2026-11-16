@@ -8,7 +8,7 @@ import calendar
 from datetime import date
 
 SHORTCUT_MONTHS = (1, 2, 3)
-MAX_CALENDAR_DAYS = 366  # tope del rango del calendario (12 meses)
+MAX_CALENDAR_DAYS = 366  # tope del rango del calendario (12 meses), ambos extremos incluidos
 
 
 def add_months(base: date, n: int) -> date:
@@ -35,6 +35,6 @@ def calendar_range_problem(desde: date, hasta: date) -> str | None:
     """Motivo (en español) por el que el rango del calendario no es válido, o None. Ambos extremos incluidos."""
     if desde > hasta:
         return "La fecha inicial no puede ser posterior a la final"
-    if (hasta - desde).days > MAX_CALENDAR_DAYS:
+    if (hasta - desde).days + 1 > MAX_CALENDAR_DAYS:
         return "El rango no puede superar 12 meses"
     return None

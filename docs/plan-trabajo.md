@@ -152,6 +152,14 @@ rechaza:
   - Tope de cuerpo de 1 MB para toda petición (mayor solo en las dos subidas); chunked sin `Content-Length` → 411.
   - Web: evidencias en el detalle de la acción (cámara o archivo, progreso), enlace directo desde "Por revisar",
     botón "Descargar archivo original".
+- **Fase 6 — Gantt del plan y calendario.** Hecha (ver `docs/demos/2026-11-16-fase-6.md` y reglas-negocio §10):
+  - Ajustes de la fase 5 por respuestas del cliente (2026-11-16): gerencia abre las evidencias; evidencias y
+    originales no se borran nunca; tipos confirmados.
+  - Cronograma (Gantt) propio con CSS grid en `/planes/:id?vista=cronograma`, de solo lectura y con precisión de día.
+  - Calendario `/calendario` (FullCalendar 6.1.22, solo paquetes MIT, carga diferida) y `GET /api/v1/calendario`.
+  - Tests de la web con Vitest (fechas en UTC, UTC-5 y UTC-6), con su paso en el job `web` de CI.
+  - Pendiente: la comparación lado a lado con el Excel la hace el líder del proyecto en local (nada de eso entra a
+    git). FullCalendar 7 aún no tiene `daygrid`/`list` compatibles: revisar la migración más adelante.
 - **Fase 7 — alertas.** Correo por Gmail (cuenta dedicada con contraseña de aplicación). Avisos a los días de
   aviso del departamento (15 por defecto) y un correo adicional a 3 días (no cambia la condición). Resumen semanal con la propuesta por
   defecto (jefe y coordinadores de planta) mientras el cliente no diga otra cosa.

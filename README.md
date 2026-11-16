@@ -17,9 +17,9 @@ see the plant-wide picture. The platform gives each department a living action p
   and offers an official template for new ones.
 - **Full audit trail.** Every write records who changed what and when, with a diff.
 
-> **Status:** in active development, phases 1–4 of 8 done (auth, departments and users, plans and
-> actions, KPIs, importer). Next: evidence upload and review, Gantt and calendar views, and daily
-> email alerts.
+> **Status:** in active development, phases 1–6 of 8 done (auth, departments and users, plans and
+> actions, KPIs, importer, evidence review, Gantt and calendar views). Next: email alerts, export and
+> deployment.
 
 ## Tech stack
 
@@ -28,9 +28,10 @@ see the plant-wide picture. The platform gives each department a living action p
 | Backend        | Python 3.12, FastAPI, SQLAlchemy 2.0, Pydantic v2                          |
 | Database       | MySQL 8.4, Alembic migrations                                              |
 | Frontend       | React 19, TypeScript, Vite, TanStack Query, React Router, Mantine          |
+| Views          | Own CSS-grid Gantt per plan; FullCalendar 6 (MIT packages) for due dates  |
 | Auth           | JWT in an httpOnly cookie, server-side sessions, Argon2 password hashing   |
 | Excel          | openpyxl (import and official template generation)                         |
-| Testing        | pytest (unit, API and MySQL integration tests), freezegun                  |
+| Testing        | pytest (unit, API and MySQL integration tests), freezegun; Vitest (web)    |
 | Quality / CI   | Ruff, oxlint, TypeScript type-check, GitHub Actions (with a MySQL service) |
 | Local infra    | Docker Compose (MySQL + Mailpit), Makefile                                 |
 

@@ -18,7 +18,8 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
 - `make up` / `make down`: servicios locales (MySQL, Mailpit)
 - `make api`: uvicorn con reload (127.0.0.1:8000) · `make web`: Vite (0.0.0.0:5173, proxy `/api`) ·
   `make create-admin`: alta de administrador por consola (getpass, mín. 12 caracteres)
-- Frontend (`apps/web`): `npm run lint` (oxlint), `npm run typecheck`, `npm run build`; CI los corre en el job `web`
+- Frontend (`apps/web`): `npm run lint` (oxlint), `npm run typecheck`, `npm test` (Vitest, módulos puros; CI lo
+  repite con `TZ` en UTC-5 y UTC-6), `npm run build`; CI los corre en el job `web` (no renombrar el job)
 - `make seed`: datos ficticios de desarrollo (se niega con `ENV=production`; idempotente). Contraseña por
   variable, sin dejarla en el historial: `read -rs SEED_PASSWORD && export SEED_PASSWORD && make seed; unset SEED_PASSWORD`
 - `make migrate`: `alembic upgrade head` · `make revision MSG="..."`: autogenera migración · `make db-shell`: consola MySQL
@@ -64,7 +65,10 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
   ruta protegida, menú, departamentos, usuarios, `/invitacion`, planes (`/planes`, `/planes/:id`: lista, detalle,
   formularios, cambios de estado, chips de condición, tarjetas KPI y evidencias en el detalle de la acción),
   `/indicadores`, `/importar` (tres pasos) e inicio con "Por revisar" y "Mis acciones abiertas" (enlazan a
-  `/planes/:id?accion=:id`). `sql/schema_mysql.sql` es solo referencia.
+  `/planes/:id?accion=:id`). Fase 6 (solo lectura): cronograma del plan (`?vista=cronograma`,
+  `components/PlanGantt.tsx`; aritmética pura en `src/gantt.ts` y `src/dates.ts`, días enteros en UTC) y calendario
+  (`/calendario` con carga diferida, FullCalendar 6.1.22 solo MIT; `app/services/calendar.py`,
+  `app/routers/calendar.py`, `GET /api/v1/calendario`). `sql/schema_mysql.sql` es solo referencia.
 - El rol `coordinador_planta` se muestra al usuario como **"Aprobador"** (`labels.ts` y mensajes de la API); el
   código, la API y la BD conservan `coordinador_planta`. Crear acciones: `can_create_action` (coordinador de planta
   o jefe del departamento del plan); editarlas sigue en `can_edit_action`; planes e importación, `can_manage_plans`.

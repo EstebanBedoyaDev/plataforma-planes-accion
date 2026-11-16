@@ -16,6 +16,7 @@ plataforma con condición automática, evidencias con aprobación, alertas y con
     make api                                    # uvicorn --reload en http://127.0.0.1:8000 (docs en /docs)
     cd apps/web && npm install && cd ../..
     make web                                    # Vite en http://localhost:5173 (proxy /api → :8000)
+    cd apps/web && npm test                     # Vitest: fechas del Gantt y del calendario (sin DOM)
 
 ## Autenticación
 - `POST /api/v1/auth/login` (`{email, password}`) deja la sesión en una cookie httpOnly `planes_session`
@@ -37,9 +38,12 @@ plataforma con condición automática, evidencias con aprobación, alertas y con
 ## Datos de prueba (`make seed`)
 - Solo desarrollo: se niega con `ENV=production`. Crea departamentos RH, SSO y CAL, un admin, dos coordinadores
   de planta (titular y suplente), gerencia, un jefe y dos responsables por departamento y un usuario con la
-  invitación pendiente (todos `@example.com`), y planes con acciones en todos los estados (alguna vencida respecto
-  a hoy en la planta). Todo pasa por los servicios y queda en `audit_log`; la evidencia es ficticia (sin archivo,
-  marcada `ficticia` en `audit_log`) hasta que llegue el servicio de evidencias (S4).
+  invitación pendiente (todos `@example.com`), y planes con acciones en todos los estados y condiciones respecto a
+  hoy en la planta: vencida, por vencer, al día, en revisión, cumplida, cumplida tarde y cancelada, más una sin
+  fecha de inicio (hito en el cronograma) y una reprogramada con motivo (fase 6). Todo pasa por los servicios y queda
+  en `audit_log`; las evidencias son archivos ficticios (PDF o PNG generados en código) guardados en `STORAGE_DIR`.
+- Una BD ya sembrada no recibe los casos nuevos (el seed no escribe si encuentra sus datos): vacíala para
+  volver a sembrar.
 - La contraseña de todos sale de `SEED_PASSWORD` (mín. 12). Para que no quede en el historial del shell:
   `read -rs SEED_PASSWORD && export SEED_PASSWORD && make seed; unset SEED_PASSWORD`.
 - Es idempotente: si ya existe alguno de sus correos o departamentos, avisa y no crea nada. Si se interrumpe a

@@ -73,8 +73,8 @@ def test_month_of_today(today, expected):
     [
         (date(2026, 10, 1), date(2026, 10, 1), None),  # un solo día
         (date(2026, 9, 28), date(2026, 11, 8), None),  # rejilla mensual de 6 semanas
-        (date(2026, 1, 1), date(2027, 1, 2), None),  # 366 días después: el máximo
-        (date(2026, 1, 1), date(2027, 1, 3), "El rango no puede superar 12 meses"),
+        (date(2026, 1, 1), date(2027, 1, 1), None),  # 366 días con ambos extremos: el máximo
+        (date(2026, 1, 1), date(2027, 1, 2), "El rango no puede superar 12 meses"),  # 367
         (date(2026, 10, 2), date(2026, 10, 1), "La fecha inicial no puede ser posterior a la final"),
     ],
 )
