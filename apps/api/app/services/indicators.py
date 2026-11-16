@@ -101,7 +101,7 @@ def for_departments(db: Session, actor: User, today: date) -> tuple[list[Departm
     if ids:
         active = (Plan.status == PlanStatus.ACTIVO, Plan.department_id.in_(ids))
         count_query = select(Plan.department_id, func.count(Plan.id)).where(*active).group_by(Plan.department_id)
-        plans_count = dict(db.execute(count_query).tuples().all())
+        plans_count = dict(db.execute(count_query).all())
         for department_id, *cols in db.execute(
             select(Plan.department_id, *_DATE_COLUMNS).join(Plan, Plan.id == Action.plan_id).where(*active)
         ):

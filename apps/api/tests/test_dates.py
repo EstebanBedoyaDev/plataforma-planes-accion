@@ -2,7 +2,14 @@ from datetime import date
 
 import pytest
 
-from app.domain.dates import SHORTCUT_MONTHS, add_months, shortcut_due_date
+from app.domain.dates import (
+    MAX_CALENDAR_DAYS,
+    SHORTCUT_MONTHS,
+    add_months,
+    calendar_range_problem,
+    month_of,
+    shortcut_due_date,
+)
 
 AS_OF = date(2026, 10, 11)
 
@@ -43,3 +50,34 @@ def test_shortcut_without_start_date_counts_from_today():
 def test_shortcut_rejects_other_values(months):
     with pytest.raises(ValueError):
         shortcut_due_date(None, today=AS_OF, months=months)
+
+
+# ---------- rango del calendario (fase 6) ----------
+
+
+@pytest.mark.parametrize(
+    ("today", "expected"),
+    [
+        (date(2026, 10, 11), (date(2026, 10, 1), date(2026, 10, 31))),
+        (date(2028, 2, 1), (date(2028, 2, 1), date(2028, 2, 29))),  # bisiesto
+        (date(2027, 2, 28), (date(2027, 2, 1), date(2027, 2, 28))),
+        (date(2026, 12, 31), (date(2026, 12, 1), date(2026, 12, 31))),
+    ],
+)
+def test_month_of_today(today, expected):
+    assert month_of(today) == expected
+
+
+@pytest.mark.parametrize(
+    ("desde", "hasta", "problem"),
+    [
+        (date(2026, 10, 1), date(2026, 10, 1), None),  # un solo día
+        (date(2026, 9, 28), date(2026, 11, 8), None),  # rejilla mensual de 6 semanas
+        (date(2026, 1, 1), date(2027, 1, 2), None),  # 366 días después: el máximo
+        (date(2026, 1, 1), date(2027, 1, 3), "El rango no puede superar 12 meses"),
+        (date(2026, 10, 2), date(2026, 10, 1), "La fecha inicial no puede ser posterior a la final"),
+    ],
+)
+def test_calendar_range_problem(desde, hasta, problem):
+    assert calendar_range_problem(desde, hasta) == problem
+    assert MAX_CALENDAR_DAYS == 366

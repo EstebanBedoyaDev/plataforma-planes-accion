@@ -13,6 +13,8 @@ filterwarnings = [
     "ignore:Data Validation extension:UserWarning",
     # StarletteDeprecationWarning hereda de UserWarning. Quitar al migrar a httpx2.
     "ignore:Using `httpx` with `starlette.testclient` is deprecated:UserWarning",
+    # Las APIs obsoletas de SQLAlchemy fallan en los tests (p. ej. Result.tuples(), obsoleto en 2.1).
+    "error::sqlalchemy.exc.SADeprecationWarning",
 ]
 
 [tool.ruff]
