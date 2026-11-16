@@ -1,4 +1,4 @@
-import { Anchor, Button, Group, Loader, Modal, Select, Stack, Text, Title } from '@mantine/core'
+import { Anchor, Button, Group, Loader, Modal, SegmentedControl, Select, Stack, Text, Title } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
 import { useMemo, useState } from 'react'
 import { Link, useOutletContext, useParams, useSearchParams } from 'react-router'
@@ -11,6 +11,7 @@ import { ErrorAlert } from '../components/ConflictDetails'
 import { originalFilePath, useDownload } from '../evidences'
 import { IndicatorCards } from '../components/IndicatorCards'
 import { NoAccess } from '../components/NoAccess'
+import { PlanGantt } from '../components/PlanGantt'
 import { PlanForm } from '../components/PlanForm'
 import { PlanStatusButtons } from '../components/PlanStatusButtons'
 import { byUrgency, CONDITION_LABEL, CONDITION_URGENCY, formatCutoff, formatDate } from '../labels'
@@ -26,15 +27,37 @@ export function PlanDetailPage() {
   const id = Number(useParams().id)
   const plan = usePlan(id)
   const fullScreen = useMediaQuery('(max-width: 36em)')
-  // `?accion=ID` abre esa acción (enlace desde "Por revisar" y "Mis acciones abiertas")
+  // `?accion=ID` abre esa acción (enlace desde "Por revisar" y "Mis acciones abiertas");
+  // `?vista=cronograma` muestra el Gantt (enlace que se puede compartir)
   const [searchParams, setSearchParams] = useSearchParams()
+  const view = searchParams.get('vista') === 'cronograma' ? 'cronograma' : 'lista'
+  const setView = (v: string) =>
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        if (v === 'cronograma') next.set('vista', v)
+        else next.delete('vista')
+        return next
+      },
+      { replace: true },
+    )
   const [viewing, setViewingState] = useState<number | null>(() => {
     const fromUrl = Number(searchParams.get('accion'))
     return Number.isInteger(fromUrl) && fromUrl > 0 ? fromUrl : null
   })
   const setViewing = (actionId: number | null) => {
     setViewingState(actionId)
-    if (actionId === null && searchParams.has('accion')) setSearchParams({}, { replace: true })
+    if (actionId === null && searchParams.has('accion')) {
+      // Solo se quita `accion`: la vista elegida se conserva
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev)
+          next.delete('accion')
+          return next
+        },
+        { replace: true },
+      )
+    }
   }
   const download = useDownload()
   const [editing, setEditing] = useState<number | 'new' | null>(null)
@@ -114,9 +137,23 @@ export function PlanDetailPage() {
       )}
 
       <Group justify="space-between" align="flex-end">
-        <Title order={2} size="h3">
-          Acciones
-        </Title>
+        <Group gap="md" align="flex-end">
+          <Title order={2} size="h3">
+            Acciones
+          </Title>
+          {p.acciones.length > 0 && (
+            <SegmentedControl
+              size="xs"
+              aria-label="Vista de las acciones"
+              data={[
+                { value: 'lista', label: 'Lista' },
+                { value: 'cronograma', label: 'Cronograma' },
+              ]}
+              value={view}
+              onChange={setView}
+            />
+          )}
+        </Group>
         <Group gap="sm" align="flex-end">
           {p.acciones.length > 0 && (
             <Select
@@ -137,6 +174,8 @@ export function PlanDetailPage() {
         <Text c="dimmed">El plan aún no tiene acciones.</Text>
       ) : shown.length === 0 ? (
         <Text c="dimmed">Ninguna acción tiene esa condición.</Text>
+      ) : view === 'cronograma' ? (
+        <PlanGantt actions={shown} hoyPlanta={p.hoy_planta} onOpen={(a) => setViewing(a.id)} />
       ) : (
         <>
           <ActionTable actions={shown} onOpen={(a) => setViewing(a.id)} />
