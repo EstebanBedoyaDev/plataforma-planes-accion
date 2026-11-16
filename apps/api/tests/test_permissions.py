@@ -420,7 +420,7 @@ def test_nobody_uploads_to_someone_elses_action(actor, expected):
         "admin": False,
         "admin_consulta_rh": False,
         "coord": True,
-        "gerencia": False,  # ve cuántas hay, su fecha y estado; no el archivo (§2.1)
+        "gerencia": True,  # abre las evidencias como el jefe (cliente, 2026-11-16; §2.4)
         "jefe_sso": True,
         "consulta_sso": False,
         "resp_sso": False,  # miembro, pero no es el responsable ni la subió

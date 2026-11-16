@@ -178,13 +178,15 @@ def can_upload_evidence(
 
 
 def can_download_evidence(a: Actor, *, department_id: int, actor_is_responsible: bool, actor_is_uploader: bool) -> bool:
-    """Descargar el archivo y ver su nombre: coordinador de planta, responsable actual, quien la subió o jefe del
-    departamento, y siempre que vea el departamento (quien perdió la membresía ya no). El admin nunca, aunque haya
-    sido responsable o la haya subido. Gerencia, consulta y otros miembros no (mínimo necesario: salud, maternidad)."""
+    """Descargar el archivo y ver su nombre: coordinador de planta, gerencia (decisión del cliente, 2026-11-16),
+    responsable actual, quien la subió o jefe del departamento, y siempre que vea el departamento (quien perdió la
+    membresía ya no). El admin nunca, aunque haya sido responsable o la haya subido. Consulta y otros miembros no
+    (mínimo necesario: salud, maternidad)."""
     if a.global_role == GlobalRole.ADMIN or not can_view_department(a, department_id):
         return False
     return (
         is_plant_coordinator(a)
+        or a.global_role == GlobalRole.GERENCIA
         or actor_is_responsible
         or actor_is_uploader
         or a.memberships.get(department_id) == DeptRole.JEFE
