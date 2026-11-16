@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { apiRange, type CalendarEntry, filterEntries, toEvents } from './calendarEvents'
+import { apiRange, type CalendarEntry, entryLabel, filterEntries, toEvents } from './calendarEvents'
 
 const ZONES = ['UTC', 'America/Bogota', 'America/Mexico_City']
 const original = process.env.TZ
@@ -51,6 +51,15 @@ describe.each(ZONES)('eventos y rango (TZ=%s)', (zone) => {
     expect(e.title).toBe('SSO n.º 4 · Reponer botiquines')
     expect(e.extendedProps.conditionText).toBe('Vencida hace 2 días')
     expect(e.borderColor).toBe('var(--mantine-color-red-6)')
+    expect(e.url).toBe('/planes/2?accion=1')
+  })
+
+  it('texto accesible con condición y fecha', () => {
+    process.env.TZ = zone
+    expect(entryLabel(entry())).toBe(
+      'Vencida hace 2 días. SSO · Plan SSO · acción n.º 4: Reponer botiquines. Fecha límite 31/10/2026. ' +
+        'Responsable: sin asignar',
+    )
   })
 
   it('rango visible (fin exclusivo en UTC) → desde/hasta inclusivos', () => {

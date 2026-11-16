@@ -1,6 +1,6 @@
 // Entradas del calendario (GET /api/v1/calendario) → eventos de día completo. Puro: sin la zona del navegador.
 import { toDay, toIso } from './dates'
-import { CONDITION_COLOR, conditionText } from './labels'
+import { CONDITION_COLOR, conditionText, formatDate } from './labels'
 import type { ActionStatus, Condition, DepartmentRef, Person } from './plans'
 
 export interface CalendarEntry {
@@ -43,6 +43,8 @@ export interface CalendarEvent {
   /** Fecha límite tal cual (AAAA-MM-DD): evento de día completo, sin hora ni zona. */
   start: string
   allDay: true
+  /** Enlace al detalle de la acción: los eventos son enlaces (teclado y lector de pantalla). */
+  url: string
   backgroundColor: string
   borderColor: string
   extendedProps: { entry: CalendarEntry; conditionText: string }
@@ -59,6 +61,7 @@ export function toEvents(entries: CalendarEntry[]): CalendarEvent[] {
     title: `${e.departamento.codigo} n.º ${e.seq} · ${e.accion}`,
     start: e.fecha_limite,
     allDay: true,
+    url: `/planes/${e.plan_id}?accion=${e.accion_id}`,
     backgroundColor: conditionCssColor(e.condicion, 1),
     borderColor: conditionCssColor(e.condicion),
     extendedProps: { entry: e, conditionText: conditionText(e.condicion, e.dias_restantes) },
@@ -72,4 +75,14 @@ export function toEvents(entries: CalendarEntry[]): CalendarEvent[] {
 export function apiRange(start: Date, endExclusive: Date): { desde: string; hasta: string } {
   const desde = start.toISOString().slice(0, 10)
   return { desde, hasta: toIso(toDay(endExclusive.toISOString()) - 1) }
+}
+
+/** Texto accesible (y `title`) de una entrada: condición, acción, plan, fecha límite y responsable. */
+export function entryLabel(e: CalendarEntry): string {
+  return [
+    conditionText(e.condicion, e.dias_restantes),
+    `${e.departamento.codigo} · ${e.plan_titulo} · acción n.º ${e.seq}: ${e.accion}`,
+    `Fecha límite ${formatDate(e.fecha_limite)}`,
+    `Responsable: ${e.responsable?.nombre ?? 'sin asignar'}`,
+  ].join('. ')
 }

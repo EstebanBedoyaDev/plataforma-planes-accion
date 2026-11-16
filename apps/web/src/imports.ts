@@ -81,6 +81,7 @@ export function useConfirmImport() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['plans'] })
       void qc.invalidateQueries({ queryKey: ['indicadores'] })
+      void qc.invalidateQueries({ queryKey: ['actions'] }) // calendario: un plan importado puede nacer activo
     },
   })
 }
