@@ -1,6 +1,6 @@
 import { Group, Text } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
-import type { CSSProperties, KeyboardEvent } from 'react'
+import { type CSSProperties, type KeyboardEvent, useEffect, useRef } from 'react'
 
 import { conditionCssColor } from '../calendarEvents'
 import { toIso } from '../dates'
@@ -33,6 +33,17 @@ export function PlanGantt({
   const { px, fixed } = mobile ? LAYOUT.mobile : LAYOUT.desktop
   const rows = [...actions].sort((a, b) => a.seq - b.seq)
   const scale = buildScale(rows, hoyPlanta)
+  const scrollerRef = useRef<HTMLDivElement>(null)
+  const todayOffset = scale?.todayOffset ?? null
+
+  // Al abrir (y al cambiar de escala), "Hoy" a la vista: centrado en la zona de la escala si se puede; el
+  // navegador recorta el desplazamiento a los extremos.
+  useEffect(() => {
+    const el = scrollerRef.current
+    if (!el || todayOffset === null) return
+    el.scrollLeft = Math.max(0, (todayOffset + 0.5) * px - (el.clientWidth - fixed) / 2)
+  }, [todayOffset, px, fixed])
+
   if (!scale) return null
 
   const vars = {
@@ -58,9 +69,9 @@ export function PlanGantt({
           Hoy ({formatDate(hoyPlanta)}) está fuera del cronograma.
         </Text>
       )}
-      <div className={classes.scroller} style={vars}>
+      <div ref={scrollerRef} className={classes.scroller} style={vars}>
         <div className={classes.inner} onKeyDown={onKeyDown}>
-          <Header scale={scale} px={px} />
+          <Header scale={scale} px={px} short={mobile} />
           {rows.map((a) => (
             <button
               key={a.id}
@@ -97,7 +108,7 @@ export function PlanGantt({
   )
 }
 
-function Header({ scale, px }: { scale: GanttScale; px: number }) {
+function Header({ scale, px, short }: { scale: GanttScale; px: number; short: boolean }) {
   return (
     <div aria-hidden>
       <div className={`${classes.header} ${classes.headerRow}`}>
@@ -108,8 +119,9 @@ function Header({ scale, px }: { scale: GanttScale; px: number }) {
               key={m.offset}
               className={`${classes.headerCell} ${classes.month}`}
               style={{ left: m.offset * px, width: m.length * px }}
+              title={m.label}
             >
-              {m.label}
+              <span className={classes.monthText}>{short ? m.shortLabel : m.label}</span>
             </span>
           ))}
         </span>

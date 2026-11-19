@@ -43,8 +43,8 @@ describe.each(ZONES)('escala del cronograma (TZ=%s)', (zone) => {
     process.env.TZ = zone
     const s = buildScale([act()], HOY, 7)!
     expect(s.months).toEqual([
-      { offset: 0, length: 3, label: 'septiembre 2026' },
-      { offset: 3, length: 25, label: 'octubre 2026' },
+      { offset: 0, length: 3, label: 'septiembre 2026', shortLabel: 'sep 2026' },
+      { offset: 3, length: 25, label: 'octubre 2026', shortLabel: 'oct 2026' },
     ])
   })
 
@@ -53,6 +53,7 @@ describe.each(ZONES)('escala del cronograma (TZ=%s)', (zone) => {
     const a = act({ fecha_inicio: '2026-12-20', fecha_limite: '2027-01-10', fecha_limite_original: '2027-01-10' })
     const s = buildScale([a], HOY, 0)!
     expect(s.months.map((m) => m.label)).toEqual(['diciembre 2026', 'enero 2027'])
+    expect(s.months.map((m) => m.shortLabel)).toEqual(['dic 2026', 'ene 2027'])
     expect(s.months.reduce((n, m) => n + m.length, 0)).toBe(s.days)
   })
 
