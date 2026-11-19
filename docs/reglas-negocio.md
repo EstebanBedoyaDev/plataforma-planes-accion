@@ -325,10 +325,14 @@ El job vuelve a comprobar cada aviso; si ya no aplica se marca `descartado` (no 
   así, la clave única impide duplicados si dos coinciden.
 - **Envío**: se reclaman los pendientes (`enviando`) antes de enviar y se marcan `enviado` después. Un `enviando`
   que quedó de un proceso caído pasa a `sin_confirmar` y **no se reenvía** (el aviso sigue en la campana).
-- **Errores**: uno temporal se reintenta en la siguiente ejecución hasta `ALERTS_MAX_ATTEMPTS` (luego `fallido`);
-  uno permanente del destinatario → `fallido`. La **autenticación** rechazada y la **cuota diaria agotada** de Gmail
-  (550 con `5.4.5`) detienen el envío de esa ejecución, dejan todo pendiente y lo informan (la contraseña de
-  aplicación de Gmail se revoca si cambia la contraseña de la cuenta).
+- **Errores** (`mailer.classify`):
+  - de un correo, temporal (4xx al enviarlo) → se reintenta en la siguiente ejecución hasta `ALERTS_MAX_ATTEMPTS`
+    (luego `fallido`); permanente del destinatario (5xx) → `fallido`;
+  - del **servidor** (no conecta, TLS, tiempo agotado, desconexión, 421) → se detiene esa ejecución **sin gastar
+    intentos** y todo sigue pendiente para la siguiente: una caída no marca fallida la cola;
+  - de la **cuenta** (autenticación rechazada, **cuota diaria agotada** de Gmail = 550 con `5.4.5`, remitente
+    rechazado, función no soportada) → detiene el envío, deja todo pendiente y lo informa (código de salida 1). La
+    contraseña de aplicación de Gmail se revoca si cambia la contraseña de la cuenta.
 - Opciones solo de desarrollo (se niegan con `ENV=production`): `--fecha AAAA-MM-DD` (día simulado) e
   `--ignorar-hora`. `--simular` muestra los conteos sin escribir ni enviar.
 - Al terminar, una línea: creados, enviados, fallidos, descartados y pendientes.
@@ -342,8 +346,10 @@ El job vuelve a comprobar cada aviso; si ya no aplica se marca `descartado` (no 
 
 ### 5.6 `audit_log` (excepción acotada a la regla 4)
 - Los avisos de eventos nacen **dentro de la transacción del cambio**, que ya se audita.
-- El job deja **una entrada por ejecución** (`alert_run`/`run`, sin usuario) con los conteos y sin destinatarios,
-  **solo si hizo algo** (algún conteo mayor que 0).
+- El job no deja rastro si no hizo nada. La **generación diaria** con avisos deja su entrada (`alert_run`/
+  `generate`: día y creados) **en la misma transacción** que los avisos; el **envío** deja una entrada por ejecución
+  (`alert_run`/`run`, sin usuario, con los conteos y sin destinatarios) si envió, falló, descartó o se detuvo, aunque
+  el envío termine con un error inesperado.
 - El detalle de cada aviso (destinatario, tipo, estado del correo, intentos, último código) queda en
   `notifications`. **Única excepción** a la regla 4: el estado de envío y de lectura de `notifications` no se
   audita; su rastro es la propia tabla.
@@ -402,7 +408,7 @@ evidencia. No se usa en los planes actuales (son planes de cierre de hallazgos, 
 - **Alta por invitación** (admin y coordinadores de planta): el usuario nace sin contraseña y se genera un enlace
   personal de un solo uso que vence en **72 h**, donde la persona crea su contraseña (12+ caracteres). En BD se
   guarda solo el hash (sha256) del token; el enlace se devuelve una vez en la respuesta para copiarlo (el envío
-  por correo llega en la fase 7). El token va en el fragmento (`PUBLIC_URL/invitacion#token`) y se envía en el cuerpo
+  por correo queda para la fase 8). El token va en el fragmento (`PUBLIC_URL/invitacion#token`) y se envía en el cuerpo
   al aceptar, así no queda en logs de acceso. Emitir un enlace nuevo invalida el anterior; desactivar al usuario
   también. Cualquier fallo al aceptar da el mismo error genérico. `PUBLIC_URL` es obligatoria en producción.
 - Todo cambio de rol global, membresía o estado activo deja diff en `audit_log` y revoca todas las sesiones del

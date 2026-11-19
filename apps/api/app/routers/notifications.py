@@ -54,7 +54,7 @@ class NotificationOut(BaseModel):
             seq=action.seq if action else None,
             fecha_limite=action.due_date if action else None,
             texto_accion=item.action_text,
-            cantidad=len(acciones) if isinstance(acciones, list) else None,
+            cantidad=len(acciones) if item.visible and isinstance(acciones, list) else None,
         )
 
 

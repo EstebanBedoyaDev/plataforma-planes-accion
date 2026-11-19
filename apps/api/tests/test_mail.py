@@ -1,6 +1,7 @@
 """Correo (reglas-negocio §5.3): plantillas, clasificación de errores SMTP, protección de desarrollo y mail-test."""
 
 import smtplib
+import ssl
 from datetime import date
 
 import pytest
@@ -140,7 +141,7 @@ def test_test_message_has_no_platform_data():
         (smtplib.SMTPAuthenticationError(534, b"Please log in"), Outcome.DETENER, "534"),
         (smtplib.SMTPDataError(550, b"5.4.5 Daily user sending quota exceeded"), Outcome.DETENER, "5.4.5"),
         (smtplib.SMTPSenderRefused(550, b"5.4.5 Daily user sending quota exceeded", "a@x"), Outcome.DETENER, "5.4.5"),
-        (smtplib.SMTPDataError(421, b"4.7.0 Try again later"), Outcome.TEMPORAL, "4.7.0"),
+        (smtplib.SMTPDataError(421, b"4.7.0 Try again later"), Outcome.SERVIDOR, "4.7.0"),
         (smtplib.SMTPDataError(451, b"busy"), Outcome.TEMPORAL, "451"),
         (smtplib.SMTPDataError(554, b"5.7.1 rejected"), Outcome.PERMANENTE, "5.7.1"),
         (
@@ -148,9 +149,13 @@ def test_test_message_has_no_platform_data():
             Outcome.PERMANENTE,
             "5.1.1",
         ),
-        (smtplib.SMTPServerDisconnected("Connection unexpectedly closed"), Outcome.TEMPORAL, "conexion"),
-        (ConnectionRefusedError(111, "refused"), Outcome.TEMPORAL, "conexion"),
-        (TimeoutError("timed out"), Outcome.TEMPORAL, "tiempo"),
+        (smtplib.SMTPServerDisconnected("Connection unexpectedly closed"), Outcome.SERVIDOR, "conexion"),
+        (ConnectionRefusedError(111, "refused"), Outcome.SERVIDOR, "conexion"),
+        (TimeoutError("timed out"), Outcome.SERVIDOR, "tiempo"),
+        (smtplib.SMTPSenderRefused(553, b"5.7.1 sender not allowed", "a@x"), Outcome.DETENER, "5.7.1"),
+        (smtplib.SMTPSenderRefused(451, b"4.3.0 try later", "a@x"), Outcome.SERVIDOR, "4.3.0"),
+        (smtplib.SMTPNotSupportedError("STARTTLS extension not supported"), Outcome.DETENER, "no_soportado"),
+        (ssl.SSLCertVerificationError("cert"), Outcome.SERVIDOR, "tls"),
         (ValueError("raro"), Outcome.TEMPORAL, "error"),
     ],
 )
@@ -239,3 +244,15 @@ def test_mail_test_validates_the_address(smtp, value, monkeypatch):
     monkeypatch.setattr(mail_test, "get_settings", lambda: _settings())
     assert mail_test.main(["--para", value]) == 2
     assert smtp.messages == []
+
+
+def test_connection_failure_is_a_server_problem_not_the_message(smtp, monkeypatch):
+    """Un fallo al conectar (antes de cualquier destinatario) es del servidor: no gasta intentos de ningún aviso."""
+
+    def refuse(*a, **k):
+        raise ConnectionRefusedError(111, "refused")
+
+    monkeypatch.setattr(smtplib, "SMTP", refuse)
+    with SmtpSender(_settings()) as s, pytest.raises(SendFailure) as e:
+        s.send(render_test(sender=SENDER, to=TO))
+    assert (e.value.outcome, e.value.code) == (Outcome.SERVIDOR, "conexion")

@@ -112,7 +112,7 @@ def test_without_access_no_text_nor_titles(db, org, login_as):
     item = login_as(resp).get(URL).json()["avisos"][0]
     assert item["disponible"] is False
     assert item["texto_accion"] is None and item["plan_titulo"] is None and item["departamento"] is None
-    assert item["seq"] is None and item["fecha_limite"] is None
+    assert item["seq"] is None and item["fecha_limite"] is None and item["cantidad"] is None
 
 
 def test_plan_activation_notice_links_to_plan(db, org, login_as):

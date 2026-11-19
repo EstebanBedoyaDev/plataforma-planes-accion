@@ -74,13 +74,19 @@ class RunResult:
     pending: int = 0  # avisos que siguen pendientes al terminar
     unconfirmed: int = 0  # `enviando` de un proceso caído → sin_confirmar
     cap_reached: bool = False
-    stopped_code: str | None = None  # autenticación o cuota: el envío se detuvo
+    stopped_code: str | None = None  # autenticación, cuota o remitente rechazado: el envío se detuvo
+    server_unavailable: str | None = None  # conexión, TLS o 421: se detuvo y se reintenta en la siguiente
     run_id: int | None = None
     simulated: bool = False
     extra: dict = field(default_factory=dict)
 
     def did_something(self) -> bool:
-        return any((self.created, self.sent, self.failed, self.discarded, self.unconfirmed))
+        return bool(self.created) or self.sending_did_something()
+
+    def sending_did_something(self) -> bool:
+        return any(
+            (self.sent, self.failed, self.discarded, self.unconfirmed, self.stopped_code, self.server_unavailable)
+        )
 
     def counts(self) -> dict:
         return {
@@ -92,6 +98,7 @@ class RunResult:
             "pendientes": self.pending,
             "tope_diario": self.cap_reached,
             "detenido_codigo": self.stopped_code,
+            "servidor_no_disponible": self.server_unavailable,
         }
 
     def summary_line(self) -> str:
@@ -107,6 +114,11 @@ class RunResult:
             line += (
                 f". Envío detenido por el servidor SMTP (código {self.stopped_code}): revisa la contraseña de "
                 "aplicación o la cuota diaria"
+            )
+        if self.server_unavailable:
+            line += (
+                f". Servidor SMTP no disponible (código {self.server_unavailable}): se reintenta en la siguiente "
+                "ejecución sin gastar intentos"
             )
         if self.simulated:
             line = "[simulación, nada se escribió ni se envió] " + line
@@ -263,20 +275,33 @@ def generate(db: Session, *, today: date, now: datetime) -> tuple[int, AlertRun 
     Devuelve (creados, fila de alert_runs) o (0, None) si el día ya estaba generado."""
     if db.scalar(select(AlertRun.id).where(AlertRun.generated_for == today)) is not None:
         return 0, None
-    previous = db.scalar(select(func.max(AlertRun.generated_for)).where(AlertRun.generated_for < today))
-    existing = set(
-        db.scalars(select(Notification.dedupe_key).where(Notification.kind.in_([k.value for k in DEADLINE_KINDS])))
-    )
-    created = _deadline_notices(db, today, existing)
-    if summaries_due(today, previous_generation=previous):
-        week = iso_week(today)
-        existing |= set(
-            db.scalars(select(Notification.dedupe_key).where(Notification.dedupe_key.like(f"resumen_%:{week}")))
-        )
-        created += _summaries(db, today, existing)
-    run = AlertRun(started_at=now, generated_for=today, created=created, sent=0, failed=0, discarded=0)
-    db.add(run)
     try:
+        with db.no_autoflush:  # un choque de `dedupe_key` sale al confirmar, nunca en una consulta intermedia
+            previous = db.scalar(select(func.max(AlertRun.generated_for)).where(AlertRun.generated_for < today))
+            existing = set(
+                db.scalars(
+                    select(Notification.dedupe_key).where(Notification.kind.in_([k.value for k in DEADLINE_KINDS]))
+                )
+            )
+            created = _deadline_notices(db, today, existing)
+            if summaries_due(today, previous_generation=previous):
+                week = iso_week(today)
+                existing |= set(
+                    db.scalars(select(Notification.dedupe_key).where(Notification.dedupe_key.like(f"resumen_%:{week}")))
+                )
+                created += _summaries(db, today, existing)
+        run = AlertRun(started_at=now, generated_for=today, created=created, sent=0, failed=0, discarded=0)
+        db.add(run)
+        db.flush()
+        if created:  # la generación queda auditada en su propia transacción (regla 4, §5.6)
+            audit.record(
+                db,
+                entity="alert_run",
+                entity_id=run.id,
+                event="generate",
+                user_id=None,
+                diff={"dia": today.isoformat(), "creados": created},
+            )
         db.commit()
     except IntegrityError:  # otra ejecución generó el mismo día a la vez: nada de esta queda escrito
         db.rollback()
@@ -523,12 +548,15 @@ def send_pending(
 def _handle_failure(db: Session, rows: list[Notification], f: SendFailure, settings: Settings, result) -> bool:
     """Deja los avisos según el error. Devuelve False si hay que detener el envío de esta ejecución."""
     ids = [n.id for n in rows]
-    if f.outcome == Outcome.DETENER:
+    if f.outcome in (Outcome.DETENER, Outcome.SERVIDOR):
         for n in rows:  # todo queda pendiente, sin gastar intentos
             n.email_status, n.claimed_at, n.email_ref, n.last_error_code = "pendiente", None, None, f.code
         db.commit()
-        result.stopped_code = f.code
-        log.error("envío detenido por el servidor SMTP (código %s); avisos %s quedan pendientes", f.code, ids)
+        if f.outcome == Outcome.DETENER:
+            result.stopped_code = f.code
+        else:
+            result.server_unavailable = f.code
+        log.error("envío detenido (%s, código %s); avisos %s quedan pendientes", f.outcome, f.code, ids)
         return False
     for n in rows:
         n.attempts += 1
@@ -563,8 +591,17 @@ def run(
     if generate_today:
         result.created, run_row = generate(db, today=today, now=now)
         result.generated = run_row is not None
-    send_pending(db, sender, settings, today=today, clock=clock, result=result)
-    if result.did_something():
+    try:
+        send_pending(db, sender, settings, today=today, clock=clock, result=result)
+    finally:  # aunque el envío falle de forma inesperada, lo que ya pasó queda auditado
+        db.rollback()
+        _record_sending(db, run_row, result, now=now, clock=clock)
+    return result
+
+
+def _record_sending(db: Session, run_row: AlertRun | None, result: RunResult, *, now, clock) -> None:
+    """Entrada de la ejecución en audit_log solo si el envío hizo algo (la generación ya se auditó al confirmar)."""
+    if result.sending_did_something():
         if run_row is None:
             run_row = AlertRun(started_at=now, created=0, sent=0, failed=0, discarded=0)
             db.add(run_row)
@@ -573,8 +610,8 @@ def run(
         db.flush()
         audit.record(db, entity="alert_run", entity_id=run_row.id, event="run", user_id=None, diff=result.counts())
         db.commit()
+    if run_row is not None:
         result.run_id = run_row.id
-    return result
 
 
 def _simulate(db: Session, *, today: date, now: datetime, generate_today: bool, result: RunResult) -> RunResult:

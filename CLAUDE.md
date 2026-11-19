@@ -26,6 +26,9 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
 - Tests marcados `mysql` (`tests/integration/`, fixtures en su `conftest.py`) usan `TEST_DATABASE_URL`
   (`planes_test`); se saltan sin MySQL, en CI son obligatorios (`REQUIRE_MYSQL=1`)
 - `make schema`: regenera `apps/api/sql/schema_mysql.sql` desde los modelos
+- `make alerts`: job de avisos a mano (en producción, cron cada 15 min: `python -m app.cli.alerts`). Solo en desarrollo:
+  `make alerts ARGS="--fecha 2026-11-23 --ignorar-hora"`; `ARGS="--simular"` cuenta sin escribir ni enviar. Correos en
+  Mailpit (http://localhost:8025) · `make mail-test TO=persona@example.com [EXTERNO=1]`: un correo de prueba SMTP
 
 ## Reglas de dominio que NO se negocian
 1. **Estado ≠ condición.** `actions.status` (pendiente, en_progreso, en_revision, completada, cancelada) lo cambia
@@ -71,7 +74,13 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
   `/planes/:id?accion=:id`). Fase 6 (solo lectura): cronograma del plan (`?vista=cronograma`,
   `components/PlanGantt.tsx`; aritmética pura en `src/gantt.ts` y `src/dates.ts`, días enteros en UTC) y calendario
   (`/calendario` con carga diferida, FullCalendar 6.1.22 solo MIT; `app/services/calendar.py`,
-  `app/routers/calendar.py`, `GET /api/v1/calendario`). `sql/schema_mysql.sql` es solo referencia.
+  `app/routers/calendar.py`, `GET /api/v1/calendario`). Fase 7 (avisos, reglas-negocio §5): elegibilidad pura
+  (`app/domain/alerts.py`), avisos de eventos dentro de la transacción del cambio (`app/services/notifications.py`,
+  llamado desde `actions`, `plans` e `imports`), job (`app/services/alerts.py`, `app/cli/alerts.py`: generación diaria
+  con marcador `alert_runs`, cerrojo `GET_LOCK`, un correo por persona, tope diario, reintentos, descarte antes de
+  enviar), correo (`app/mailer.py` con smtplib, `app/mail_templates.py`, `app/cli/mail_test.py`) y campana
+  (`app/routers/notifications.py`, `GET /api/v1/notificaciones`; web: `components/NotificationBell.tsx`,
+  `src/notifications.ts`). `sql/schema_mysql.sql` es solo referencia.
 - El rol `coordinador_planta` se muestra al usuario como **"Aprobador"** (`labels.ts` y mensajes de la API); el
   código, la API y la BD conservan `coordinador_planta`. Crear acciones: `can_create_action` (coordinador de planta
   o jefe del departamento del plan); editarlas sigue en `can_edit_action`; planes e importación, `can_manage_plans`.
@@ -111,6 +120,10 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
   commit; servir solo por endpoint autorizado (`attachment`, `nosniff`, `no-store`). El nombre original nunca va a
   logs ni a `audit_log`. Los tests nunca tocan el storage real (fixture autouse `storage_dir`).
 - Datos personales (salud, maternidad): mínimo necesario, nunca en logs ni en correos.
+- Avisos (§5): nunca el texto de la acción, del hallazgo, de la evidencia ni de comentarios en correos, asuntos ni
+  logs; logs del job solo con ids y conteos; de un error SMTP solo el código. Fuera de producción el job solo envía a
+  un servidor SMTP local (`mailer.ensure_allowed`). Los tests nunca envían correo (fixture autouse `smtp`,
+  `tests/fake_smtp.py`). Un aviso nuevo: `notifications.add` (sin commit) en la transacción del cambio auditado.
 
 ## Definición de terminado
 Tests nuevos en verde · `make lint` limpio · migración incluida si cambió el modelo · `audit_log` cubierto ·

@@ -41,8 +41,8 @@ template:
 alerts:
 	cd $(API) && python -m app.cli.alerts $(ARGS)
 
-# Correo de prueba de la configuración SMTP, sin datos de la plataforma. Fuera de producción solo a un servidor
+# Correo de prueba de la configuración SMTP, sin datos de la plataforma (la receta no se imprime: lleva la dirección). Fuera de producción solo a un servidor
 # local, salvo EXTERNO=1 (p. ej. para probar la cuenta de Gmail antes del despliegue).
 mail-test:
 	@test -n "$(TO)" || (echo 'Uso: make mail-test TO=persona@example.com [EXTERNO=1]' && exit 1)
-	cd $(API) && python -m app.cli.mail_test --para "$(TO)" $(if $(EXTERNO),--servidor-externo,)
+	@cd $(API) && python -m app.cli.mail_test --para "$(TO)" $(if $(EXTERNO),--servidor-externo,)

@@ -34,7 +34,8 @@ def ensure_allowed(settings: Settings, *, allow_external: bool = False) -> None:
 
 class Outcome(StrEnum):
     TEMPORAL = "temporal"  # se reintenta en la siguiente ejecución (hasta ALERTS_MAX_ATTEMPTS)
-    DETENER = "detener"  # autenticación o cuota diaria agotada: se detiene el envío de esta ejecución
+    DETENER = "detener"  # autenticación, cuota diaria agotada o remitente rechazado: hace falta revisar la cuenta
+    SERVIDOR = "servidor"  # conexión, TLS, 421: se detiene esta ejecución sin gastar intentos y se reintenta
     PERMANENTE = "permanente"  # rechazo del destinatario: el aviso queda fallido
 
 
@@ -73,12 +74,22 @@ def classify(exc: BaseException) -> SendFailure:
         # {dirección: (código, mensaje)}: la dirección no se usa.
         code, message = next(iter(exc.recipients.values()), (550, b""))
         return SendFailure(*_from_response(code, message))
-    if isinstance(exc, smtplib.SMTPResponseException):  # incluye autenticación, remitente, datos y conexión
-        return SendFailure(*_from_response(exc.smtp_code, exc.smtp_error))
+    if isinstance(exc, smtplib.SMTPSenderRefused):  # MAIL_FROM rechazado: problema de la cuenta, no del destinatario
+        outcome, code = _from_response(exc.smtp_code, exc.smtp_error)
+        return SendFailure(Outcome.SERVIDOR if outcome == Outcome.TEMPORAL else Outcome.DETENER, code)
+    if isinstance(exc, smtplib.SMTPResponseException):  # autenticación, datos y conexión
+        outcome, code = _from_response(exc.smtp_code, exc.smtp_error)
+        if exc.smtp_code == 421 or isinstance(exc, smtplib.SMTPConnectError):  # el servidor cierra o no atiende
+            return SendFailure(Outcome.SERVIDOR, code)
+        return SendFailure(outcome, code)
+    if isinstance(exc, smtplib.SMTPNotSupportedError):
+        return SendFailure(Outcome.DETENER, "no_soportado")  # p. ej. STARTTLS sin soporte: configuración
     if isinstance(exc, TimeoutError | socket.timeout):
-        return SendFailure(Outcome.TEMPORAL, "tiempo")
+        return SendFailure(Outcome.SERVIDOR, "tiempo")
+    if isinstance(exc, ssl.SSLError):
+        return SendFailure(Outcome.SERVIDOR, "tls")
     if isinstance(exc, smtplib.SMTPServerDisconnected | ConnectionError | OSError):
-        return SendFailure(Outcome.TEMPORAL, "conexion")
+        return SendFailure(Outcome.SERVIDOR, "conexion")
     return SendFailure(Outcome.TEMPORAL, "error")
 
 
@@ -110,12 +121,16 @@ class SmtpSender:
 
     def send(self, msg: EmailMessage) -> None:
         """Lanza `SendFailure` (solo outcome y código) ante cualquier error; nunca el texto del servidor."""
+        connecting = self._conn is None
         try:
-            if self._conn is None:
+            if connecting:
                 self._conn = self._connect()
             self._conn.send_message(msg)
         except Exception as e:  # noqa: BLE001 — se reduce a un código; el original no se propaga (puede llevar datos)
             failure = classify(e)
+            if connecting and failure.outcome in (Outcome.TEMPORAL, Outcome.PERMANENTE) and self._conn is None:
+                # Falló al conectar (antes de cualquier destinatario): es del servidor, no de este correo.
+                failure = SendFailure(Outcome.SERVIDOR, failure.code)
             self._drop()
             raise failure from None
 

@@ -256,12 +256,12 @@ def test_temporary_failure_is_resent_once(db, org, smtp):
 def test_temporary_failures_stop_after_max_attempts(db, org, smtp):
     _action(db, org, days=5)
     settings = _settings(alerts_max_attempts=2)
-    smtp.fail_next(smtplib.SMTPServerDisconnected("x"), smtplib.SMTPServerDisconnected("x"))
+    smtp.fail_next(smtplib.SMTPDataError(451, b"4.3.0 busy"), smtplib.SMTPDataError(452, b"4.3.1 busy"))
     _run(db, settings=settings)
     _run(db, settings=settings)
     _run(db, settings=settings)
     (n,) = _notes(db)
-    assert (n.email_status, n.attempts, n.last_error_code) == ("fallido", 2, "conexion")
+    assert (n.email_status, n.attempts, n.last_error_code) == ("fallido", 2, "4.3.1")
     assert smtp.messages == []
 
 
@@ -418,17 +418,58 @@ def test_no_summaries_without_open_actions(db, org):
 # ---------- auditoría (§5.6) ----------
 
 
-def test_audit_entry_only_when_the_run_did_something(db, org):
+def test_audit_entries_only_when_something_happened(db, org):
+    """La generación se audita en su misma transacción (con lo creado); el envío, una entrada por ejecución que
+    envió, falló, descartó o se detuvo. Las ejecuciones vacías no dejan rastro (§5.6)."""
+
+    def entries():
+        return list(db.scalars(select(AuditLog).where(AuditLog.entity == "alert_run").order_by(AuditLog.id)))
+
     _run(db, generate=False)
-    assert db.scalar(select(func.count(AuditLog.id)).where(AuditLog.entity == "alert_run")) == 0
+    assert entries() == []
     _action(db, org, days=5)
     r = _run(db)
-    (entry,) = db.scalars(select(AuditLog).where(AuditLog.entity == "alert_run")).all()
-    assert (entry.event, entry.user_id, entry.entity_id) == ("run", None, r.run_id)
-    assert entry.diff["creados"] == 1 and entry.diff["enviados"] == 1
-    assert org["resp"].email not in str(entry.diff)
+    gen, run = entries()
+    assert (gen.event, gen.user_id, gen.entity_id) == ("generate", None, r.run_id)
+    assert gen.diff == {"dia": "2026-10-11", "creados": 1}
+    assert (run.event, run.user_id, run.entity_id) == ("run", None, r.run_id)
+    assert run.diff["enviados"] == 1 and org["resp"].email not in str(run.diff)
     _run(db)  # nada nuevo: sin entrada
-    assert db.scalar(select(func.count(AuditLog.id)).where(AuditLog.entity == "alert_run")) == 1
+    assert len(entries()) == 2
+
+
+def test_generation_is_audited_even_if_sending_crashes(db, org, monkeypatch):
+    _action(db, org, days=5)
+
+    def boom(*a, **k):
+        raise RuntimeError("fallo inesperado durante el envío")
+
+    monkeypatch.setattr(alerts, "send_pending", boom)
+    with pytest.raises(RuntimeError):
+        _run(db)
+    db.rollback()
+    assert [e.event for e in db.scalars(select(AuditLog).where(AuditLog.entity == "alert_run"))] == ["generate"]
+
+
+def test_server_unavailable_stops_without_spending_attempts(db, org, smtp):
+    _action(db, org, days=5)
+    _action(db, org, "resp2", days=5)
+    smtp.fail_next(smtplib.SMTPServerDisconnected("x"))
+    r = _run(db)
+    assert (r.sent, r.failed, r.server_unavailable, r.stopped_code) == (0, 0, "conexion", None)
+    assert all((n.email_status, n.attempts) == ("pendiente", 0) for n in _notes(db))
+    assert "no disponible" in r.summary_line()
+    assert _run(db).sent == 2
+
+
+def test_sender_refused_stops_the_whole_run(db, org, smtp):
+    """MAIL_FROM rechazado es un problema de la cuenta, no del destinatario: no marca fallida la cola."""
+    _action(db, org, days=5)
+    _action(db, org, "resp2", days=5)
+    smtp.fail_next(smtplib.SMTPSenderRefused(553, b"5.7.1 sender not allowed", "avisos@example.com"))
+    r = _run(db)
+    assert (r.stopped_code, r.failed) == ("5.7.1", 0)
+    assert all(n.email_status == "pendiente" for n in _notes(db))
 
 
 # ---------- privacidad ----------
