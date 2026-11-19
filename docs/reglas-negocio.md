@@ -1,9 +1,9 @@
 # Reglas de negocio
 
-Estado: **v0.7** (v0.2: decisiones de la reunión con el cliente; v0.3: decisiones de diseño que cierran los
+Estado: **v0.8** (v0.2: decisiones de la reunión con el cliente; v0.3: decisiones de diseño que cierran los
 pendientes de v0.2; ambas registradas el 2026-10-15; v0.4: el cliente decide quién crea acciones y el nombre
 visible "Aprobador", 2026-11-10; v0.5: umbral de "por vencer" e indicadores, 2026-11-11; v0.6: evidencias y archivo original, 2026-11-15; v0.7: gerencia abre las evidencias, conservación y tipos confirmados por el
-cliente, y vistas de solo lectura de la fase 6 (§10), 2026-11-16). El proyecto se organiza
+cliente, y vistas de solo lectura de la fase 6 (§10), 2026-11-16; v0.8: avisos por correo y en la app (§5), 2026-11-19). El proyecto se organiza
 en **8 fases** (fase N = antiguo sprint N−1; las referencias "S1"… de este documento son históricas). Los puntos marcados ❓ siguen abiertos; los marcados
 **PENDIENTE** los debe decidir el cliente: no se implementa una solución propia (como mucho, la propuesta por
 defecto o el valor provisional que se indique). La numeración de secciones se conserva porque el código cita `§8`.
@@ -225,7 +225,7 @@ se rechaza. Lo cambia solo un coordinador de planta (`app/domain/plans.py`, `app
 **Umbral de "por vencer" (decidido, 2026-11-11).** N = `departments.warn_days` del departamento del plan
 ("Días de aviso", lo ajusta el admin en la pantalla de Departamentos). Un departamento nuevo nace con **15**
 (`DEFAULT_WARN_DAYS` en `app/domain/condition.py`; la API lo aplica si el formulario no envía el campo). El aviso a
-**3 días** será solo un correo adicional (fase 7): no cambia la condición. Una acción que vence hoy está
+**3 días** es solo un aviso adicional (§5): no cambia la condición. Una acción que vence hoy está
 `por_vencer`, no `vencida`.
 
 **La condición nunca se guarda** (regla 1 de `CLAUDE.md`): la API la calcula en cada respuesta con
@@ -254,15 +254,100 @@ solo para mostrar.
   con su umbral). Un admin sin membresías recibe una lista vacía.
 - **Avance esperado** = tiempo transcurrido entre inicio y vencimiento (idéntico a la columna K del Excel).
 
-## 5. Alertas (job diario, una vez, idempotente por `dedupe_key`)
-- Al responsable: asignación nueva, faltan N días (los días de aviso del departamento, §3) y faltan 3 días (solo
-  correo), vence hoy, venció (y recordatorio
-  semanal mientras siga vencida ❓).
-- A los coordinadores de planta: evidencia pendiente de revisión (de todos los departamentos).
-- **PENDIENTE — resumen semanal por departamento.** Propuesta por defecto: al jefe del departamento y a los
-  coordinadores de planta.
-- A gerencia: resumen semanal consolidado ❓.
-- Cambio de fecha límite: notifica al responsable y queda en `audit_log` con motivo.
+## 5. Avisos por correo y en la app (decidido, 2026-11-19, fase 7)
+Todo aviso aparece en la **campana** de la app y además sale por **correo**. Nunca se avisa a quien hizo el cambio,
+ni a usuarios inactivos, sin correo o con la invitación sin aceptar (`can_receive` en `app/domain/alerts.py`).
+
+### 5.1 Qué se avisa
+1. **Plazos, al responsable** (job, una vez por día de la planta desde `ALERTS_TIME`, 06:30 hora de la planta). Solo
+   acciones `pendiente` o `en_progreso` de planes **activos** con responsable (`deadline_notice`):
+   - **por vencer**: al entrar en los días de aviso del departamento (§3);
+   - **faltan 3 días**: aviso adicional mientras falten 1–3 días (con los días reales); no cambia la condición;
+   - **vence hoy**;
+   - **vencida**: una vez por fecha límite, y un **recordatorio por semana ISO** mientras siga vencida (en la
+     primera generación de la semana, normalmente el lunes; nunca en la misma semana del primer aviso).
+   - Se envía **solo el aviso más urgente** que aplique hoy: si el job no corrió algún día, o la acción nace ya
+     dentro de la ventana, los anteriores no se envían después. Con días de aviso ≤ 3, "faltan 3 días" puede ganarle a
+     "por vencer" (este no sale); con 0, el primero es "vence hoy".
+   - La clave de deduplicación incluye la **fecha límite**: si cambia, los avisos vuelven a aplicar con la nueva.
+     Cambiar los días de aviso no repite un aviso ya creado.
+2. **Eventos**: en la app al instante (dentro de la transacción del cambio); el correo, en el siguiente envío.
+   - **asignada**: al responsable nuevo, al crear o reasignar en un plan activo. Cuando un plan pasa de borrador a
+     activo (o se importa ya activo), cada responsable recibe **un solo aviso** con sus acciones. Un plan en borrador
+     no avisa.
+   - **fecha límite cambiada**: al responsable.
+   - **por revisar**: a los aprobadores activos que pueden aprobarla (`workflow.available_targets`, igual que "Por
+     revisar" del inicio): nunca al responsable ni a quien subió una evidencia de esa acción.
+   - **rechazada** y **aprobada**: al responsable (sin el comentario de revisión).
+3. **Resúmenes semanales** (primera generación diaria de la semana ISO, normalmente el lunes), solo si hay acciones
+   abiertas en planes activos:
+   - al **jefe** de cada departamento, de su departamento: cumplimiento a la fecha, vencidas y por vencer en lista
+     (N.º, plan, fecha límite y responsable) y cuántas están en revisión;
+   - a los **aprobadores y a gerencia**: un solo resumen **consolidado** de la planta (una fila por departamento y el
+     total), con `app/services/indicators.py` (solo planes activos).
+   - Implementado con la propuesta por defecto; **pendiente de que el cliente lo confirme** (`plan-trabajo.md`).
+
+### 5.2 Antes de enviar (descarte)
+El job vuelve a comprobar cada aviso; si ya no aplica se marca `descartado` (no sale por correo, sigue en la campana):
+- el destinatario ya no puede recibir (§5) o ya no ve la acción (la misma regla que el detalle: `plans.can_view`);
+- **asignada, fecha límite cambiada y plazos**: el destinatario ya no es el responsable, la acción se cerró
+  (completada o cancelada) o el plan ya no está activo; los de plazos, además, si cambió la fecha límite o la acción
+  pasó a revisión;
+- **por revisar**: la acción ya no está en revisión o el aprobador ya no puede aprobarla;
+- **aprobada y rechazada** se envían siempre (informan del resultado) si el destinatario sigue siendo válido;
+- resúmenes: el destinatario ya no es jefe de ese departamento, o ya no es aprobador ni gerencia.
+
+### 5.3 Correo
+- **Un solo correo por persona y envío**, agrupando todo lo nuevo. **Tope diario** configurable
+  (`ALERTS_DAILY_CAP`, 400 por defecto; Gmail personal permite 500): al alcanzarlo, lo demás queda pendiente para el
+  día siguiente y el job lo informa.
+- **Contenido mínimo**: nunca el texto de la acción, del hallazgo, de la evidencia ni de los comentarios (pueden
+  traer datos de salud o maternidad). Sí: departamento, título del plan, N.º, fecha límite (dd/mm/aaaa), condición y
+  el enlace `PUBLIC_URL/planes/:id?accion=:id`. Texto plano y HTML simple en español; todo dato de usuario escapado
+  en el HTML; asunto fijo sin datos de usuario; cabecera `Auto-Submitted: auto-generated`; sin imágenes remotas ni
+  rastreo.
+- **Envío** con `smtplib` (`app/mailer.py`). Configuración `SMTP_*`, `MAIL_FROM`, `ALERTS_TIME`,
+  `ALERTS_DAILY_CAP`, `ALERTS_MAX_ATTEMPTS`; por defecto Mailpit (localhost:1025). Con `ENV=production` son
+  obligatorios, y sin TLS solo se permite un servidor local.
+- **Nunca un correo real por accidente**: con `ENV` distinto de production el job solo envía a un servidor local
+  (localhost, 127.0.0.0/8, ::1); con cualquier otro se niega. `make mail-test TO=…` envía un correo de prueba sin
+  datos de la plataforma; en desarrollo acepta un servidor externo solo con `EXTERNO=1` (`--servidor-externo`).
+- **Secretos y logs**: la contraseña SMTP nunca va en logs, errores, `audit_log` ni respuestas. Los logs del job
+  solo llevan ids y conteos (nunca direcciones, nombres ni textos). De un error SMTP se guarda solo el código
+  (numérico o extendido, p. ej. `5.4.5`), nunca el texto del servidor.
+
+### 5.4 Job (`python -m app.cli.alerts`, `make alerts`; cron cada 15 min, proceso aparte de uvicorn)
+- Genera los avisos de plazos y los resúmenes **una vez por día de la planta** (marcador `alert_runs.generated_for`,
+  escrito en la **misma transacción** que los avisos: si la generación falla a medias, no queda marcado y la
+  siguiente ejecución la reintenta) y en **cada** ejecución envía los correos pendientes.
+- **Idempotencia**: `notifications.dedupe_key` única por destinatario, tipo, acción y lo que corresponda (fecha
+  límite, semana ISO, entrada de `audit_log` del evento). Una sola ejecución a la vez (`GET_LOCK` de MySQL); aun
+  así, la clave única impide duplicados si dos coinciden.
+- **Envío**: se reclaman los pendientes (`enviando`) antes de enviar y se marcan `enviado` después. Un `enviando`
+  que quedó de un proceso caído pasa a `sin_confirmar` y **no se reenvía** (el aviso sigue en la campana).
+- **Errores**: uno temporal se reintenta en la siguiente ejecución hasta `ALERTS_MAX_ATTEMPTS` (luego `fallido`);
+  uno permanente del destinatario → `fallido`. La **autenticación** rechazada y la **cuota diaria agotada** de Gmail
+  (550 con `5.4.5`) detienen el envío de esa ejecución, dejan todo pendiente y lo informan (la contraseña de
+  aplicación de Gmail se revoca si cambia la contraseña de la cuenta).
+- Opciones solo de desarrollo (se niegan con `ENV=production`): `--fecha AAAA-MM-DD` (día simulado) e
+  `--ignorar-hora`. `--simular` muestra los conteos sin escribir ni enviar.
+- Al terminar, una línea: creados, enviados, fallidos, descartados y pendientes.
+
+### 5.5 Campana
+- `GET /api/v1/notificaciones` (los últimos N, más recientes primero, con el contador de no leídos),
+  `GET /api/v1/notificaciones/no-leidas`, marcar uno o todos como leídos. Cada usuario solo ve y marca los suyos
+  (los de otro → 404).
+- La campana **sí** muestra el texto de la acción, calculado al leer y solo si el usuario todavía la ve (misma regla
+  que el detalle); si no, "Acción no disponible". La web consulta cada 60 s solo con la pestaña visible.
+
+### 5.6 `audit_log` (excepción acotada a la regla 4)
+- Los avisos de eventos nacen **dentro de la transacción del cambio**, que ya se audita.
+- El job deja **una entrada por ejecución** (`alert_run`/`run`, sin usuario) con los conteos y sin destinatarios,
+  **solo si hizo algo** (algún conteo mayor que 0).
+- El detalle de cada aviso (destinatario, tipo, estado del correo, intentos, último código) queda en
+  `notifications`. **Única excepción** a la regla 4: el estado de envío y de lectura de `notifications` no se
+  audita; su rastro es la propia tabla.
+- **Pendiente (fase 8):** purgar avisos antiguos.
 
 ## 6. Plazos RSPO (referencia para `finding_type`) ❓ confirmar con el organismo certificador
 - NC mayor en auditoría anual/recertificación: 90 días.

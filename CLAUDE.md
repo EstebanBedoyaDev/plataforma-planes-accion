@@ -39,7 +39,10 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
    audit_log.at…) siempre en UTC** (`app/db.py` fija `time_zone='+00:00'` por conexión; en Python usar `app.config.utcnow()`, nunca
    `datetime.now()` sin zona); `PLANT_TZ` solo para
    calcular "hoy" (`plant_today()`) y para mostrar.
-4. **Toda escritura pasa por un servicio que registra en `audit_log`** (quién, cuándo, diff). Sin excepciones.
+4. **Toda escritura pasa por un servicio que registra en `audit_log`** (quién, cuándo, diff). Única excepción
+   (reglas-negocio §5): el estado de envío y de lectura de `notifications`, cuyo rastro es la propia tabla; los
+   avisos nacen dentro de la transacción auditada del cambio o en el job, que deja una entrada por ejecución con
+   conteos.
 5. **El importador nunca escribe directo:** vista previa → confirmación humana → commit transaccional.
    Debe tolerar los dos perfiles de columnas reales (`hallazgo_accion` de RH, `accion_evidencia` de SSO) más la
    plantilla oficial (encabezados normalizados `N° · Hallazgo · Acción · Evidencia · Responsable · Fecha inicio ·
