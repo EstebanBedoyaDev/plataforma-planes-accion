@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 from app.domain.condition import Status
 from app.importers.excel_plan import TEMPLATE_PATH
 from app.main import app
-from app.models import Action, AuditLog, ImportBatch, Plan, ResponsibleAlias
+from app.models import Action, AuditLog, ImportBatch, Notification, Plan, ResponsibleAlias
 from app.services import audit
 from tests import factories as f
 from tests.excel_builders import historic_xlsx, template_xlsx
@@ -290,6 +290,26 @@ def test_confirm_active_status(db, org, coord):
     lote = _preview(coord, org["sso"], data).json()["lote_id"]
     r = _confirm(coord, lote, data, estado="activo", responsables=_resolve(org, Ana=None, Pedro=None))
     assert db.get(Plan, r.json()["plan_id"]).status == "activo"
+
+
+def test_confirm_active_notifies_each_responsible_once(db, org, coord):
+    """Importado ya activo: un aviso por responsable con sus acciones abiertas (§5); en borrador, ninguno."""
+    data = historic_xlsx(SSO_ROWS)
+    lote = _preview(coord, org["sso"], data).json()["lote_id"]
+    r = _confirm(coord, lote, data, estado="activo", responsables=_resolve(org, Ana="ana_sso", Pedro="pedro_sso"))
+    plan_id = r.json()["plan_id"]
+    notes = db.scalars(select(Notification)).all()
+    open_ids = db.scalars(select(Action.id).where(Action.plan_id == plan_id, Action.seq.in_([1, 2]))).all()
+    assert [(n.user_id, n.kind, n.plan_id, n.data["acciones"]) for n in notes] == [
+        (org["ana_sso"].id, "asignadas_plan", plan_id, sorted(open_ids))
+    ]  # Pedro solo tiene una completada
+
+
+def test_confirm_draft_does_not_notify(db, org, coord):
+    data = historic_xlsx(SSO_ROWS)
+    lote = _preview(coord, org["sso"], data).json()["lote_id"]
+    _confirm(coord, lote, data, responsables=_resolve(org, Ana="ana_sso", Pedro="pedro_sso"))
+    assert _count(db, Notification) == 0
 
 
 def test_confirm_rejects_closed_status(org, coord):

@@ -1,6 +1,20 @@
 -- Generado desde app/models.py (referencia; en el proyecto real usar Alembic)
 -- MySQL 8, utf8mb4
 
+CREATE TABLE alert_runs (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	started_at DATETIME NOT NULL, 
+	finished_at DATETIME, 
+	generated_for DATE, 
+	created INTEGER NOT NULL, 
+	sent INTEGER NOT NULL, 
+	failed INTEGER NOT NULL, 
+	discarded INTEGER NOT NULL, 
+	CONSTRAINT pk_alert_runs PRIMARY KEY (id), 
+	CONSTRAINT uq_alert_runs_generated_for UNIQUE (generated_for)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+
 CREATE TABLE departments (
 	id INTEGER NOT NULL AUTO_INCREMENT, 
 	code VARCHAR(20) NOT NULL, 
@@ -261,17 +275,28 @@ CREATE TABLE notifications (
 	id INTEGER NOT NULL AUTO_INCREMENT, 
 	user_id INTEGER NOT NULL, 
 	action_id INTEGER, 
+	plan_id INTEGER, 
 	kind VARCHAR(40) NOT NULL, 
-	channel ENUM('app','email') NOT NULL, 
+	for_date DATE, 
+	data JSON, 
 	dedupe_key VARCHAR(190) NOT NULL, 
-	created_at DATETIME NOT NULL DEFAULT (now()), 
+	created_at DATETIME NOT NULL, 
+	email_status ENUM('pendiente','enviando','enviado','fallido','descartado','sin_confirmar') NOT NULL, 
+	attempts INTEGER NOT NULL, 
+	last_error_code VARCHAR(20), 
+	claimed_at DATETIME, 
 	sent_at DATETIME, 
+	email_ref VARCHAR(36), 
 	read_at DATETIME, 
 	CONSTRAINT pk_notifications PRIMARY KEY (id), 
 	CONSTRAINT fk_notifications_user_id_users FOREIGN KEY(user_id) REFERENCES users (id), 
 	CONSTRAINT fk_notifications_action_id_actions FOREIGN KEY(action_id) REFERENCES actions (id), 
+	CONSTRAINT fk_notifications_plan_id_plans FOREIGN KEY(plan_id) REFERENCES plans (id), 
 	CONSTRAINT uq_notifications_dedupe_key UNIQUE (dedupe_key)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+CREATE INDEX ix_notifications_email_status_user ON notifications (email_status, user_id);
+CREATE INDEX ix_notifications_plan_id ON notifications (plan_id);
+CREATE INDEX ix_notifications_user_created ON notifications (user_id, created_at);
 CREATE INDEX ix_notifications_user_id ON notifications (user_id);
 

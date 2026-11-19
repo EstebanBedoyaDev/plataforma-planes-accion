@@ -23,7 +23,7 @@ def migrated(alembic_cfg):
 def test_upgrade_creates_all_tables(engine, migrated):
     tables = set(inspect(engine).get_table_names())
     expected = set(Base.metadata.tables)
-    assert len(expected) == 18
+    assert len(expected) == 19
     assert tables == expected | {"alembic_version"}
 
 
@@ -144,5 +144,28 @@ def test_importer_migration_aborts_with_existing_rows(engine, migrated):
         with pytest.raises(RuntimeError, match="responsible_aliases tiene filas"):
             command.upgrade(migrated, IMPORTER_REV)
     finally:
+        _cleanup(engine)
+        command.upgrade(migrated, "head")
+
+
+NOTICES_REV, BEFORE_NOTICES_REV = "7c4e2a91b3d5", "5e7a1c2d9b40"
+
+
+def test_notices_migration_aborts_with_existing_rows(engine, migrated):
+    """`notifications` no se usó antes de la fase 7: con filas, el upgrade aborta sin tocar nada."""
+    command.downgrade(migrated, BEFORE_NOTICES_REV)
+    try:
+        with engine.begin() as conn:
+            _insert_org(conn)
+            conn.execute(
+                text(
+                    "INSERT INTO notifications (user_id, kind, channel, dedupe_key) VALUES (1, 'asignada', 'app', 'k1')"
+                )
+            )
+        with pytest.raises(RuntimeError, match="notifications tiene filas"):
+            command.upgrade(migrated, NOTICES_REV)
+    finally:
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM notifications"))
         _cleanup(engine)
         command.upgrade(migrated, "head")
