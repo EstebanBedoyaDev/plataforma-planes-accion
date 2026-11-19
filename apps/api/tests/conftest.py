@@ -6,11 +6,14 @@ explícita que tiene prioridad sobre la de `apps/api/.env`.
 `db`: SQLite en memoria (StaticPool) compartida con la app vía `dependency_overrides[get_db]`.
 `fixed_today(d)`: fija el "hoy en la planta" que reciben los routers (`dependency_overrides[plant_today_dep]`).
 `storage_dir` (autouse): el almacenamiento de archivos apunta a `tmp_path`; ningún test escribe en el real.
+`smtp` (autouse): smtplib.SMTP/SMTP_SSL sustituidos por un falso (tests/fake_smtp.py); ningún test envía correo.
 """
 
 import os
 
 os.environ["SECRET_KEY"] = "clave-de-prueba-solo-para-tests-0123456789abcdef"
+
+import smtplib  # noqa: E402
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -26,6 +29,7 @@ from app.main import app  # noqa: E402
 from app.models import Base, User  # noqa: E402
 from app.security import create_token  # noqa: E402
 from app.services.sessions import start_session  # noqa: E402
+from tests.fake_smtp import Outbox, make_fake  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -33,6 +37,14 @@ def storage_dir(tmp_path, monkeypatch):
     path = tmp_path / "storage"
     monkeypatch.setattr(storage, "configured_dir", lambda: path)
     return path
+
+
+@pytest.fixture(autouse=True)
+def smtp(monkeypatch):
+    outbox = Outbox()
+    monkeypatch.setattr(smtplib, "SMTP", make_fake(outbox, ssl=False))
+    monkeypatch.setattr(smtplib, "SMTP_SSL", make_fake(outbox, ssl=True))
+    return outbox
 
 
 @pytest.fixture

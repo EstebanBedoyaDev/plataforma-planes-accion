@@ -292,6 +292,9 @@ def test_cookie_is_secure_in_production(db, user, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "mysql+pymysql://u:p@db:3306/planes")
     monkeypatch.setenv("PUBLIC_URL", "https://planes.example.com")
     monkeypatch.setenv("STORAGE_DIR", "/srv/planes/storage")
+    for var, value in {"SMTP_HOST": "localhost", "SMTP_PORT": "25", "SMTP_SECURITY": "none"}.items():
+        monkeypatch.setenv(var, value)
+    monkeypatch.setenv("MAIL_FROM", "avisos@example.com")
     get_settings.cache_clear()
     try:
         r = _login(_client())
