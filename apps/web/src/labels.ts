@@ -214,3 +214,20 @@ export function formatSize(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
   return `${(bytes / (1024 * 1024)).toLocaleString('es', { maximumFractionDigits: 1 })} MB`
 }
+
+/** Tipos de aviso de la campana (reglas-negocio §5). */
+export const NOTIFICATION_KIND_LABEL: Record<string, string> = {
+  asignada: 'Acción asignada',
+  asignadas_plan: 'Acciones asignadas',
+  fecha_cambiada: 'Fecha límite cambiada',
+  por_revisar: 'Evidencia por revisar',
+  rechazada: 'Evidencia rechazada',
+  aprobada: 'Acción aprobada',
+  por_vencer: 'Por vencer',
+  faltan_3: 'Vence en pocos días',
+  vence_hoy: 'Vence hoy',
+  vencida: 'Vencida',
+  vencida_recordatorio: 'Sigue vencida',
+  resumen_departamento: 'Resumen semanal del departamento',
+  resumen_planta: 'Resumen semanal de la planta',
+}

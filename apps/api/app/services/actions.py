@@ -45,7 +45,7 @@ from app.domain.workflow import (
     check_transition,
 )
 from app.models import Action, Comment, Evidence, Plan, User, UserDepartment
-from app.services import audit
+from app.services import audit, notifications
 from app.services.actors import actor_of
 from app.services.errors import Conflict, Forbidden, Invalid, NotFound
 from app.services.plans import as_json, reason_or_none
@@ -353,7 +353,8 @@ def create(
     }
     if months is not None:
         diff["plazo_meses"] = months
-    audit.record(db, entity="action", entity_id=action.id, event="create", user_id=actor.id, diff=diff)
+    log = audit.record(db, entity="action", entity_id=action.id, event="create", user_id=actor.id, diff=diff)
+    notifications.on_assigned(db, action=action, plan=plan, actor_id=actor.id, log=log)
     db.commit()
     return action
 
@@ -399,7 +400,11 @@ def update(
 
     for field, value in new.items():
         setattr(action, field, value)
-    audit.record(db, entity="action", entity_id=action.id, event="update", user_id=actor.id, diff=diff)
+    log = audit.record(db, entity="action", entity_id=action.id, event="update", user_id=actor.id, diff=diff)
+    if new.get("responsible_id") is not None:
+        notifications.on_assigned(db, action=action, plan=plan, actor_id=actor.id, log=log)
+    elif "due_date" in new:  # al responsable nuevo le basta "asignada" (con la fecha vigente)
+        notifications.on_due_changed(db, action=action, plan=plan, actor_id=actor.id, log=log)
     db.commit()
     return action
 
@@ -539,6 +544,12 @@ def transition(db: Session, actor: User, action_id: int, target: Status, *, comm
         db.flush()
         diff["comentario"] = comment
         diff["comment_id"] = note_row.id
-    audit.record(db, entity="action", entity_id=action.id, event="transition", user_id=actor.id, diff=diff)
+    log = audit.record(db, entity="action", entity_id=action.id, event="transition", user_id=actor.id, diff=diff)
+    if target == Status.EN_REVISION:
+        notifications.on_review_requested(db, action=action, plan=plan, evidences=evidences, actor_id=actor.id, log=log)
+    elif current == Status.EN_REVISION and target in (Status.COMPLETADA, Status.EN_PROGRESO):
+        notifications.on_reviewed(
+            db, approved=target == Status.COMPLETADA, action=action, plan=plan, actor_id=actor.id, log=log
+        )
     db.commit()
     return action

@@ -15,6 +15,7 @@ from app.routers import (
     imports,
     indicators,
     invitations,
+    notifications,
     plans,
     users,
 )
@@ -91,6 +92,7 @@ app.include_router(indicators.router)
 app.include_router(imports.router)
 app.include_router(evidences.router)
 app.include_router(calendar.router)
+app.include_router(notifications.router)
 
 # Errores de los servicios -> HTTP. 409 incluye `acciones` / `planes` cuando hay algo que impide el cambio.
 ERROR_STATUS = {

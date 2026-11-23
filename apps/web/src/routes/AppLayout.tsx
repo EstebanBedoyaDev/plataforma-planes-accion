@@ -3,6 +3,7 @@ import { useDisclosure } from '@mantine/hooks'
 import { Link, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router'
 
 import { type Me, useLogout } from '../auth'
+import { NotificationBell } from '../components/NotificationBell'
 
 interface MenuItem {
   to: string
@@ -53,6 +54,7 @@ export function AppLayout() {
             </Text>
           </Group>
           <Group gap="sm" wrap="nowrap" miw={0}>
+            <NotificationBell />
             <Text size="sm" truncate="end" miw={0} title={me.nombre} visibleFrom="xs">
               {me.nombre}
             </Text>

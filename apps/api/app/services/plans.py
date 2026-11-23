@@ -19,7 +19,7 @@ from app.domain import permissions as p
 from app.domain.condition import Status
 from app.domain.plans import ALLOWED, PlanStatus, PlanTransitionError, check_plan_transition, requires_reason
 from app.models import Action, Audit, Department, Plan, User, UserDepartment
-from app.services import audit
+from app.services import audit, notifications
 from app.services.actors import actor_of
 from app.services.errors import Conflict, Forbidden, Invalid, NotFound
 
@@ -104,9 +104,14 @@ def list_visible(
     return [plan for plan in db.scalars(query) if p.can_view_department(a, plan.department_id)]
 
 
+def can_view(actor: User, plan: Plan) -> bool:
+    """Si `actor` ve el plan y el detalle de sus acciones. Misma regla para el detalle y para la campana (§5)."""
+    return p.can_view_department(actor_of(actor), plan.department_id)
+
+
 def get(db: Session, actor: User, plan_id: int) -> Plan:
     plan = db.get(Plan, plan_id)
-    if plan is None or not p.can_view_department(actor_of(actor), plan.department_id):
+    if plan is None or not can_view(actor, plan):
         raise NotFound(NOT_FOUND)
     return plan
 
@@ -262,6 +267,8 @@ def update(db: Session, actor: User, plan_id: int, changes: Mapping[str, object]
 
     for field, value in new.items():
         setattr(plan, field, value)
-    audit.record(db, entity="plan", entity_id=plan.id, event="update", user_id=actor.id, diff=diff)
+    log = audit.record(db, entity="plan", entity_id=plan.id, event="update", user_id=actor.id, diff=diff)
+    if "status" in new and current == PlanStatus.BORRADOR and new["status"] == PlanStatus.ACTIVO:
+        notifications.on_plan_activated(db, plan=plan, actor_id=actor.id, log=log)
     db.commit()
     return plan

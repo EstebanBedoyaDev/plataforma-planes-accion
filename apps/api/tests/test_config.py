@@ -29,7 +29,31 @@ ENV_VARS = (
     "TRUSTED_PROXIES",
     "STORAGE_DIR",
     "EVIDENCE_MAX_MB",
+    "SMTP_HOST",
+    "SMTP_PORT",
+    "SMTP_SECURITY",
+    "SMTP_USERNAME",
+    "SMTP_PASSWORD",
+    "MAIL_FROM",
+    "ALERTS_TIME",
+    "ALERTS_DAILY_CAP",
+    "ALERTS_MAX_ATTEMPTS",
 )
+GMAIL = {
+    "SMTP_HOST": "smtp.gmail.com",
+    "SMTP_PORT": "465",
+    "SMTP_SECURITY": "ssl",
+    "SMTP_USERNAME": "avisos.planta@example.com",
+    "SMTP_PASSWORD": "abcd efgh ijkl mnop",
+    "MAIL_FROM": "Planes de acción <avisos.planta@example.com>",
+}
+
+
+def _set(monkeypatch, values: dict) -> None:
+    for k, v in values.items():
+        monkeypatch.setenv(k, v)
+
+
 KEY = "k" * 40
 
 
@@ -114,6 +138,7 @@ def test_production_ok_with_all_values(clean_env):
     clean_env.setenv("PUBLIC_URL", "https://planes.example.com/")
     clean_env.setenv("STORAGE_DIR", "/srv/planes/storage")
     clean_env.setenv("SECRET_KEY", "s" * 40)
+    _set(clean_env, GMAIL)
     s = _settings()
     assert s.env == "production"
     assert s.public_url == "https://planes.example.com"  # sin barra final: base de los enlaces
@@ -175,6 +200,7 @@ def test_production_without_trusted_proxies_starts_with_warning(clean_env, caplo
     clean_env.setenv("DATABASE_URL", "mysql+pymysql://u:p@db:3306/x")
     clean_env.setenv("PUBLIC_URL", "https://planes.example.com")
     clean_env.setenv("STORAGE_DIR", "/srv/planes/storage")
+    _set(clean_env, GMAIL)
     s = _settings()  # arranca igual
     assert any("TRUSTED_PROXIES" in w for w in deployment_warnings(s))
     clean_env.setenv("TRUSTED_PROXIES", "10.9.0.1")
@@ -190,6 +216,7 @@ def test_startup_logs_deployment_warnings(clean_env, caplog):
     clean_env.setenv("DATABASE_URL", "mysql+pymysql://u:p@db:3306/x")
     clean_env.setenv("PUBLIC_URL", "https://planes.example.com")
     clean_env.setenv("STORAGE_DIR", "/srv/planes/storage")
+    _set(clean_env, GMAIL)
     from app.main import log_deployment_warnings
 
     with caplog.at_level(logging.WARNING, logger="app"):
@@ -212,6 +239,7 @@ def _production(clean_env):
     clean_env.setenv("ENV", "production")
     clean_env.setenv("DATABASE_URL", "mysql+pymysql://u:p@db:3306/x")
     clean_env.setenv("PUBLIC_URL", "https://planes.example.com")
+    _set(clean_env, GMAIL)
 
 
 def test_production_requires_storage_dir(clean_env):
@@ -254,3 +282,66 @@ def test_plant_date_converts_utc_to_the_plant_zone(clean_env):
     clean_env.setenv("PLANT_TZ", "America/Guatemala")  # UTC-6
     assert plant_date(datetime(2026, 11, 15, 3, 0, tzinfo=UTC).replace(tzinfo=None)) == date(2026, 11, 14)
     assert plant_date(datetime(2026, 11, 15, 12, 0, tzinfo=UTC).replace(tzinfo=None)) == date(2026, 11, 15)
+
+
+# ---------- correo (reglas-negocio §5.3) ----------
+
+
+def test_mail_defaults_point_to_mailpit(clean_env):
+    s = _settings()
+    assert (s.smtp_host, s.smtp_port, s.smtp_security) == ("localhost", 1025, "none")
+    assert s.smtp_username is None and s.smtp_password is None
+    assert (s.alerts_time.hour, s.alerts_time.minute, s.alerts_daily_cap, s.alerts_max_attempts) == (6, 30, 400, 3)
+
+
+def test_smtp_password_is_secret(clean_env):
+    clean_env.setenv("SMTP_PASSWORD", "contrasena-de-aplicacion")
+    s = _settings()
+    assert "contrasena-de-aplicacion" not in repr(s) and "contrasena-de-aplicacion" not in str(s.model_dump())
+
+
+def _prod_storage(clean_env):
+    _production(clean_env)
+    clean_env.setenv("STORAGE_DIR", "/srv/planes/storage")
+
+
+@pytest.mark.parametrize("var", ["SMTP_HOST", "SMTP_PORT", "SMTP_SECURITY", "MAIL_FROM"])
+def test_production_requires_explicit_mail_settings(clean_env, var):
+    _prod_storage(clean_env)
+    clean_env.delenv(var)
+    with pytest.raises(ValidationError, match=var):
+        _settings()
+
+
+def test_production_without_tls_only_with_local_server(clean_env):
+    _prod_storage(clean_env)
+    clean_env.setenv("SMTP_SECURITY", "none")
+    with pytest.raises(ValidationError, match="SMTP_SECURITY=none"):
+        _settings()
+    _set(clean_env, {"SMTP_HOST": "127.0.0.1", "SMTP_PORT": "25"})
+    clean_env.delenv("SMTP_USERNAME")
+    clean_env.delenv("SMTP_PASSWORD")
+    assert _settings().smtp_host == "127.0.0.1"  # relé local sin TLS ni usuario
+
+
+@pytest.mark.parametrize("var", ["SMTP_USERNAME", "SMTP_PASSWORD"])
+def test_production_external_server_requires_credentials(clean_env, var):
+    _prod_storage(clean_env)
+    clean_env.delenv(var)
+    with pytest.raises(ValidationError, match="SMTP_USERNAME y SMTP_PASSWORD"):
+        _settings()
+
+
+def test_production_error_never_shows_the_password(clean_env):
+    _prod_storage(clean_env)
+    clean_env.setenv("SMTP_SECURITY", "none")
+    with pytest.raises(ValidationError) as e:
+        _settings()
+    assert GMAIL["SMTP_PASSWORD"] not in str(e.value)
+
+
+@pytest.mark.parametrize("value", ["sin-arroba", "Planes <a@example.com>\nBcc: x@example.com"])
+def test_mail_from_is_validated(clean_env, value):
+    clean_env.setenv("MAIL_FROM", value)
+    with pytest.raises(ValidationError, match="MAIL_FROM"):
+        _settings()

@@ -318,16 +318,56 @@ class UserSession(Base):
 
 
 class Notification(Base):
+    """Un aviso a un destinatario (reglas-negocio §5): se ve en la campana y sale por correo una vez.
+
+    Nace dentro de la transacción del cambio (eventos) o en el job (plazos y resúmenes). `dedupe_key` única impide
+    duplicados aunque el job corra dos veces. `data` lleva solo ids, números y fechas: nunca textos de la acción,
+    del hallazgo ni nombres (el correo y la campana los calculan al leer). El estado del correo y la lectura no se
+    auditan (única excepción a la regla 4): su rastro es esta tabla.
+    """
+
     __tablename__ = "notifications"
+    __table_args__ = (
+        Index("ix_notifications_user_created", "user_id", "created_at"),  # campana: los míos, recientes primero
+        Index("ix_notifications_email_status_user", "email_status", "user_id"),  # job: pendientes por persona
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     action_id: Mapped[int | None] = mapped_column(ForeignKey("actions.id"))
-    kind: Mapped[str] = mapped_column(String(40))  # asignada, por_vencer, vencida, fecha_cambiada, completada…
-    channel: Mapped[str] = mapped_column(Enum("app", "email", name="channel"))
-    dedupe_key: Mapped[str] = mapped_column(String(190), unique=True)  # evita duplicados del job diario
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    plan_id: Mapped[int | None] = mapped_column(ForeignKey("plans.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(40))  # app.domain.alerts.NoticeKind
+    for_date: Mapped[date | None] = mapped_column(Date)  # día de la planta (avisos del job); NULL en eventos
+    data: Mapped[dict | None] = mapped_column(JSON)
+    dedupe_key: Mapped[str] = mapped_column(String(190), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)  # UTC, lo fija el servicio con utcnow()
+    email_status: Mapped[str] = mapped_column(
+        Enum("pendiente", "enviando", "enviado", "fallido", "descartado", "sin_confirmar", name="email_status"),
+        default="pendiente",
+    )
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    last_error_code: Mapped[str | None] = mapped_column(String(20))  # solo el código SMTP, nunca el texto
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime)  # UTC, al reclamarlo para enviar
     sent_at: Mapped[datetime | None] = mapped_column(DateTime)
+    email_ref: Mapped[str | None] = mapped_column(String(36))  # uuid del correo que lo agrupó (tope diario)
     read_at: Mapped[datetime | None] = mapped_column(DateTime)
+    user: Mapped[User] = relationship()
+    action: Mapped[Action | None] = relationship()
+    plan: Mapped[Plan | None] = relationship()
+
+
+class AlertRun(Base):
+    """Una ejecución del job de avisos con sus conteos. `generated_for` (único) marca el día de la planta cuyos
+    avisos de plazos y resúmenes ya se generaron; se escribe en la misma transacción que esos avisos."""
+
+    __tablename__ = "alert_runs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime)  # UTC
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime)
+    generated_for: Mapped[date | None] = mapped_column(Date, unique=True)
+    created: Mapped[int] = mapped_column(Integer, default=0)
+    sent: Mapped[int] = mapped_column(Integer, default=0)  # correos
+    failed: Mapped[int] = mapped_column(Integer, default=0)
+    discarded: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class ImportBatch(Base):

@@ -39,7 +39,7 @@ from app.domain.plans import PlanStatus
 from app.file_types import IMPORT_KINDS, KIND_BY_MIME, MIME, UnsupportedFile, detect, safe_display_name
 from app.importers.excel_plan import ImportError_, ImportPreview, normalize_name, parse_workbook
 from app.models import Action, Department, ImportBatch, Plan, ResponsibleAlias, User
-from app.services import audit
+from app.services import audit, notifications
 from app.services.actions import check_responsible
 from app.services.actors import actor_of
 from app.services.errors import Conflict, Forbidden, Invalid, NotFound
@@ -306,7 +306,7 @@ def _confirm(
     batch.resolved_at = utcnow()
     batch.report = _report(prev, seq_warnings)
     batch.storage_key, batch.size_bytes, batch.mime_type = original.key, original.size, MIME[original.kind]
-    audit.record(
+    log = audit.record(
         db,
         entity="import_batch",
         entity_id=batch.id,
@@ -322,6 +322,8 @@ def _confirm(
             "sha256": original.sha256,
         },
     )
+    if plan.status == PlanStatus.ACTIVO:  # importado ya activo: un aviso por responsable con sus acciones
+        notifications.on_plan_activated(db, plan=plan, actor_id=actor.id, log=log)
     db.commit()
     return plan
 

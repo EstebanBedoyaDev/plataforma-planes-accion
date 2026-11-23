@@ -11,7 +11,7 @@ from sqlalchemy.pool import StaticPool
 from app import storage
 from app.cli import seed
 from app.domain.condition import DEFAULT_WARN_DAYS, ActionDates, Condition, Status, compute_condition
-from app.models import Action, AuditLog, Department, Evidence, Plan, User, UserDepartment
+from app.models import Action, AuditLog, Department, Evidence, Notification, Plan, User, UserDepartment
 from app.security import verify_password
 
 AS_OF = date(2026, 10, 11)
@@ -256,6 +256,17 @@ def test_everything_is_audited(seeded):
         transitions = [log for log in logs if log.entity == "action" and log.event == "transition"]
         assert transitions
         assert PASSWORD not in str([log.diff for log in logs])
+
+
+def test_only_event_notices_from_the_services(seeded):
+    """El seed no inserta avisos a mano: los de eventos salen de los servicios (como en la realidad) y los de
+    plazos y resúmenes los crea el job (`make alerts`)."""
+    _, factory = seeded
+    with factory() as db:
+        kinds = set(db.scalars(select(Notification.kind)))
+        assert kinds  # p. ej. asignada, por_revisar, aprobada
+        assert kinds <= {"asignada", "asignadas_plan", "fecha_cambiada", "por_revisar", "rechazada", "aprobada"}
+        assert all(n.email_status == "pendiente" and n.for_date is None for n in db.scalars(select(Notification)))
 
 
 def test_password_never_printed(monkeypatch, capsys, session_factory):

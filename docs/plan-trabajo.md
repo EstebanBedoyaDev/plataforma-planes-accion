@@ -90,7 +90,7 @@ Detalle en `docs/reglas-negocio.md` v0.3.
 
 ### Impacto de las decisiones por fase (decidido)
 **Solo sigue abierto el nombre del suplente del coordinador de planta**;
-el resto está decidido y asignado a su fase. El resumen semanal y quién crea actividades e importa se
+el resto está decidido y asignado a su fase. El resumen semanal (fase 7) y quién crea actividades e importa se
 implementan con su propuesta por defecto (ver "Decisiones pendientes del cliente") y solo cambian si el cliente la
 rechaza:
 - **Fase 2 (antiguo S1) — roles, permisos y datos de prueba.** (hecho)
@@ -160,10 +160,27 @@ rechaza:
   - Tests de la web con Vitest (fechas en UTC, UTC-5 y UTC-6), con su paso en el job `web` de CI.
   - Pendiente: la comparación lado a lado con el Excel la hace el líder del proyecto en local (nada de eso entra a
     git). FullCalendar 7 aún no tiene `daygrid`/`list` compatibles: revisar la migración más adelante.
-- **Fase 7 — alertas.** Correo por Gmail (cuenta dedicada con contraseña de aplicación). Avisos a los días de
-  aviso del departamento (15 por defecto) y un correo adicional a 3 días (no cambia la condición). Resumen semanal con la propuesta por
-  defecto (jefe y coordinadores de planta) mientras el cliente no diga otra cosa.
+- **Fase 7 — avisos por correo y en la app.** Hecha (ver `docs/demos/2026-11-19-fase-7.md` y reglas-negocio §5,
+  v0.8):
+  - Avisos de plazos al responsable (por vencer con los días de aviso del departamento, faltan 3 días, vence hoy,
+    vencida y recordatorio semanal), solo el más urgente; de eventos (asignada, fecha límite cambiada, por revisar,
+    aprobada, rechazada) dentro de la transacción del cambio; resúmenes semanales (jefe: su departamento;
+    aprobadores y gerencia: consolidado de la planta).
+  - Job aparte (`python -m app.cli.alerts`, `make alerts`): una generación por día de la planta desde las 06:30,
+    cerrojo `GET_LOCK`, un correo por persona y envío, tope diario (400), reintentos, descarte antes de enviar.
+    Correo con `smtplib` (Mailpit en desarrollo; fuera de producción solo servidor local). `make mail-test`.
+  - Campana en la cabecera (Popover / Drawer en celular) con consulta cada 60 s.
+  - Regla 4 de CLAUDE.md: única excepción para el estado de envío y de lectura de `notifications`.
+  - Docker Compose publica MySQL y Mailpit solo en `127.0.0.1`.
 - **Fase 8 — despliegue y datos reales.** Hosting a decidir en esta fase; falta escribir `docs/despliegue.md`. Carga de usuarios, departamentos y jefes reales (ver "Datos para el despliegue").
+  - Pendientes de la fase 7 (avisos):
+    - **crontab** del job cada 15 minutos, como el usuario del servicio y con el `.env` de producción:
+      `*/15 * * * * cd /ruta/apps/api && python -m app.cli.alerts >> /var/log/planes/alertas.log 2>&1`
+      (código de salida 1 si el servidor SMTP detuvo el envío: autenticación o cuota).
+    - **Cuenta de Gmail dedicada** con verificación en dos pasos y **contraseña de aplicación** (`SMTP_PASSWORD`;
+      Gmail la revoca si cambia la contraseña de la cuenta). Probar con `make mail-test TO=…` antes de activar el cron.
+    - **Enviar la invitación de usuario por correo** (hoy el enlace se copia a mano, §8).
+    - Purgar avisos antiguos de `notifications` (junto con la purga de `login_attempts` y sesiones, §8).
   - Pendientes de la fase 5: incluir `STORAGE_DIR` en los respaldos (junto con la BD: un respaldo de solo una de
     las dos deja filas sin archivo o archivos sin fila) y fijar en el proxy el tope de cuerpo (al menos
     `EVIDENCE_MAX_MB` + 0,5 MB en las subidas; 1 MB en el resto), además del de la aplicación.
@@ -183,7 +200,9 @@ RH y SSO usando la plataforma 4 semanas en paralelo al Excel; al final, el Excel
 Cada una con la propuesta por defecto con la que se trabaja mientras el cliente no decida otra cosa:
 1. **Suplente del coordinador de planta:** ¿quién es? Propuesta: el cliente nombra a una persona; hasta entonces
    se trabaja con un suplente ficticio.
-2. **Resumen semanal por departamento:** propuesta, al **jefe del departamento y al coordinador de planta**.
+2. **Resumen semanal:** **implementado en la fase 7 con la propuesta por defecto** (al **jefe**, el de su
+   departamento; a los **aprobadores y a gerencia**, un solo resumen consolidado de la planta), pendiente de que el
+   cliente lo confirme (reglas-negocio §5.1).
 
 Decididas el 2026-11-16 (ver "Decisiones del cliente (2026-11-16)"): conservación de evidencias y archivos originales
 (no se borran nunca) y acceso de gerencia a las evidencias (sí, como el jefe).

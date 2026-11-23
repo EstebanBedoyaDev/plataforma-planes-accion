@@ -1,7 +1,7 @@
 API=apps/api
 WEB=apps/web
 COMPOSE=docker compose -f infra/docker-compose.yml
-.PHONY: test lint import-check up down schema migrate revision db-shell api web create-admin seed template
+.PHONY: test lint import-check up down schema migrate revision db-shell api web create-admin seed template alerts mail-test
 test:
 	cd $(API) && python -m pytest -q
 lint:
@@ -35,3 +35,14 @@ seed:
 # Regenera la plantilla oficial del importador (app/importers/plantilla_plan_accion.xlsx, en git)
 template:
 	cd $(API) && python -m app.cli.build_template
+
+# Job de avisos (cron cada 15 min en producción; a mano en desarrollo). Opciones solo de desarrollo:
+#   make alerts ARGS="--fecha 2026-11-23 --ignorar-hora"   ·   make alerts ARGS="--simular"
+alerts:
+	cd $(API) && python -m app.cli.alerts $(ARGS)
+
+# Correo de prueba de la configuración SMTP, sin datos de la plataforma (la receta no se imprime: lleva la dirección). Fuera de producción solo a un servidor
+# local, salvo EXTERNO=1 (p. ej. para probar la cuenta de Gmail antes del despliegue).
+mail-test:
+	@test -n "$(TO)" || (echo 'Uso: make mail-test TO=persona@example.com [EXTERNO=1]' && exit 1)
+	@cd $(API) && python -m app.cli.mail_test --para "$(TO)" $(if $(EXTERNO),--servidor-externo,)

@@ -4,7 +4,8 @@ La fecha de 'hoy' se calcula SIEMPRE en la zona horaria de la planta. Las marcas
 en UTC; PLANT_TZ solo sirve para calcular 'hoy' y para mostrar.
 """
 
-from datetime import UTC, date, datetime
+import ipaddress
+from datetime import UTC, date, datetime, time
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
@@ -21,6 +22,9 @@ DEV_STORAGE_DIR = API_DIR / "storage"
 # Solo para desarrollo: coincide con infra/docker-compose.yml. En producción DATABASE_URL es obligatorio.
 DEV_DATABASE_URL = "mysql+pymysql://planes:planes_dev@localhost:3306/planes?charset=utf8mb4"
 DEV_PUBLIC_URL = "http://localhost:5173"  # Vite (make web); en producción PUBLIC_URL es obligatorio
+DEV_MAIL_FROM = "Planes de acción <avisos@example.com>"
+# Con ENV=production estos valores de correo deben venir explícitos (variables o .env), no por defecto.
+PRODUCTION_SMTP_FIELDS = ("smtp_host", "smtp_port", "smtp_security", "mail_from")
 MIN_SECRET_KEY_LEN = 32
 SECRET_KEY_HELP = 'genera una con: python -c "import secrets; print(secrets.token_urlsafe(48))"'
 
@@ -60,6 +64,20 @@ class Settings(BaseSettings):
     evidence_max_mb: int = Field(10, ge=1, le=100)
     evidence_max_pending: int = Field(10, ge=1, le=100)  # evidencias pendientes por acción
 
+    # Correo (reglas-negocio §5). Por defecto, Mailpit de infra/docker-compose.yml. Gmail en producción:
+    # smtp.gmail.com, 465 + ssl (o 587 + starttls), la cuenta como usuario y una contraseña de aplicación.
+    smtp_host: str = "localhost"
+    smtp_port: int = Field(1025, ge=1, le=65535)
+    smtp_security: Literal["none", "starttls", "ssl"] = "none"
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_timeout_seconds: int = Field(30, ge=1, le=300)
+    mail_from: str = DEV_MAIL_FROM
+    # Job de avisos: hora de la planta desde la que genera los del día; tope de correos por día; intentos.
+    alerts_time: time = time(6, 30)
+    alerts_daily_cap: int = Field(400, ge=1, le=10_000)
+    alerts_max_attempts: int = Field(3, ge=1, le=20)
+
     @field_validator("login_trusted_networks", "trusted_proxies", mode="before")
     @classmethod
     def _split_networks(cls, v: object) -> object:
@@ -67,10 +85,26 @@ class Settings(BaseSettings):
             return [part.strip() for part in v.split(",") if part.strip()]
         return v
 
-    @field_validator("storage_dir", mode="before")
+    @field_validator("storage_dir", "smtp_username", "smtp_password", mode="before")
     @classmethod
     def _empty_is_none(cls, v: object) -> object:
         return None if isinstance(v, str) and not v.strip() else v
+
+    @field_validator("smtp_host")
+    @classmethod
+    def _clean_host(cls, v: str) -> str:
+        v = v.strip()
+        if not v or any(c.isspace() for c in v):
+            raise ValueError("SMTP_HOST no válido")
+        return v
+
+    @field_validator("mail_from")
+    @classmethod
+    def _valid_from(cls, v: str) -> str:
+        v = v.strip()
+        if "@" not in v or "\r" in v or "\n" in v:
+            raise ValueError("MAIL_FROM no válido (p. ej. Planes de acción <avisos@example.com>)")
+        return v
 
     @field_validator("public_url")
     @classmethod
@@ -102,7 +136,18 @@ class Settings(BaseSettings):
             raise ValueError("ENV=production requiere definir STORAGE_DIR (ver apps/api/.env.example)")
         if self.env == "production" and not self.storage_dir.is_absolute():
             raise ValueError("STORAGE_DIR debe ser una ruta absoluta en producción")
+        if self.env == "production":
+            self._check_production_mail()
         return self
+
+    def _check_production_mail(self) -> None:
+        if missing := [f.upper() for f in PRODUCTION_SMTP_FIELDS if f not in self.model_fields_set]:
+            raise ValueError(f"ENV=production requiere definir {', '.join(missing)} (ver apps/api/.env.example)")
+        local = is_local_host(self.smtp_host)
+        if self.smtp_security == "none" and not local:
+            raise ValueError("SMTP_SECURITY=none solo se permite con un servidor SMTP local; usa starttls o ssl")
+        if not local and (not self.smtp_username or self.smtp_password is None):
+            raise ValueError("ENV=production requiere SMTP_USERNAME y SMTP_PASSWORD con un servidor SMTP externo")
 
     @property
     def jwt_key(self) -> str:
@@ -120,6 +165,17 @@ class Settings(BaseSettings):
     @property
     def tz(self) -> ZoneInfo:
         return ZoneInfo(self.plant_tz)
+
+
+def is_local_host(host: str) -> bool:
+    """Servidor SMTP en esta máquina (Mailpit en desarrollo): localhost, 127.0.0.0/8 o ::1."""
+    host = host.strip().strip("[]").lower()
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 def deployment_warnings(s: Settings) -> list[str]:
