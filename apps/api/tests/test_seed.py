@@ -104,7 +104,7 @@ def test_seed_succeeds(seeded):
 def test_departments(seeded):
     _, factory = seeded
     with factory() as db:
-        assert sorted(d.code for d in db.scalars(select(Department))) == ["CAL", "RH", "SSO"]
+        assert sorted(d.code for d in db.scalars(select(Department))) == ["CAL", "INF", "RH", "SSO"]
 
 
 def test_users_roles_and_passwords(seeded):
@@ -312,3 +312,31 @@ def test_service_error_message_is_shown(monkeypatch, capsys, session_factory):
     monkeypatch.setattr(seed.departments, "create", invalid)
     assert seed.main(session_factory, today=AS_OF) == 1
     assert "El nombre es obligatorio" in capsys.readouterr().err
+
+
+# ---------- fase 8: fecha de finalización y plan estilo Infraestructura ----------
+
+
+def test_every_plan_has_end_date(seeded):
+    _, factory = seeded
+    with factory() as db:
+        assert all(p.end_date is not None and p.end_date > AS_OF for p in db.scalars(select(Plan)))
+
+
+def test_infra_like_plan_has_grouping_fields_for_the_charts(seeded):
+    _, factory = seeded
+    with factory() as db:
+        inf = db.scalars(select(Department).where(Department.code == "INF")).one()
+        (plan,) = db.scalars(select(Plan).where(Plan.department_id == inf.id)).all()
+        acts = plan.actions
+        assert len(acts) == 40
+        assert all(a.district and a.farm and a.category for a in acts)
+        assert {a.priority for a in acts} == {"alta", "media", "baja"}
+        assert len({a.category for a in acts}) >= 4 and len({a.district for a in acts}) >= 3
+        assert {Status.PENDIENTE, Status.EN_PROGRESO, Status.COMPLETADA} <= {a.status for a in acts}
+        assert any(a.due_date < AS_OF and a.status != Status.COMPLETADA for a in acts)  # alguna vencida
+        assert any(a.due_date > plan.end_date for a in acts)  # una pasa del fin del plan (advertencia)
+        # el jefe se asignó una a sí mismo (regla del 2026-11-24)
+        jefe = db.scalars(select(User).where(User.email == "jefe.inf@example.com")).one()
+        assert any(a.responsible_id == jefe.id for a in acts)
+        assert all("@example.com" in u.email for u in db.scalars(select(User)))

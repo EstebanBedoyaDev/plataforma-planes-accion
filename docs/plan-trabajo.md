@@ -187,6 +187,19 @@ rechaza:
   - Campana en la cabecera (Popover / Drawer en celular) con consulta cada 60 s.
   - Regla 4 de CLAUDE.md: única excepción para el estado de envío y de lectura de `notifications`.
   - Docker Compose publica MySQL y Mailpit solo en `127.0.0.1`.
+- **Fase 8 — tablero visual, formato de Infraestructura y jefe responsable.** (ver `docs/demos/` y reglas-negocio
+  v0.9)
+  - El jefe puede ser responsable de sus propias acciones (al crearlas); la aprobación sigue en otro aprobador.
+  - Campos nuevos: `distrito`, `finca` y `categoria` en la acción; `fecha_fin` en el plan (obligatoria en planes
+    nuevos, meta del conteo regresivo). Migración `8d2f6b1e4a07`.
+  - Importador: perfil de Infraestructura (encabezado agrupado), fechas por prioridad con tope en la fecha de
+    finalización, N° del archivo conservados (las filas sin N° van a continuación del mayor).
+  - Tableros por plan (`?vista=tablero`), departamento y planta (`/indicadores`), con filtros y lista del grupo elegido;
+    `@mantine/charts` + `recharts` (MIT) con carga diferida.
+  - Correos: como máximo 20 acciones por lista y "y N más en la plataforma" (planes de ~165 acciones).
+  - Seed: fecha de finalización en sus planes y un plan ficticio estilo Infraestructura (40 acciones).
+  - Pendiente: la prueba con los Excel reales en la app la hace el líder del proyecto en local; revisar a 390 px en
+    teléfonos reales.
 - **Fase 9 — exportar, despliegue y datos reales** (antes fase 8). Exportar a Excel y PDF e imprimir. Hosting a decidir en esta fase; falta escribir `docs/despliegue.md`. Carga de usuarios, departamentos y jefes reales (ver "Datos para el despliegue").
   - Pendientes de la fase 7 (avisos):
     - **crontab** del job cada 15 minutos, como el usuario del servicio y con el `.env` de producción:

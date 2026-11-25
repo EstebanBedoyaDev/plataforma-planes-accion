@@ -18,8 +18,9 @@ see the plant-wide picture. The platform gives each department a living action p
 - **Full audit trail.** Every write records who changed what and when, with a diff.
 
 > **Status:** in active development, phases 1–7 of 9 done (auth, departments and users, plans and
-> actions, KPIs, importer, evidence review, Gantt and calendar views, email and in-app alerts). Next: export
-> and deployment.
+> actions, KPIs, importer, evidence review, Gantt and calendar views, email and in-app alerts). In progress
+> (phase 8): visual dashboards, a third Excel import format with priority-based due dates, plan end dates.
+> Phase 9: export and deployment.
 
 ## Tech stack
 
@@ -29,6 +30,7 @@ see the plant-wide picture. The platform gives each department a living action p
 | Database       | MySQL 8.4, Alembic migrations                                              |
 | Frontend       | React 19, TypeScript, Vite, TanStack Query, React Router, Mantine          |
 | Views          | Own CSS-grid Gantt per plan; FullCalendar 6 (MIT packages) for due dates  |
+| Dashboards     | Mantine Charts + Recharts (MIT), lazy-loaded; server-side aggregates       |
 | Auth           | JWT in an httpOnly cookie, server-side sessions, Argon2 password hashing   |
 | Excel          | openpyxl (import and official template generation)                         |
 | Testing        | pytest (unit, API and MySQL integration tests), freezegun; Vitest (web)    |

@@ -80,7 +80,15 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
   con marcador `alert_runs`, cerrojo `GET_LOCK`, un correo por persona, tope diario, reintentos, descarte antes de
   enviar), correo (`app/mailer.py` con smtplib, `app/mail_templates.py`, `app/cli/mail_test.py`) y campana
   (`app/routers/notifications.py`, `GET /api/v1/notificaciones`; web: `components/NotificationBell.tsx`,
-  `src/notifications.ts`). `sql/schema_mysql.sql` es solo referencia.
+  `src/notifications.ts`). Fase 8: el jefe puede ser responsable de sus acciones (`permissions.can_self_assign`, solo
+  al crear); `plans.end_date` (API `fecha_fin`, obligatoria en planes nuevos) y `actions.district/farm/category`
+  (sugerencias en `GET /plans/{id}/sugerencias`); importador con perfil `infraestructura` (`INFRA_COLUMNS`), fechas por
+  prioridad (`apply_priority_dates`, decisión del importador en la vista previa; la web solo las muestra con
+  `src/importDates.ts`) y N° conservados (`assign_sequence`); tableros (`app/domain/dashboard.py`,
+  `app/services/dashboards.py`, `app/routers/dashboards.py`: `GET /plans/{id}/tablero`, `GET /tablero`; web
+  `components/Dashboard.tsx`, `PlanDashboard.tsx`, `ScopeDashboard.tsx` con carga diferida, `src/dashboard.ts`,
+  `@mantine/charts` 9.7.2 + `recharts` 3.10.1, versiones exactas) y tope de 20 acciones por lista en los correos
+  (`mail_templates.MAX_LISTED`). `sql/schema_mysql.sql` es solo referencia.
 - El rol `coordinador_planta` se muestra al usuario como **"Aprobador"** (`labels.ts` y mensajes de la API); el
   código, la API y la BD conservan `coordinador_planta`. Crear acciones: `can_create_action` (coordinador de planta
   o jefe del departamento del plan); editarlas sigue en `can_edit_action`; planes e importación, `can_manage_plans`.
