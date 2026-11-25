@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.deps import current_user, plant_today_dep
-from app.importers.excel_plan import TEMPLATE_PATH, ActionDraft
+from app.importers.excel_plan import DEFAULT_PRIORITY_DAYS, MAX_PRIORITY_DAYS, PRIORITIES, TEMPLATE_PATH, ActionDraft
 from app.models import User
 from app.routers.actions import DepartmentRefOut, PersonOut
 from app.services import imports as service
@@ -46,8 +46,13 @@ class PreviewRowOut(BaseModel):
     evidencia: str | None
     responsable: str | None  # nombre tal como viene en el Excel
     responsable_id: int | None  # resuelto por alias del departamento
+    prioridad: str
+    distrito: str | None
+    finca: str | None
+    categoria: str | None
     fecha_inicio: date | None
     fecha_limite: date | None
+    sin_fecha: bool  # Infraestructura: la fecha límite se fija al confirmar según la prioridad
     estado: str
     estado_excel: str | None
     condicion: str | None
@@ -63,8 +68,13 @@ class PreviewRowOut(BaseModel):
             evidencia=a.expected_evidence,
             responsable=a.responsible_raw,
             responsable_id=a.responsible_user_id,
+            prioridad=a.priority,
+            distrito=a.district,
+            finca=a.farm,
+            categoria=a.category,
             fecha_inicio=a.start_date,
             fecha_limite=a.due_date,
+            sin_fecha=a.needs_due,
             estado=a.status.value,
             estado_excel=a.status_raw,
             condicion=a.condition,
@@ -101,7 +111,11 @@ class PreviewOut(BaseModel):
     departamento_sugerido: str | None  # deducido del archivo: solo una sugerencia
     titulo_sugerido: str
     fecha_inicio: date | None
+    fecha_limite_mas_lejana: date | None  # sugerencia para la fecha de finalización (obligatoria al confirmar)
     hoy_planta: date
+    filas_sin_fecha: int
+    por_prioridad_sin_fecha: dict[str, int]
+    dias_prioridad_por_defecto: dict[str, int]
     resumen: SummaryOut
     filas: list[PreviewRowOut]
     advertencias: list[str]
@@ -124,7 +138,11 @@ class PreviewOut(BaseModel):
             departamento_sugerido=p.department_name,
             titulo_sugerido=p.title or p.file_name.rsplit(".", 1)[0],
             fecha_inicio=p.plan_start,
+            fecha_limite_mas_lejana=p.plan_end,
             hoy_planta=p.as_of,
+            filas_sin_fecha=sum(a.needs_due for a in p.actions),
+            por_prioridad_sin_fecha={k: sum(a.needs_due and a.priority == k for a in p.actions) for k in PRIORITIES},
+            dias_prioridad_por_defecto=DEFAULT_PRIORITY_DAYS,
             resumen=SummaryOut(
                 total=s["total"],
                 vencidas=by_cond.get("vencida", 0),
@@ -168,9 +186,18 @@ class ResponsibleDecisionIn(BaseModel):
     usuario_id: int | None  # None = sin responsable
 
 
+class PriorityDaysIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    alta: int = Field(ge=1, le=MAX_PRIORITY_DAYS)
+    media: int = Field(ge=1, le=MAX_PRIORITY_DAYS)
+    baja: int = Field(ge=1, le=MAX_PRIORITY_DAYS)
+
+
 class DecisionsIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     titulo: str = Field(min_length=1, max_length=255)
+    fecha_fin: date  # fecha de finalización del plan (obligatoria, fase 8)
+    dias_prioridad: PriorityDaysIn | None = None  # obligatoria si hay filas sin fecha límite
     estado: Literal["borrador", "activo"] = "borrador"
     responsables: list[ResponsibleDecisionIn] = Field(default_factory=list, max_length=500)
     acepta_duplicado: bool = False
@@ -213,6 +240,8 @@ async def confirm(
             responsibles={r.nombre: r.usuario_id for r in body.responsables},
             accept_duplicate=body.acepta_duplicado,
             accept_skipped=body.acepta_omitidas,
+            end_date=body.fecha_fin,
+            days_by_priority=body.dias_prioridad.model_dump() if body.dias_prioridad else None,
         ),
         today=today,
     )

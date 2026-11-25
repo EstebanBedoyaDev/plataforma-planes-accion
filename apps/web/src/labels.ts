@@ -194,6 +194,7 @@ export function userStatus(u: { activo: boolean; invitacion_pendiente: boolean }
 export const IMPORT_PROFILE_LABEL: Record<string, string> = {
   hallazgo_accion: 'Hallazgo → acción (formato de RH)',
   accion_evidencia: 'Acción → evidencia (formato de SSO)',
+  infraestructura: 'Formato de Infraestructura',
 }
 
 /** Revisión de una evidencia (reglas-negocio §2.4). */

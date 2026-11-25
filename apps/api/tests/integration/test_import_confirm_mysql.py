@@ -75,7 +75,9 @@ def test_confirm_on_mysql_and_concurrent_double_confirm(factory):
                     s.get(User, coord_id),
                     lote,
                     data=data,
-                    decisions=imports.Decisions(title="Plan SSO", responsibles={"Ana": ana_id}),
+                    decisions=imports.Decisions(
+                        title="Plan SSO", responsibles={"Ana": ana_id}, end_date=date(2027, 1, 22)
+                    ),
                     today=AS_OF,
                 )
                 outcomes.append("ok")

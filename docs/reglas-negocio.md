@@ -450,6 +450,27 @@ pantalla `/importar`).
   normalizados, en este orden: **N° · Hallazgo · Acción · Evidencia · Responsable · Fecha inicio · Fecha límite ·
   Estado**. Hallazgo es opcional (cada fila nace de un hallazgo de auditoría, pero puede quedar vacío); Acción y
   Fecha límite son obligatorias.
+- **Formato de Infraestructura (fase 8, perfil `infraestructura`):** se reconoce por una fila que trae todos sus
+  encabezados (`# · Distrito · Finca · Categoría · Actividad · Responsable · Prioridad · Fecha inicio · Fecha fin ·
+  Estado`, en cualquier orden; normalizados sin tildes ni mayúsculas), aunque tenga encima un encabezado agrupado. Se
+  busca antes que la plantilla y que los históricos. Mapeo fijo: Actividad → acción; Distrito, Finca y Categoría →
+  sus campos (§1; más de 100 caracteres → sin ese dato, con advertencia); Prioridad → alta/media/baja (vacía o
+  desconocida → media, con advertencia sin el valor). Presupuesto, Días restantes, Avance real (fórmula del estado),
+  Avance esperado e Icono **no se importan**. "Responsable" trae **áreas**, no personas: se resuelven con los alias del
+  departamento como cualquier nombre. Estados como en los demás perfiles ("Atrasado" no se guarda: la condición se
+  calcula).
+- **Fechas por prioridad (decidido por el cliente, 2026-11-25; solo perfil `infraestructura`):** las filas **sin
+  fecha límite no se omiten**. En la vista previa, quien importa ve cuántas faltan y fija los días por prioridad
+  (alta 30, media 60, baja 90 por defecto; 1 a 365), contados desde **hoy en la planta**. Ninguna fecha calculada pasa
+  de la fecha de finalización del plan: si pasa, queda en esa fecha, y la vista previa dice cuántas se ajustaron. La
+  fecha final queda como `due_date` y `original_due_date`; el inicio de esas acciones es hoy (nunca después de su
+  fecha límite). Las filas que ya traen fecha la conservan (con advertencia si pasan del fin del plan). Sin decidir
+  los días no se confirma (422). En los demás perfiles las filas sin fecha se siguen omitiendo.
+  Al confirmar, el servidor vuelve a calcular todo con "hoy" del momento de confirmar
+  (`apply_priority_dates` en `app/importers/excel_plan.py`); la web solo lo muestra.
+- **Fecha de finalización del plan:** la vista previa de **cualquier** importación la pide y la confirmación la
+  exige (§2.3); queda en el diff del lote junto con los días por prioridad y los conteos de fechas calculadas y
+  ajustadas.
 - **Detección explícita de perfil**, en dos pasos: (a) la plantilla oficial se reconoce por sus encabezados
   normalizados exactos (distintos de los históricos "Actividades"/"Evidencia esperada") y su mapeo es fijo, sin
   heurística; (b) los Excel con encabezados históricos, que RH y SSO comparten, se distinguen por el contenido de la
@@ -484,7 +505,10 @@ pantalla `/importar`).
   inicial (**borrador** por defecto, o activo), responsables, aceptación del duplicado y de las filas omitidas. Una
   sola transacción: crea el plan y sus acciones (con el estado que traían del Excel; `original_due_date` =
   `due_date`; las completadas sin `completed_at`, ver §3), guarda los alias y marca el lote como confirmado. El `#`
-  del Excel se conserva como `seq` si todas las filas lo traen sin repetir; si no, se numera 1..n (advertencia).
+  del Excel se conserva como `seq` (huecos incluidos). **Cambio de la fase 8 (2026-11-25):** las filas sin N° (o
+  con uno no positivo) se numeran a continuación del mayor, con una advertencia que dice cuántas (sin valores);
+  solo si hay N° repetidos se renumera todo 1..n (advertencia). Los usuarios se refieren a las actividades por ese
+  número (`assign_sequence`).
   Inicio del plan: la "Fecha inicio" del encabezado del Excel, o el inicio más temprano de las acciones, o la fecha
   límite más temprana.
 - **Lote (`import_batches`):** nace en `preview` y termina `confirmado` (con su plan) o `descartado`. Solo quien

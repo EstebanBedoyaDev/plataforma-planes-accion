@@ -62,7 +62,7 @@ def _preview(client, org, data, name=NAME):
 def _confirm(client, lote_id, data, name=NAME, **decisions):
     return client.post(
         f"/api/v1/imports/{lote_id}/confirm",
-        data={"decisiones": json.dumps({"titulo": "Plan importado", **decisions})},
+        data={"decisiones": json.dumps({"titulo": "Plan importado", "fecha_fin": "2027-01-22", **decisions})},
         files={"archivo": (name, data)},
     )
 

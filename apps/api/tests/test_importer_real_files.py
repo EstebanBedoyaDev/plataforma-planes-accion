@@ -89,3 +89,36 @@ def test_profile_override():
 def test_header_text_date_bug_reported():
     p = parse_file(RH, as_of=AS_OF)
     assert any("FECHA FIN" in w for w in p.warnings)
+
+
+INFRA = FIX / "INFRAESTRUCTURA.xlsx"
+
+
+@pytest.mark.skipif(not INFRA.exists(), reason="sin fixture real de Infraestructura")
+def test_infra_structure_without_real_values():
+    """Solo perfil, conteos y estructura (fase 8): ningún nombre ni texto del archivo en las aserciones."""
+    from collections import Counter
+
+    from app.importers.excel_plan import apply_priority_dates, assign_sequence
+
+    p = parse_file(INFRA, as_of=date(2026, 11, 25))
+    assert p.profile == ColumnProfile.INFRAESTRUCTURA and p.skipped == []
+    assert len(p.actions) == 166 and sum(a.needs_due for a in p.actions) == 164
+    assert Counter(a.priority for a in p.actions) == {"alta": 96, "media": 55, "baja": 15}
+    assert Counter(a.status for a in p.actions) == {
+        Status.PENDIENTE: 151,
+        Status.COMPLETADA: 12,
+        Status.EN_PROGRESO: 3,  # "En Proceso" y "Atrasado" (condición, no estado)
+    }
+    assert all(a.district and a.farm and a.category and a.responsible_raw for a in p.actions)
+    assert len(p.unresolved_responsibles) == 2  # áreas, no personas: se resuelven con alias
+    seqs, warnings = assign_sequence([a.seq for a in p.actions])
+    assert len(set(seqs)) == 166 and len(warnings) == 1  # una fila sin N°: a continuación del mayor
+    r = apply_priority_dates(
+        p.actions,
+        today=date(2026, 11, 25),
+        plan_end=date(2027, 1, 22),
+        days_by_priority={"alta": 30, "media": 60, "baja": 90},
+    )
+    assert (r.calculated, r.own_after_end) == (164, 0)
+    assert all(a.due_date <= date(2027, 1, 22) for a in p.actions if a.needs_due)
