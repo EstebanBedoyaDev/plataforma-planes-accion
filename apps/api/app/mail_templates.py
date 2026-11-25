@@ -127,6 +127,13 @@ class Digest:
         return len(self.lines) + len(self.departments) + (1 if self.plant else 0)
 
 
+MAX_LISTED = 20  # acciones por lista en un correo (planes grandes, fase 8); el resto: "y N más en la plataforma"
+
+
+def more_text(hidden: int) -> str:
+    return f"y {hidden} más en la plataforma"
+
+
 def subject(n: int) -> str:
     return "Planes de acción: 1 aviso nuevo" if n == 1 else f"Planes de acción: {n} avisos nuevos"
 
@@ -151,18 +158,23 @@ def _line_text(x: ActionLine) -> list[str]:
 def _listed_text(items: Sequence[ListedAction]) -> list[str]:
     if not items:
         return ["  (ninguna)"]
-    return [
+    out = [
         f"  - {i.plan_title} · N.º {i.seq} · {fmt_date(i.due_date)} · {i.responsible or 'Sin responsable'}"
-        for i in items
+        for i in items[:MAX_LISTED]
     ]
+    if len(items) > MAX_LISTED:
+        out.append(f"  … {more_text(len(items) - MAX_LISTED)}")
+    return out
 
 
 def _text(d: Digest) -> str:
     out = ["Hola:", "", "Estos son tus avisos nuevos de la Plataforma de Planes de Acción.", ""]
     if d.lines:
         out.append("ACCIONES")
-        for x in d.lines:
+        for x in d.lines[:MAX_LISTED]:
             out += _line_text(x)
+        if len(d.lines) > MAX_LISTED:
+            out.append(f"… {more_text(len(d.lines) - MAX_LISTED)}")
         out.append("")
     for s in d.departments:
         out += [
@@ -221,18 +233,20 @@ def _listed_html(title: str, items: Sequence[ListedAction]) -> str:
     rows = "".join(
         f"<tr><td {TD}>{escape(i.plan_title)}</td><td {TD}>{_a(i.link, str(i.seq))}</td>"
         f"<td {TD}>{fmt_date(i.due_date)}</td><td {TD}>{escape(i.responsible or 'Sin responsable')}</td></tr>"
-        for i in items
+        for i in items[:MAX_LISTED]
     )
+    more = f"<p>… {escape(more_text(len(items) - MAX_LISTED))}</p>" if len(items) > MAX_LISTED else ""
     return (
         f'{head}<table style="border-collapse:collapse"><tr><th {TH}>Plan</th><th {TH}>N.º</th>'
-        f"<th {TH}>Fecha límite</th><th {TH}>Responsable</th></tr>{rows}</table>"
+        f"<th {TH}>Fecha límite</th><th {TH}>Responsable</th></tr>{rows}</table>{more}"
     )
 
 
 def _html(d: Digest) -> str:
     out = ["<p>Hola:</p><p>Estos son tus avisos nuevos de la Plataforma de Planes de Acción.</p>"]
     if d.lines:
-        out.append("<h3>Acciones</h3><ul>" + "".join(_line_html(x) for x in d.lines) + "</ul>")
+        more = f"<p>… {escape(more_text(len(d.lines) - MAX_LISTED))}</p>" if len(d.lines) > MAX_LISTED else ""
+        out.append("<h3>Acciones</h3><ul>" + "".join(_line_html(x) for x in d.lines[:MAX_LISTED]) + "</ul>" + more)
     for s in d.departments:
         out.append(
             f"<h3>Resumen semanal · {escape(s.department)}</h3>"

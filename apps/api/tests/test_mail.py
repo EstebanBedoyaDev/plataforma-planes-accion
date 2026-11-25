@@ -124,6 +124,22 @@ def test_summaries_render_department_and_plant():
     assert "Responsable Uno" in html and "Sin responsable" in html
 
 
+def test_long_lists_show_at_most_20_and_how_many_more():
+    """Planes grandes (fase 8, ~165 acciones): cada lista muestra como máximo 20 y luego "y N más en la plataforma"."""
+    listed = [
+        ListedAction("Plan Infra", n, date(2026, 10, 1), None, f"http://x/planes/1?accion={n}") for n in range(1, 31)
+    ]
+    dept = DepartmentSummary("Infra", 0.5, vencidas=listed, por_vencer=listed[:20], en_revision=0, link="http://x/i")
+    lines = [_line(seq=n, link=f"http://x/planes/3?accion={n}") for n in range(1, 26)]
+    text, html = _parts(render_digest(Digest(lines=lines, departments=[dept]), sender=SENDER, to=TO))
+    for part in (text, html):
+        assert "y 10 más en la plataforma" in part  # vencidas: 30 - 20
+        assert "y 5 más en la plataforma" in part  # avisos de acciones: 25 - 20
+        assert part.count("más en la plataforma") == 2  # por vencer (20) no se corta
+        assert "accion=20" in part and "accion=21" not in part
+    assert "Vencidas (30)" in text  # el total se sigue mostrando
+
+
 def test_test_message_has_no_platform_data():
     msg = render_test(sender=SENDER, to=TO)
     text, _ = _parts(msg)

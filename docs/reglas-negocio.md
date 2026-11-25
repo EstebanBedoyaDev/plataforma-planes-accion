@@ -269,6 +269,27 @@ solo para mostrar.
   con su umbral). Un admin sin membresías recibe una lista vacía.
 - **Avance esperado** = tiempo transcurrido entre inicio y vencimiento (idéntico a la columna K del Excel).
 
+### 4.1 Tableros (fase 8, decidido por el cliente 2026-11-25: para todos los departamentos)
+Solo lectura, calculados en el servidor en cada respuesta con "hoy" de la planta (`app/domain/dashboard.py`,
+`app/services/dashboards.py`); nada se guarda y no dejan `audit_log`.
+- **Por plan** (`GET /api/v1/plans/{id}/tablero`, quien ve el plan): totales por estado y por condición, indicadores
+  (cumplimiento a la fecha, avance), conteo regresivo, desgloses por prioridad, categoría, distrito y finca (cantidad,
+  completadas y % de avance; canceladas fuera) y la **curva semanal** acumulada de cumplidas frente a planeadas.
+- **Por departamento y de planta** (`GET /api/v1/tablero[?departamento_id=]`): lo mismo con las acciones de los
+  planes **activos**, más una fila por departamento. Sin departamento = planta, solo para quien ve todos los
+  departamentos (coordinador de planta y gerencia; si no, 403); un departamento que el actor no ve, 404. Incluye la
+  lista de acciones del grupo filtrado (máx. 50, por fecha límite) para la lista al hacer clic en un gráfico.
+- **Filtros:** distrito, finca, categoría, prioridad y condición; se aplican después de la visibilidad (nunca la
+  amplían). Las opciones de cada filtro salen de lo que el actor ve, antes de filtrar.
+- **Conteo regresivo:** días hasta la fecha de finalización del plan (§2.3); si el plan no la tiene, hasta la fecha
+  límite más lejana de sus acciones abiertas. En departamento y planta, la fecha de finalización **más próxima** de
+  los planes activos. Es **urgente** (la web lo muestra en rojo, siempre con el número) cuando faltan ≤ días de aviso
+  del departamento (§3; en la planta, 15).
+- **Curva semanal** (semanas ISO, lunes a domingo, desde el inicio del plan hasta la fecha meta; máx. 104 semanas):
+  **planeadas** acumuladas por `original_due_date` (línea base fija: una reprogramación se ve como atraso, decidido
+  2026-11-25) y **cumplidas** acumuladas por `completed_at` (las completadas importadas sin fecha de cierre cuentan
+  desde la primera semana). Las semanas futuras no tienen cumplidas.
+
 ## 5. Avisos por correo y en la app (decidido, 2026-11-19, fase 7)
 Todo aviso aparece en la **campana** de la app y además sale por **correo**. Nunca se avisa a quien hizo el cambio,
 ni a usuarios inactivos, sin correo o con la invitación sin aceptar (`can_receive` en `app/domain/alerts.py`).
@@ -316,6 +337,9 @@ El job vuelve a comprobar cada aviso; si ya no aplica se marca `descartado` (no 
 - **Un solo correo por persona y envío**, agrupando todo lo nuevo. **Tope diario** configurable
   (`ALERTS_DAILY_CAP`, 400 por defecto; Gmail personal permite 500): al alcanzarlo, lo demás queda pendiente para el
   día siguiente y el job lo informa.
+- **Listas largas (fase 8):** cada lista de un correo (avisos de acciones, vencidas y por vencer de un resumen)
+  muestra como máximo **20** acciones y luego "y N más en la plataforma" (`MAX_LISTED` en `app/mail_templates.py`);
+  el total se sigue mostrando.
 - **Contenido mínimo**: nunca el texto de la acción, del hallazgo, de la evidencia ni de los comentarios (pueden
   traer datos de salud o maternidad). Sí: departamento, título del plan, N.º, fecha límite (dd/mm/aaaa), condición y
   el enlace `PUBLIC_URL/planes/:id?accion=:id`. Texto plano y HTML simple en español; todo dato de usuario escapado
