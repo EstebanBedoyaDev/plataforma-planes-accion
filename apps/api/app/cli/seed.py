@@ -214,6 +214,7 @@ SPECS: dict[str, list[Spec]] = {
 }
 
 PLAN_START_DAYS_AGO = 60
+PLAN_END_IN_DAYS = 120  # fecha de finalización de los planes ficticios (fase 8)
 
 
 def _fake_evidence(db: Session, action: Action, uploader: User) -> None:
@@ -286,7 +287,12 @@ def run(db: Session, password: str, today: date) -> dict[str, int]:
     n_actions = 0
     for code, specs in SPECS.items():
         plan = plans.create(
-            db, titular, department_id=depts[code].id, title=f"Plan de acción {code} (prueba)", start_date=start
+            db,
+            titular,
+            department_id=depts[code].id,
+            title=f"Plan de acción {code} (prueba)",
+            start_date=start,
+            end_date=today + timedelta(days=PLAN_END_IN_DAYS),
         )
         for spec in specs:
             responsible = responsibles[code][spec.responsible]

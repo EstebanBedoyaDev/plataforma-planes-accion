@@ -56,12 +56,17 @@ FIELDS = (
     "expected_evidence",
     "finding_type",
     "priority",
+    "district",
+    "farm",
+    "category",
     "start_date",
     "due_date",
     "responsible_id",
 )
 FINDING_TYPES = ("nc_mayor", "nc_menor", "observacion", "nc_interna", "mejora")
 PRIORITIES = ("alta", "media", "baja")
+GROUPING_MAX = 100  # distrito, finca y categoría (String(100))
+GROUPING_LABELS = {"district": "El distrito", "farm": "La finca", "category": "La categoría"}
 NOT_FOUND = "Acción no encontrada"
 # Reactivar y reabrir: vuelven a abrir la acción, con su responsable revalidado
 REVIVE = {(Status.CANCELADA, Status.PENDIENTE), (Status.COMPLETADA, Status.EN_PROGRESO)}
@@ -76,6 +81,11 @@ def _clean(field: str, value: object) -> object:
         return text
     if field in ("finding", "expected_evidence"):
         return (str(value).strip() or None) if value is not None else None
+    if field in GROUPING_LABELS:
+        text = " ".join(str(value).split()) if value is not None else ""
+        if len(text) > GROUPING_MAX:
+            raise Invalid(f"{GROUPING_LABELS[field]} admite como máximo {GROUPING_MAX} caracteres")
+        return text or None
     if field == "finding_type" and value is not None and value not in FINDING_TYPES:
         raise Invalid("Tipo de hallazgo no válido")
     if field == "priority" and value not in PRIORITIES:
@@ -292,6 +302,9 @@ def create(
     priority: str = "media",
     start_date: date | None = None,
     responsible_id: int | None = None,
+    district: str | None = None,
+    farm: str | None = None,
+    category: str | None = None,
 ) -> Action:
     """`due_date` o `months` (atajo +1/+2/+3), exactamente uno. Con commit.
 
@@ -322,6 +335,9 @@ def create(
             "expected_evidence": expected_evidence,
             "finding_type": finding_type,
             "priority": priority,
+            "district": district,
+            "farm": farm,
+            "category": category,
             "start_date": start_date,
             "due_date": due_date,
             "responsible_id": responsible_id,

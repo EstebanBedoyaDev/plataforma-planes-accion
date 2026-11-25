@@ -27,6 +27,11 @@ Una fila del Excel actual. Campos separados (en Excel se mezclaban según el dep
 Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora), cláusula de la norma
 (p. ej. RSPO P&C 2018 · 6.2.2), prioridad, avance manual.
 
+**Agrupadores (fase 8):** `distrito`, `finca` y `categoria`, opcionales, texto corto (máx. 100 caracteres; se
+quitan los espacios sobrantes; vacío = sin dato). Vienen del formato de Infraestructura (§9) y alimentan los
+tableros (§4). El formulario sugiere los valores ya usados en el departamento (`GET /plans/{id}/sugerencias`, para
+quien crea o edita acciones del plan) y se editan como el resto de campos (con diff en `audit_log`).
+
 ### 1.1 Plazo
 - El plazo es **variable por acción** (normalmente de 1 a 3 meses); no hay un plazo fijo por departamento ni por
   tipo de hallazgo (los plazos RSPO de §6 son solo referencia).
@@ -155,6 +160,11 @@ Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora
   suya. "Mis acciones" son las abiertas de las que es responsable, en planes activos.
 
 ### 2.3 Estado del plan
+- **Fecha de finalización (`end_date`, API `fecha_fin`, fase 8):** obligatoria en todo plan nuevo (formulario e
+  importador), editable por quien gestiona planes (con diff en `audit_log`); se cambia pero no se vacía y no puede
+  ser anterior a la fecha de inicio. Los planes anteriores a la fase 8 pueden seguir sin ella. Es la meta del conteo
+  regresivo de los tableros (§4). Una acción con fecha límite posterior se **puede guardar**: la API la marca
+  (`pasa_fin_plan`) y el formulario y la vista previa del importador lo advierten.
 `borrador → activo → cerrado`, y `cerrado → activo` (reapertura). Nada vuelve a `borrador`; cualquier otro cambio
 se rechaza. Lo cambia solo un coordinador de planta (`app/domain/plans.py`, `app/services/plans.py`).
 - **Cerrar** exige que todas sus acciones estén completadas o canceladas; si no, el error (409) las lista.

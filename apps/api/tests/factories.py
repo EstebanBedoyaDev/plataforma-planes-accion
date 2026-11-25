@@ -45,8 +45,11 @@ def user(
     return u
 
 
-def plan(db: Session, department: Department, *, status: str = "activo") -> Plan:
-    p = Plan(department_id=department.id, title=f"Plan {department.code}", start_date=AS_OF, status=status)
+def plan(db: Session, department: Department, *, status: str = "activo", end_date: date | None = None) -> Plan:
+    """`end_date` None = plan anterior a la fase 8 (sin fecha de finalización)."""
+    p = Plan(
+        department_id=department.id, title=f"Plan {department.code}", start_date=AS_OF, end_date=end_date, status=status
+    )
     db.add(p)
     db.commit()
     return p

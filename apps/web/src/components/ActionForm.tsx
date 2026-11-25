@@ -1,4 +1,4 @@
-import { Alert, Button, Group, Select, SimpleGrid, Stack, Text, Textarea, TextInput } from '@mantine/core'
+import { Alert, Autocomplete, Button, Group, Select, SimpleGrid, Stack, Text, Textarea, TextInput } from '@mantine/core'
 import { type FormEvent, useState } from 'react'
 
 import { ApiError } from '../api'
@@ -12,6 +12,7 @@ import {
   suggestDueDate,
   useCreateAction,
   usePossibleResponsibles,
+  useSuggestions,
   useUpdateAction,
 } from '../plans'
 import { ErrorAlert } from './ConflictDetails'
@@ -25,6 +26,9 @@ interface FormState {
   evidencia_esperada: string
   tipo_hallazgo: string
   prioridad: string
+  distrito: string
+  finca: string
+  categoria: string
   fecha_inicio: string
   responsable_id: string
   fecha_limite: string
@@ -38,6 +42,9 @@ function initial(a: Action | null): FormState {
     evidencia_esperada: a?.evidencia_esperada ?? '',
     tipo_hallazgo: a?.tipo_hallazgo ?? '',
     prioridad: a?.prioridad ?? 'media',
+    distrito: a?.distrito ?? '',
+    finca: a?.finca ?? '',
+    categoria: a?.categoria ?? '',
     fecha_inicio: a?.fecha_inicio ?? '',
     responsable_id: a?.responsable ? String(a.responsable.id) : '',
     fecha_limite: a?.fecha_limite ?? '',
@@ -52,6 +59,9 @@ function toInput(f: FormState): ActionInput {
     evidencia_esperada: f.evidencia_esperada.trim() || null,
     tipo_hallazgo: (f.tipo_hallazgo || null) as FindingType | null,
     prioridad: f.prioridad as Priority,
+    distrito: f.distrito.trim() || null,
+    finca: f.finca.trim() || null,
+    categoria: f.categoria.trim() || null,
     fecha_inicio: f.fecha_inicio || null,
     responsable_id: f.responsable_id ? Number(f.responsable_id) : null,
     fecha_limite: f.fecha_limite,
@@ -63,24 +73,30 @@ export function ActionForm({
   planId,
   action,
   responsibleRequired = false,
+  planEnd = null,
   onDone,
 }: {
   planId: number
   action: Action | null
   /** `responsable_obligatorio` del plan (lo calcula la API); solo aplica al crear. */
   responsibleRequired?: boolean
+  /** Fecha de finalización del plan (AAAA-MM-DD): una fecha límite posterior se guarda, pero se advierte. */
+  planEnd?: string | null
   onDone: () => void
 }) {
   const create = useCreateAction()
   const update = useUpdateAction()
   const mutation = action ? update : create
   const responsibles = usePossibleResponsibles(planId, true)
+  const suggestions = useSuggestions(planId, true)
   const [form, setForm] = useState(() => initial(action))
   const [shortcut, setShortcut] = useState<{ loading: number | null; error: unknown }>({ loading: null, error: null })
   const errors = fieldErrors(mutation.error)
   const set = (patch: Partial<FormState>) => setForm((f) => ({ ...f, ...patch }))
 
   const dueChanged = action !== null && form.fecha_limite !== action.fecha_limite
+  // Fechas AAAA-MM-DD: el orden de texto es el orden de fechas
+  const pastPlanEnd = planEnd !== null && form.fecha_limite !== '' && form.fecha_limite > planEnd
   const canPickResponsible = action === null || action.responsable_editable
   const mustPickResponsible = action === null && responsibleRequired
 
@@ -184,6 +200,32 @@ export function ActionForm({
             onChange={(v) => set({ prioridad: v ?? 'media' })}
           />
         </SimpleGrid>
+        <SimpleGrid cols={{ base: 1, xs: 3 }}>
+          <Autocomplete
+            label="Distrito"
+            maxLength={100}
+            data={suggestions.data?.distritos ?? []}
+            value={form.distrito}
+            error={errors.distrito}
+            onChange={(v) => set({ distrito: v })}
+          />
+          <Autocomplete
+            label="Finca"
+            maxLength={100}
+            data={suggestions.data?.fincas ?? []}
+            value={form.finca}
+            error={errors.finca}
+            onChange={(v) => set({ finca: v })}
+          />
+          <Autocomplete
+            label="Categoría"
+            maxLength={100}
+            data={suggestions.data?.categorias ?? []}
+            value={form.categoria}
+            error={errors.categoria}
+            onChange={(v) => set({ categoria: v })}
+          />
+        </SimpleGrid>
         <Select
           label="Responsable"
           placeholder={mustPickResponsible ? 'Elige al responsable' : 'Sin asignar'}
@@ -233,6 +275,14 @@ export function ActionForm({
               </Button>
             ))}
           </Group>
+          {pastPlanEnd && planEnd && (
+            <Alert color="yellow" variant="light" p="xs">
+              <Text size="sm">
+                La fecha límite es posterior a la finalización del plan ({formatDate(planEnd)}). Se puede guardar
+                así, pero la acción terminaría fuera del plan.
+              </Text>
+            </Alert>
+          )}
           {shortcut.error instanceof ApiError && (
             <Text size="xs" c="red">
               {shortcut.error.message}

@@ -176,6 +176,9 @@ class Plan(TimestampMixin, Base):
     audit_id: Mapped[int | None] = mapped_column(ForeignKey("audits.id"))
     title: Mapped[str] = mapped_column(String(255))
     start_date: Mapped[date] = mapped_column(Date)
+    # Fecha de finalización (meta del conteo regresivo, fase 8). Obligatoria en planes nuevos; NULL solo en los
+    # anteriores a la fase 8 (el conteo usa entonces la fecha límite más lejana de sus acciones abiertas).
+    end_date: Mapped[date | None] = mapped_column(Date)
     status: Mapped[str] = mapped_column(Enum("borrador", "activo", "cerrado", name="plan_status"), default="activo")
     department: Mapped[Department] = relationship()  # solo ORM (sin cambio de esquema)
     actions: Mapped[list[Action]] = relationship(back_populates="plan", order_by="Action.seq")
@@ -201,6 +204,10 @@ class Action(TimestampMixin, Base):
 
     responsible_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)
     priority: Mapped[str] = mapped_column(Enum("alta", "media", "baja", name="priority"), default="media")
+    # Agrupadores opcionales (formato de Infraestructura, tableros): texto corto, sin espacios sobrantes.
+    district: Mapped[str | None] = mapped_column(String(100))
+    farm: Mapped[str | None] = mapped_column(String(100))
+    category: Mapped[str | None] = mapped_column(String(100))
     start_date: Mapped[date | None] = mapped_column(Date)
     due_date: Mapped[date] = mapped_column(Date)
     original_due_date: Mapped[date] = mapped_column(Date)  # para medir reprogramaciones

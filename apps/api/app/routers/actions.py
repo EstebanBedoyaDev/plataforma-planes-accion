@@ -31,12 +31,24 @@ API_FIELDS = {
     "evidencia_esperada": "expected_evidence",
     "tipo_hallazgo": "finding_type",
     "prioridad": "priority",
+    "distrito": "district",
+    "finca": "farm",
+    "categoria": "category",
     "fecha_inicio": "start_date",
     "fecha_limite": "due_date",
     "responsable_id": "responsible_id",
 }
 # Campos que aceptan null (vaciarlos); en los demás null se ignora
-NULLABLE = {"hallazgo", "evidencia_esperada", "tipo_hallazgo", "fecha_inicio", "responsable_id"}
+NULLABLE = {
+    "hallazgo",
+    "evidencia_esperada",
+    "tipo_hallazgo",
+    "distrito",
+    "finca",
+    "categoria",
+    "fecha_inicio",
+    "responsable_id",
+}
 
 
 MIME_LABELS = {mime: LABELS[kind] for kind, mime in MIME.items()}
@@ -116,10 +128,14 @@ class ActionOut(BaseModel):
     evidencia_esperada: str | None
     tipo_hallazgo: str | None
     prioridad: str
+    distrito: str | None
+    finca: str | None
+    categoria: str | None
     responsable: PersonOut | None
     fecha_inicio: date | None
     fecha_limite: date
     fecha_limite_original: date
+    pasa_fin_plan: bool  # fecha límite posterior a la fecha de finalización del plan (se guarda; la web lo advierte)
     estado: str
     avance: int | None
     fecha_envio: date | None
@@ -147,10 +163,14 @@ class ActionOut(BaseModel):
             evidencia_esperada=a.expected_evidence,
             tipo_hallazgo=a.finding_type,
             prioridad=a.priority,
+            distrito=a.district,
+            finca=a.farm,
+            categoria=a.category,
             responsable=PersonOut(id=a.responsible.id, nombre=a.responsible.full_name) if a.responsible else None,
             fecha_inicio=a.start_date,
             fecha_limite=a.due_date,
             fecha_limite_original=a.original_due_date,
+            pasa_fin_plan=a.plan.end_date is not None and a.due_date > a.plan.end_date,
             estado=a.status,
             avance=a.progress_pct,
             fecha_envio=a.submitted_at,
@@ -210,6 +230,9 @@ class ActionIn(BaseModel):
     evidencia_esperada: str | None = Field(None, max_length=5000)
     tipo_hallazgo: FindingType | None = None
     prioridad: Priority = "media"
+    distrito: str | None = Field(None, max_length=200)  # el servicio colapsa espacios y limita a 100
+    finca: str | None = Field(None, max_length=200)
+    categoria: str | None = Field(None, max_length=200)
     responsable_id: int | None = None
     fecha_inicio: date | None = None
     fecha_limite: date | None = None
@@ -230,6 +253,9 @@ class ActionPatch(BaseModel):
     evidencia_esperada: str | None = Field(None, max_length=5000)
     tipo_hallazgo: FindingType | None = None
     prioridad: Priority | None = None
+    distrito: str | None = Field(None, max_length=200)  # el servicio colapsa espacios y limita a 100
+    finca: str | None = Field(None, max_length=200)
+    categoria: str | None = Field(None, max_length=200)
     responsable_id: int | None = None
     fecha_inicio: date | None = None
     fecha_limite: date | None = None
@@ -300,6 +326,9 @@ def create_action(
         expected_evidence=body.evidencia_esperada,
         finding_type=body.tipo_hallazgo,
         priority=body.prioridad,
+        district=body.distrito,
+        farm=body.finca,
+        category=body.categoria,
         start_date=body.fecha_inicio,
         responsible_id=body.responsable_id,
     )

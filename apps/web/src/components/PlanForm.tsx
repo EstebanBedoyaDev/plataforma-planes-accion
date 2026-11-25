@@ -6,7 +6,10 @@ import { fieldErrors } from '../fieldErrors'
 import { type Plan, useCreatePlan, useUpdatePlan } from '../plans'
 import { ErrorAlert } from './ConflictDetails'
 
-/** Alta (departamento, título, fecha de inicio, borrador o activo) o edición (título y fecha de inicio). */
+/**
+ * Alta (departamento, título, fechas de inicio y de finalización, borrador o activo) o edición (título y fechas).
+ * La fecha de finalización es obligatoria en todo plan nuevo; una vez puesta no se vacía.
+ */
 export function PlanForm({ plan, onDone }: { plan: Plan | null; onDone: (plan: Plan) => void }) {
   const create = useCreatePlan()
   const update = useUpdatePlan()
@@ -16,6 +19,7 @@ export function PlanForm({ plan, onDone }: { plan: Plan | null; onDone: (plan: P
     departamento_id: plan ? String(plan.departamento_id) : '',
     titulo: plan?.titulo ?? '',
     fecha_inicio: plan?.fecha_inicio ?? '',
+    fecha_fin: plan?.fecha_fin ?? '',
     estado: 'activo' as 'borrador' | 'activo',
   })
   const errors = fieldErrors(mutation.error)
@@ -23,13 +27,22 @@ export function PlanForm({ plan, onDone }: { plan: Plan | null; onDone: (plan: P
   function onSubmit(e: FormEvent) {
     e.preventDefault()
     if (plan) {
-      update.mutate({ id: plan.id, titulo: form.titulo.trim(), fecha_inicio: form.fecha_inicio }, { onSuccess: onDone })
+      update.mutate(
+        {
+          id: plan.id,
+          titulo: form.titulo.trim(),
+          fecha_inicio: form.fecha_inicio,
+          ...(form.fecha_fin ? { fecha_fin: form.fecha_fin } : {}),
+        },
+        { onSuccess: onDone },
+      )
     } else {
       create.mutate(
         {
           departamento_id: Number(form.departamento_id),
           titulo: form.titulo.trim(),
           fecha_inicio: form.fecha_inicio,
+          fecha_fin: form.fecha_fin,
           estado: form.estado,
         },
         { onSuccess: onDone },
@@ -40,7 +53,10 @@ export function PlanForm({ plan, onDone }: { plan: Plan | null; onDone: (plan: P
   const options = (departments.data ?? [])
     .filter((d) => d.activo)
     .map((d) => ({ value: String(d.id), label: `${d.codigo} · ${d.nombre}` }))
-  const complete = form.titulo.trim() && form.fecha_inicio && (plan || form.departamento_id)
+  // Planes anteriores a la fase 8 pueden seguir sin fecha de finalización; los nuevos la exigen
+  const endRequired = plan === null || plan.fecha_fin !== null
+  const complete =
+    form.titulo.trim() && form.fecha_inicio && (!endRequired || form.fecha_fin) && (plan || form.departamento_id)
 
   return (
     <form onSubmit={onSubmit} noValidate>
@@ -76,6 +92,16 @@ export function PlanForm({ plan, onDone }: { plan: Plan | null; onDone: (plan: P
           value={form.fecha_inicio}
           error={errors.fecha_inicio}
           onChange={(e) => setForm({ ...form, fecha_inicio: e.currentTarget.value })}
+        />
+        <TextInput
+          type="date"
+          label="Fecha de finalización"
+          description="Meta del plan: el tablero cuenta los días que faltan hasta esta fecha"
+          required={endRequired}
+          min={form.fecha_inicio || undefined}
+          value={form.fecha_fin}
+          error={errors.fecha_fin}
+          onChange={(e) => setForm({ ...form, fecha_fin: e.currentTarget.value })}
         />
         {!plan && (
           <Stack gap={4}>

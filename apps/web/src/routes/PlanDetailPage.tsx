@@ -104,7 +104,9 @@ export function PlanDetailPage() {
             <PlanStatusBadge estado={p.estado} />
           </Group>
           <Text size="sm" c="dimmed">
-            {p.departamento.nombre} · desde {formatDate(p.fecha_inicio)} · {p.acciones.length}{' '}
+            {p.departamento.nombre} · desde {formatDate(p.fecha_inicio)}
+            {p.fecha_fin ? ` · finaliza ${formatDate(p.fecha_fin)}` : ' · sin fecha de finalización'} ·{' '}
+            {p.acciones.length}{' '}
             {p.acciones.length === 1 ? 'acción' : 'acciones'}
           </Text>
         </Stack>
@@ -218,6 +220,7 @@ export function PlanDetailPage() {
             planId={p.id}
             action={editing === 'new' ? null : edited}
             responsibleRequired={p.responsable_obligatorio}
+            planEnd={p.fecha_fin}
             onDone={() => setEditing(null)}
           />
         )}
