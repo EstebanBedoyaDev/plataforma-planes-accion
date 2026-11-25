@@ -133,5 +133,5 @@ textos en español · si cambió una regla, actualizado `docs/reglas-negocio.md`
 - Historias que tocan modelo, permisos o importador: empezar en **plan mode** y aprobar el plan antes de editar.
 - `/feature <historia>`, `/import-check <archivo>`, `/sprint-demo` en `.claude/commands/`.
 - Antes de cada PR, pedir revisión al subagente `domain-reviewer` (`.claude/agents/`).
-- Ramas `feat/f<fase>-<slug>` (8 fases; fase N = antiguo sprint N−1, ver `docs/plan-trabajo.md`), PRs pequeños,
+- Ramas `feat/f<fase>-<slug>` (9 fases; fase N = antiguo sprint N−1, ver `docs/plan-trabajo.md`), PRs pequeños,
   squash merge. Cada fase se cierra con el tag `fase-N`.

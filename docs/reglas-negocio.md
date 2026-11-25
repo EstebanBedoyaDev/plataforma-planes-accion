@@ -1,10 +1,12 @@
 # Reglas de negocio
 
-Estado: **v0.8** (v0.2: decisiones de la reunión con el cliente; v0.3: decisiones de diseño que cierran los
+Estado: **v0.9** (v0.2: decisiones de la reunión con el cliente; v0.3: decisiones de diseño que cierran los
 pendientes de v0.2; ambas registradas el 2026-10-15; v0.4: el cliente decide quién crea acciones y el nombre
 visible "Aprobador", 2026-11-10; v0.5: umbral de "por vencer" e indicadores, 2026-11-11; v0.6: evidencias y archivo original, 2026-11-15; v0.7: gerencia abre las evidencias, conservación y tipos confirmados por el
-cliente, y vistas de solo lectura de la fase 6 (§10), 2026-11-16; v0.8: avisos por correo y en la app (§5), 2026-11-19). El proyecto se organiza
-en **8 fases** (fase N = antiguo sprint N−1; las referencias "S1"… de este documento son históricas). Los puntos marcados ❓ siguen abiertos; los marcados
+cliente, y vistas de solo lectura de la fase 6 (§10), 2026-11-16; v0.8: avisos por correo y en la app (§5), 2026-11-19; v0.9: el jefe puede ser responsable de sus acciones, campos
+distrito/finca/categoría, fecha de finalización del plan, tableros y formato de Infraestructura del importador,
+2026-11-24/25). El proyecto se organiza
+en **9 fases** (fase 9 = exportar, despliegue, datos reales y piloto) (fase N = antiguo sprint N−1; las referencias "S1"… de este documento son históricas). Los puntos marcados ❓ siguen abiertos; los marcados
 **PENDIENTE** los debe decidir el cliente: no se implementa una solución propia (como mucho, la propuesta por
 defecto o el valor provisional que se indique). La numeración de secciones se conserva porque el código cita `§8`.
 
@@ -44,7 +46,7 @@ Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora
 | **Coordinador de planta** (`global_role`; en la interfaz, **"Aprobador"**) | todos los departamentos | crea planes, importa, crea y edita acciones, las asigna a responsables y es el **único** rol que aprueba, rechaza, cancela, reabre o reactiva acciones |
 | Gerencia (`global_role`) | todos los departamentos | consulta en lectura de todos los departamentos y **abre las evidencias** (archivo, nombre, quién la subió y comentario de revisión, igual que el jefe; decidido por el cliente, 2026-11-16, §2.4) |
 | Administrador (`global_role`) | sistema; ve planes solo de los departamentos donde tiene membresía | gestiona usuarios, departamentos y configuración; **no** aprueba, rechaza, cancela, reabre ni reactiva acciones |
-| Jefe de departamento (rol por departamento) | su departamento | ve el avance de su departamento y **crea acciones** en sus planes (fija la fecha límite y el responsable, obligatorio, al crear); después no las edita ni cambia su fecha |
+| Jefe de departamento (rol por departamento) | su departamento | ve el avance de su departamento y **crea acciones** en sus planes (fija la fecha límite y el responsable, obligatorio, al crear; puede elegirse **a sí mismo**); después no las edita ni cambia su fecha |
 | Consulta (rol por departamento) | su departamento | solo lectura |
 | Responsable (rol por departamento) | su departamento | miembro operativo; como cualquier usuario activo del departamento (salvo un admin), puede tener acciones de ese departamento |
 
@@ -103,8 +105,11 @@ Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora
     `must_assign_responsible_on_create` (quien no puede editar la acción después); la API la entrega en cada plan
     como `responsable_obligatorio` y el formulario marca el campo con ese dato. Después, editar la acción (textos, prioridad, responsable) y cambiar la fecha límite con motivo siguen siendo
     solo del coordinador de planta (`can_edit_action` no cambia).
-  - **Nadie se asigna una acción a sí mismo**, tampoco el jefe. La lista de responsables posibles la ve quien
-    puede crear acciones en ese plan y no lo incluye a él.
+  - **Nadie se asigna una acción a sí mismo, salvo el jefe** (decidido por el cliente, 2026-11-24): al crear una
+    acción en un plan de su departamento, el jefe puede elegirse como responsable (`can_self_assign`). Para todos los
+    demás (también el coordinador de planta, cuyas acciones gestiona otro) sigue prohibido. La lista de responsables
+    posibles la ve quien puede crear acciones en ese plan; incluye al jefe y a nadie más de quien la pide. La regla 2
+    no cambia: el jefe-responsable sube la evidencia y la envía a revisión; aprueba un aprobador distinto (§2.2).
   - **Planes e importación:** solo el coordinador de planta (`can_manage_plans`).
 
 ### 2.2 Estado (lo registra una persona)
@@ -200,7 +205,7 @@ se rechaza. Lo cambia solo un coordinador de planta (`app/domain/plans.py`, `app
   endpoint autorizado (`attachment`, `nosniff`, `no-store`).
 - **Conservación (decidido por el cliente, 2026-11-16):** las evidencias y los archivos originales del importador
   **no se borran nunca**: sin plazo ni borrado automático. La única excepción sigue siendo **Retirar** una evidencia
-  pendiente que aún no se envió a revisión (arriba). Consecuencia para el despliegue (fase 8): el almacenamiento solo
+  pendiente que aún no se envió a revisión (arriba). Consecuencia para el despliegue (fase 9): el almacenamiento solo
   crece; hay que dimensionar el disco y los respaldos.
 
 ## 3. Condición (la calcula el sistema, no se guarda)
@@ -353,7 +358,7 @@ El job vuelve a comprobar cada aviso; si ya no aplica se marca `descartado` (no 
 - El detalle de cada aviso (destinatario, tipo, estado del correo, intentos, último código) queda en
   `notifications`. **Única excepción** a la regla 4: el estado de envío y de lectura de `notifications` no se
   audita; su rastro es la propia tabla.
-- **Pendiente (fase 8):** purgar avisos antiguos.
+- **Pendiente (fase 9):** purgar avisos antiguos.
 
 ## 6. Plazos RSPO (referencia para `finding_type`) ❓ confirmar con el organismo certificador
 - NC mayor en auditoría anual/recertificación: 90 días.
@@ -408,13 +413,13 @@ evidencia. No se usa en los planes actuales (son planes de cierre de hallazgos, 
 - **Alta por invitación** (admin y coordinadores de planta): el usuario nace sin contraseña y se genera un enlace
   personal de un solo uso que vence en **72 h**, donde la persona crea su contraseña (12+ caracteres). En BD se
   guarda solo el hash (sha256) del token; el enlace se devuelve una vez en la respuesta para copiarlo (el envío
-  por correo queda para la fase 8). El token va en el fragmento (`PUBLIC_URL/invitacion#token`) y se envía en el cuerpo
+  por correo queda para la fase 9). El token va en el fragmento (`PUBLIC_URL/invitacion#token`) y se envía en el cuerpo
   al aceptar, así no queda en logs de acceso. Emitir un enlace nuevo invalida el anterior; desactivar al usuario
   también. Cualquier fallo al aceptar da el mismo error genérico. `PUBLIC_URL` es obligatoria en producción.
 - Todo cambio de rol global, membresía o estado activo deja diff en `audit_log` y revoca todas las sesiones del
   usuario en la misma transacción (motivos `cambio_rol`, `cambio_departamentos`, `desactivacion`,
   `reactivacion`; al aceptar una invitación, `invitacion`).
-- **Pendiente (fase 8, despliegue):** job programado que purgue `login_attempts` con más de 90 días (guarda
+- **Pendiente (fase 9, despliegue):** job programado que purgue `login_attempts` con más de 90 días (guarda
   correo e IP, datos personales), `user_sessions` vencidas o revocadas y `login_locks` sin uso en la ventana.
 
 ## 9. Importador (permanente)
@@ -443,7 +448,7 @@ pantalla `/importar`).
   **rechaza** el archivo (422 en español): nunca se asume `accion_evidencia` por defecto.
 - **Lectura acotada del archivo subido:** máx. 10 MB, `.xlsx`/`.xlsm`. Las subidas a `/api/v1/imports` se rechazan
   por `Content-Length` (413, o 411 si falta) antes de recibir el cuerpo, incluso sin sesión; el proxy del despliegue
-  debe fijar además su propio tope de cuerpo (requisito de la fase 8). Desde la fase 5 **toda** petición con cuerpo
+  debe fijar además su propio tope de cuerpo (requisito de la fase 9). Desde la fase 5 **toda** petición con cuerpo
   tiene tope: 1 MB por defecto; el tope mayor solo en las dos subidas (importador y evidencias: máx. del archivo +
   512 KB); un cuerpo por trozos sin `Content-Length` → 411 (`app/main.py`). Bomba zip: más de 100 MB descomprimidos se
   rechaza antes de abrir el libro. XML con `defusedxml`; lectura en streaming

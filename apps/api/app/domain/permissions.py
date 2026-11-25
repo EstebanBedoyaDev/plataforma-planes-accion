@@ -8,7 +8,8 @@
   solo si tiene membresía en él (para soporte se le da "consulta", que queda en audit_log). No aprueba (ver
   workflow.py) ni puede ser responsable de acciones.
 - Roles de departamento (jefe, responsable, consulta): ven su departamento. El jefe además crea acciones en los
-  planes de su departamento (`can_create_action`), pero no las edita después.
+  planes de su departamento (`can_create_action`), pero no las edita después; al crearla puede elegirse a sí mismo
+  como responsable (`can_self_assign`).
 - Evidencias (§2.4): sube solo el responsable actual, con el plan activo y la acción pendiente o en progreso.
   Descargan (y ven el nombre del archivo) los coordinadores de planta, el responsable actual, quien la subió y el
   jefe del departamento, siempre que vean el departamento; el admin nunca. Los demás que ven el plan solo ven cuántas
@@ -85,6 +86,15 @@ def can_create_action(a: Actor, department_id: int) -> bool:
     if not a.active or a.global_role == GlobalRole.ADMIN:
         return False
     return is_plant_coordinator(a) or a.memberships.get(department_id) == DeptRole.JEFE
+
+
+def can_self_assign(a: Actor, department_id: int) -> bool:
+    """Elegirse a sí mismo como responsable al crear una acción: solo el jefe de ese departamento (decisión del
+    cliente, 2026-11-24). Para todos los demás sigue "nadie se asigna una acción a sí mismo"; el coordinador de
+    planta tampoco (sus acciones las gestiona otro). La aprobación sigue siendo de otro aprobador (workflow.py)."""
+    if not a.active or a.global_role == GlobalRole.ADMIN:
+        return False
+    return a.memberships.get(department_id) == DeptRole.JEFE
 
 
 def can_download_original_file(a: Actor) -> bool:

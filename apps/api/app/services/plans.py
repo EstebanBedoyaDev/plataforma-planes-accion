@@ -129,14 +129,17 @@ def available_targets(actor: User, plan: Plan) -> list[PlanStatus]:
 
 def possible_responsibles(db: Session, actor: User, plan_id: int) -> list[User]:
     """Usuarios que pueden ser responsables en el departamento del plan (`can_be_responsible`), sin el propio actor
-    (nadie se asigna una acción). Solo para quien puede crear acciones en ese plan (`can_create_action`)."""
+    (nadie se asigna una acción) salvo el jefe del departamento (`can_self_assign`, §2.1). Solo para quien puede
+    crear acciones en ese plan (`can_create_action`)."""
     plan = get(db, actor, plan_id)
-    if not p.can_create_action(actor_of(actor), plan.department_id):
+    a = actor_of(actor)
+    if not p.can_create_action(a, plan.department_id):
         raise Forbidden
-    return responsible_candidates(db, plan.department_id, exclude_user_id=actor.id)
+    exclude = None if p.can_self_assign(a, plan.department_id) else actor.id
+    return responsible_candidates(db, plan.department_id, exclude_user_id=exclude)
 
 
-def responsible_candidates(db: Session, department_id: int, *, exclude_user_id: int) -> list[User]:
+def responsible_candidates(db: Session, department_id: int, *, exclude_user_id: int | None) -> list[User]:
     """Quienes pueden ser responsables en el departamento (`can_be_responsible`), sin `exclude_user_id` (el actor:
     nadie se asigna una acción). Sin comprobar permisos: lo hace quien la llama."""
     # Prefiltro en SQL (coordinadores de planta o miembros del departamento); la regla la decide el dominio.
@@ -145,7 +148,7 @@ def responsible_candidates(db: Session, department_id: int, *, exclude_user_id: 
         select(User)
         .where(
             User.active.is_(True),
-            User.id != exclude_user_id,
+            *([User.id != exclude_user_id] if exclude_user_id is not None else []),
             or_(User.global_role == p.GlobalRole.COORDINADOR_PLANTA, User.id.in_(in_dept)),
         )
         .options(selectinload(User.memberships))

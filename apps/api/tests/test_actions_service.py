@@ -124,10 +124,29 @@ def test_coordinator_may_create_without_responsible(db, org):
     assert _create(db, org).responsible_id is None
 
 
-def test_jefe_cannot_assign_to_self(db, org):
-    with pytest.raises(Forbidden, match="asignarte"):
-        _create(db, org, who="jefe", responsible_id=org["jefe"].id)
+def test_jefe_may_be_responsible_of_its_own_action(db, org):
+    """Decisión del cliente (2026-11-24): el jefe se elige a sí mismo como responsable al crear (§2.1)."""
+    a = _create(db, org, who="jefe", responsible_id=org["jefe"].id)
+    assert a.responsible_id == org["jefe"].id
+
+
+def test_jefe_of_other_department_cannot_self_assign(db, org):
+    """El jefe de RH no ve el plan de SSO (404): no crea ni se asigna en un departamento ajeno."""
+    with pytest.raises(NotFound):
+        _create(db, org, who="jefe_rh", responsible_id=org["jefe_rh"].id)
     assert db.scalars(select(Action)).all() == []
+
+
+def test_jefe_self_assigned_still_needs_another_approver(db, org):
+    """Regla 2: el jefe-responsable envía a revisión; aprueba un aprobador distinto; el jefe no aprueba."""
+    a = _create(db, org, who="jefe", responsible_id=org["jefe"].id)
+    f.evidence(db, a, org["jefe"])
+    svc.transition(db, org["jefe"], a.id, Status.EN_PROGRESO, comment=None, today=AS_OF)
+    svc.transition(db, org["jefe"], a.id, Status.EN_REVISION, comment=None, today=AS_OF)
+    with pytest.raises(Forbidden):
+        svc.transition(db, org["jefe"], a.id, Status.COMPLETADA, comment=None, today=AS_OF)
+    svc.transition(db, org["coord"], a.id, Status.COMPLETADA, comment=None, today=AS_OF)
+    assert db.get(Action, a.id).status == Status.COMPLETADA
 
 
 def test_jefe_cannot_edit_the_action_it_created(db, org):

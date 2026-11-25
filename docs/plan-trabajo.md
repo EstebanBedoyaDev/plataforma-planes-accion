@@ -8,7 +8,8 @@
   prototipos visuales y verificación independiente.
 
 ## Fases (cada una termina en una demo)
-Equivalencia: **fase N = antiguo sprint N−1** (fase 1 = sprint 0 … fase 8 = sprint 7). Los PR y commits ya
+Equivalencia: **fase N = antiguo sprint N−1** (fase 1 = sprint 0 … fase 8 = sprint 7). Desde el 2026-11-25 son **9 fases**: la fase 8 es nueva
+(tablero, Infraestructura, jefe responsable) y lo que era la fase 8 pasa a ser la fase 9. Los PR y commits ya
 fusionados conservan su nombre histórico ("S1 · …"); las ramas nuevas son `feat/f<fase>-<slug>` y cada fase se
 cierra con el tag `fase-N`.
 
@@ -21,7 +22,8 @@ cierra con el tag `fase-N`.
 | 5 | Flujo de evidencias: subir → revisar → aprobar/rechazar; almacenamiento de archivos (también el archivo original del importador) | no se puede completar sin evidencia aprobada; un coordinador de planta no aprueba su propia acción |
 | 6 | Gantt del plan y calendario | comparación lado a lado con el Excel |
 | 7 | Alertas por correo (Gmail, cuenta dedicada) (job diario) + notificaciones en la app | correr el job 2 veces no duplica correos |
-| 8 | Exportar a Excel/PDF, despliegue (hosting a decidir; `docs/despliegue.md` pendiente), backups, carga de datos reales, piloto con RH y SSO | restauración de backup probada |
+| 8 | Tablero visual (plan, departamento, planta), formato de Infraestructura en el importador (fechas por prioridad), campos distrito/finca/categoría, fecha de finalización del plan, el jefe puede ser responsable de sus acciones | Infraestructura (~165 acciones) importado sin rechazos; tableros usables a 390 px |
+| 9 | Exportar a Excel/PDF, despliegue (hosting a decidir; `docs/despliegue.md` pendiente), backups, carga de datos reales, piloto con RH y SSO | restauración de backup probada |
 
 Ya hecho (antes de la fase 1): análisis de los Excel, reglas de negocio, modelo de datos, importador con 39 tests.
 
@@ -34,7 +36,7 @@ Ya hecho (antes de la fase 1): análisis de los Excel, reglas de negocio, modelo
   oficial; tabla de alias; archivo original guardado (en la fase 4 solo `sha256` y nombre; el archivo en la fase 5); después
   solo se edita en la plataforma.
 - Solo existen los Excel de RH y SSO; no hay archivo maestro. La planta tiene más de 7 departamentos.
-- Hasta el despliegue se trabaja con usuarios y correos ficticios; los datos reales se cargan en la fase 8.
+- Hasta el despliegue se trabaja con usuarios y correos ficticios; los datos reales se cargan en la fase 9.
 
 ### Decisiones del cliente (2026-11-10)
 - **Quién crea acciones:** el coordinador de planta y el jefe del departamento del plan. El jefe solo crea (fecha
@@ -50,6 +52,19 @@ Detalle en `docs/reglas-negocio.md` §2.1 y §2.4 (v0.7).
    Se mantiene "Retirar" para una evidencia pendiente aún no enviada a revisión.
 3. **Tipos de archivo:** fotos del teléfono, Word y Excel confirmados; el código no cambia (JPG, PNG, PDF, `.docx`,
    `.xlsx`). HEIC, `.doc`/`.xls` y Office con contraseña siguen rechazados (verificación del piloto).
+
+### Decisiones del cliente (2026-11-24 y 2026-11-25) — fase 8
+Detalle en `docs/reglas-negocio.md` v0.9.
+1. **El jefe puede ser responsable de sus propias acciones** (al crearlas en un plan de su departamento). Para los
+   demás sigue "nadie se asigna una acción a sí mismo"; aprueba siempre otro aprobador.
+2. **Fases:** el proyecto pasa a 9. Fase 8 = tablero, formato de Infraestructura y jefe responsable; fase 9 =
+   exportar a Excel y PDF, despliegue, datos reales y piloto.
+3. **Fechas de Infraestructura según la prioridad:** las filas sin fecha reciben, en la vista previa del importador,
+   hoy + días por prioridad (alta 30, media 60, baja 90 por defecto, editables), con tope en la fecha de
+   finalización del plan.
+4. **Tablero visual para todos los departamentos** (plan, departamento y planta).
+5. **Todos los planes reales terminan el 22/01/2027:** es el dato que se cargará como fecha de finalización de cada
+   plan en la fase 9 (no se fija en el código).
 
 ### Decisiones de la fase 3 (2026-11-11)
 Detalle en `docs/reglas-negocio.md` §3 y §4 (v0.5).
@@ -172,7 +187,7 @@ rechaza:
   - Campana en la cabecera (Popover / Drawer en celular) con consulta cada 60 s.
   - Regla 4 de CLAUDE.md: única excepción para el estado de envío y de lectura de `notifications`.
   - Docker Compose publica MySQL y Mailpit solo en `127.0.0.1`.
-- **Fase 8 — despliegue y datos reales.** Hosting a decidir en esta fase; falta escribir `docs/despliegue.md`. Carga de usuarios, departamentos y jefes reales (ver "Datos para el despliegue").
+- **Fase 9 — exportar, despliegue y datos reales** (antes fase 8). Exportar a Excel y PDF e imprimir. Hosting a decidir en esta fase; falta escribir `docs/despliegue.md`. Carga de usuarios, departamentos y jefes reales (ver "Datos para el despliegue").
   - Pendientes de la fase 7 (avisos):
     - **crontab** del job cada 15 minutos, como el usuario del servicio y con el `.env` de producción:
       `*/15 * * * * cd /ruta/apps/api && python -m app.cli.alerts >> /var/log/planes/alertas.log 2>&1`
@@ -211,8 +226,8 @@ Decididas el 2026-11-16 (ver "Decisiones del cliente (2026-11-16)"): conservaci�
 - Mostrar en la acción el **historial de motivos** (rechazo, cancelación, reapertura, cambio de fecha límite): hoy se
   guardan (`comments`, diff de `audit_log`) pero no se ven en ninguna pantalla.
 
-## Datos para el despliegue (fase 8)
-Hasta el despliegue se trabaja con usuarios y correos ficticios; en la fase 8 se cargan los datos reales:
+## Datos para el despliegue (fase 9)
+Hasta el despliegue se trabaja con usuarios y correos ficticios; en la fase 9 se cargan los datos reales:
 1. Lista de usuarios con nombre, correo y rol.
 2. Departamentos y sus jefes.
 3. A quién corresponden los nombres cortos de los Excel (¿ejecutan o coordinan?).
@@ -224,7 +239,7 @@ Hasta el despliegue se trabaja con usuarios y correos ficticios; en la fase 8 se
 Resuelto (2026-11-11):
 - Completada tarde: cuenta como cumplida en cumplimiento a la fecha, no en oportunidad (fase 3).
 - **Correo:** Gmail, con una cuenta dedicada y contraseña de aplicación; se configura en la fase 7.
-- **Hosting:** lo elegimos nosotros y se decide en la fase 8. Opciones: un VPS de 2 GB (cerca de 15 USD al mes
+- **Hosting:** lo elegimos nosotros y se decide en la fase 9. Opciones: un VPS de 2 GB (cerca de 15 USD al mes
   con respaldos) o un equipo del cliente.
 - **Contacto de TI del cliente:** se define después de la presentación al cliente.
 - **Conservación de evidencias (2026-11-16):** no se borran nunca. Tipos: fotos del teléfono, Word y Excel.

@@ -17,7 +17,7 @@ see the plant-wide picture. The platform gives each department a living action p
   and offers an official template for new ones.
 - **Full audit trail.** Every write records who changed what and when, with a diff.
 
-> **Status:** in active development, phases 1–7 of 8 done (auth, departments and users, plans and
+> **Status:** in active development, phases 1–7 of 9 done (auth, departments and users, plans and
 > actions, KPIs, importer, evidence review, Gantt and calendar views, email and in-app alerts). Next: export
 > and deployment.
 

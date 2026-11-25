@@ -7,8 +7,8 @@ de las suyas. Cada cambio deja diff en audit_log. Las acciones no se borran: se 
   la planta, lo pasa el router). `original_due_date` = `due_date` al crear y no cambia nunca.
 - Cambiar `due_date` exige motivo, que queda en el diff.
 - Responsable: `can_be_responsible` sobre el candidato leído con bloqueo. No se cambia en `en_revision`. Nadie se
-  asigna una acción a sí mismo (tampoco el jefe); un coordinador no edita las suyas: las gestiona otro
-  coordinador (`can_edit_action`).
+  asigna una acción a sí mismo, salvo el jefe del departamento al crearla (`can_self_assign`, 2026-11-24); un
+  coordinador no edita las suyas: las gestiona otro coordinador (`can_edit_action`).
 - Acciones completadas o canceladas y las de un plan cerrado están congeladas (409).
 
 - Cambios de estado (`transition`): reglas en app/domain/workflow.py; solo en planes activos. Las transiciones no
@@ -106,11 +106,13 @@ def _lock_candidate(db: Session, user_id: int) -> p.Actor | None:
     return actor_of(candidate, memberships={m.department_id: m.role for m in memberships})
 
 
-def check_responsible(db: Session, actor: User, candidate_id: int | None, department_id: int) -> None:
-    """Valida el candidato leído con bloqueo (`_lock_candidate`)."""
+def check_responsible(
+    db: Session, actor: User, candidate_id: int | None, department_id: int, *, allow_self: bool = False
+) -> None:
+    """Valida el candidato leído con bloqueo (`_lock_candidate`). `allow_self` solo al crear (jefe, §2.1)."""
     if candidate_id is None:
         return
-    if candidate_id == actor.id:
+    if candidate_id == actor.id and not allow_self:
         raise Forbidden(SELF_ASSIGN)
     resulting = _lock_candidate(db, candidate_id)
     if resulting is None:
@@ -330,7 +332,9 @@ def create(
     db.refresh(plan, with_for_update=True)
     if plan.status == PlanStatus.CERRADO:
         raise Conflict("El plan está cerrado: no se le pueden añadir acciones")
-    check_responsible(db, actor, values["responsible_id"], plan.department_id)
+    check_responsible(
+        db, actor, values["responsible_id"], plan.department_id, allow_self=p.can_self_assign(a, plan.department_id)
+    )
 
     # Lectura con bloqueo: en REPEATABLE READ una sin bloqueo vería la instantánea previa a esperar por el plan.
     last = db.scalar(
