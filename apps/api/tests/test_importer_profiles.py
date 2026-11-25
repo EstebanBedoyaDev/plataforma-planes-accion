@@ -32,7 +32,7 @@ RH_ROWS = [
     _row(4, "Falta el programa de capacitación", "Elaborar el programa"),
 ]
 SSO_ROWS = [
-    _row(1, "Capacitación en trabajo en alturas", "Certificado de asistencia"),
+    _row(1, "Taller ficticio de primeros auxilios", "Certificado de asistencia"),
     _row(2, "Inspección de extintores", "Formato de inspección"),
     _row(3, "Actualizar matriz de riesgos", "Matriz firmada"),
 ]
@@ -55,7 +55,7 @@ def test_rh_profile_detected_from_column_a():
 def test_sso_profile_detected_from_column_a():
     p = parse(historic_xlsx(SSO_ROWS))
     assert p.profile == ColumnProfile.ACCION_EVIDENCIA
-    assert p.actions[0].finding is None and p.actions[0].action_text.startswith("Capacitación")
+    assert p.actions[0].finding is None and p.actions[0].action_text.startswith("Taller ficticio")
     assert p.actions[0].expected_evidence == "Certificado de asistencia"
 
 

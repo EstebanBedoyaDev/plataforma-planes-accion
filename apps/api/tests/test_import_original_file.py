@@ -21,7 +21,7 @@ from tests.excel_builders import historic_xlsx
 AS_OF = date(2026, 10, 11)
 REAL = Path(__file__).parent / "fixtures" / "real"
 ROWS = [
-    (1, "Capacitación en trabajo en alturas", "Certificado", None, "2026-10-01", "2026-10-05", None, "En Proceso"),
+    (1, "Taller ficticio de primeros auxilios", "Certificado", None, "2026-10-01", "2026-10-05", None, "En Proceso"),
     (2, "Inspección de extintores", "Formato", None, "2026-10-01", "2026-10-20", None, "Sin Empezar"),
 ]
 NAME = "Cronograma SSO Persona-Ficticia.xlsx"

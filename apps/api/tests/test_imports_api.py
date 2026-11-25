@@ -25,7 +25,7 @@ REAL = Path(__file__).parent / "fixtures" / "real"
 PREVIEW = "/api/v1/imports/preview"
 
 SSO_ROWS = [
-    (1, "Capacitación en trabajo en alturas", "Certificado", "Ana", "2026-10-01", "2026-10-05", None, "En Proceso"),
+    (1, "Taller ficticio de primeros auxilios", "Certificado", "Ana", "2026-10-01", "2026-10-05", None, "En Proceso"),
     (2, "Inspección de extintores", "Formato", "Ana", "2026-10-01", "2026-10-20", None, "Sin Empezar"),
     (3, "Actualizar matriz de riesgos", "Matriz", "Pedro", "2026-10-01", "2026-12-15", None, "Completado"),
 ]

@@ -18,7 +18,7 @@ pytestmark = pytest.mark.mysql
 
 AS_OF = date(2026, 10, 11)
 ROWS = [
-    (1, "Capacitación en alturas", "Certificado", "Ana", "2026-10-01", "2026-10-05", None, "En Proceso"),
+    (1, "Taller ficticio de primeros auxilios", "Certificado", "Ana", "2026-10-01", "2026-10-05", None, "En Proceso"),
     (2, "Inspección de extintores", "Formato", "Ana", "2026-10-01", "2026-12-15", None, "Sin Empezar"),
 ]
 MODELS = (AuditLog, Action, ImportBatch, Plan, ResponsibleAlias, UserDepartment, User, Department)
