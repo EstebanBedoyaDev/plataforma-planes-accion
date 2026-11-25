@@ -31,6 +31,8 @@ def org(db):
         "jefe_rh": f.user(db, memberships={rh: "jefe"}),
         "resp": f.user(db, memberships={sso: "responsable"}),
         "consulta": f.user(db, memberships={sso: "consulta"}),
+        "gerencia": f.user(db, "gerencia"),
+        "admin": f.user(db, "admin"),
     }
 
 
@@ -110,6 +112,15 @@ def test_grouping_fields_are_trimmed_and_audited(db, org):
     assert log.diff == {"category": [None, "Techos"]}
 
 
+def test_api_grouping_too_long_is_422_by_field(db, org, login_as):
+    plan = _plan(db, org)
+    r = login_as(org["coord"]).post(
+        f"/api/v1/plans/{plan.id}/actions", json={"accion": "X", "fecha_limite": "2026-12-01", "distrito": "x" * 101}
+    )
+    assert r.status_code == 422
+    assert r.json()["errores"][0]["campo"] == "distrito"
+
+
 def test_grouping_fields_max_length(db, org):
     plan = _plan(db, org)
     with pytest.raises(Invalid, match="100"):
@@ -152,3 +163,5 @@ def test_suggestions_of_the_department(db, org, login_as):
         assert r.json() == {"distritos": ["Norte", "Sur"], "fincas": ["Finca Uno"], "categorias": ["Techos"]}
     assert login_as(org["consulta"]).get(f"/api/v1/plans/{plan.id}/sugerencias").status_code == 403
     assert login_as(org["jefe_rh"]).get(f"/api/v1/plans/{plan.id}/sugerencias").status_code == 404
+    assert login_as(org["gerencia"]).get(f"/api/v1/plans/{plan.id}/sugerencias").status_code == 403
+    assert login_as(org["admin"]).get(f"/api/v1/plans/{plan.id}/sugerencias").status_code == 404

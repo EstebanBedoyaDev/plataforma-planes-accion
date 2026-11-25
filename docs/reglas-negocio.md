@@ -84,10 +84,10 @@ quien crea o edita acciones del plan) y se editan como el resto de campos (con d
 - **No se desactiva a nadie, ni se le quita una membresía, ni se le cambia el rol global** (p. ej. a admin, o de
   coordinador de planta a `usuario`) si con el cambio ya no podría ser responsable de alguna de sus acciones
   abiertas (pendiente, en progreso o en revisión). El error lista esas acciones: primero se reasignan.
-- **Departamentos:** solo el admin los crea, edita y desactiva (con diff en `audit_log`). No se desactiva un departamento
-  con planes en borrador o activos, ni con acciones abiertas: el error (409) lista esos planes y acciones. El admin ve el catálogo
-  completo de departamentos (también los inactivos) para gestionarlo; eso no le da acceso a sus planes. Los demás
-  ven los departamentos activos que les permite `can_view_department`.
+- **Departamentos:** solo el admin los crea, edita y desactiva (con diff en `audit_log`). No se desactiva un
+  departamento con planes en borrador o activos, ni con acciones abiertas: el error (409) lista esos planes y
+  acciones. El admin ve el catálogo completo de departamentos (también los inactivos) para gestionarlo; eso no le da
+  acceso a sus planes. Los demás ven los departamentos activos que les permite `can_view_department`.
 - Reglas implementadas en `app/domain/permissions.py` (puro) y aplicadas en `app/services/users.py` y
   `app/services/departments.py`.
 - **Ser responsable de una acción no es un rol:** se puede asignar una acción a cualquier usuario activo que
@@ -108,10 +108,12 @@ quien crea o edita acciones del plan) y se editan como el resto de campos (con d
     **Para el jefe el responsable es obligatorio** (sin él, 422 "Indica el responsable de la acción"), porque
     después no podría asignarlo; para el coordinador de planta sigue siendo opcional. Regla:
     `must_assign_responsible_on_create` (quien no puede editar la acción después); la API la entrega en cada plan
-    como `responsable_obligatorio` y el formulario marca el campo con ese dato. Después, editar la acción (textos, prioridad, responsable) y cambiar la fecha límite con motivo siguen siendo
-    solo del coordinador de planta (`can_edit_action` no cambia).
+    como `responsable_obligatorio` y el formulario marca el campo con ese dato. Después, editar la acción (textos,
+    prioridad, responsable) y cambiar la fecha límite con motivo siguen siendo solo del coordinador de planta
+    (`can_edit_action` no cambia).
   - **Nadie se asigna una acción a sí mismo, salvo el jefe** (decidido por el cliente, 2026-11-24): al crear una
-    acción en un plan de su departamento, el jefe puede elegirse como responsable (`can_self_assign`). Para todos los
+    acción en un plan de su departamento, el jefe puede elegirse como responsable (`can_self_assign`; un coordinador
+    de planta con membresía de jefe, no). Para todos los
     demás (también el coordinador de planta, cuyas acciones gestiona otro) sigue prohibido. La lista de responsables
     posibles la ve quien puede crear acciones en ese plan; incluye al jefe y a nadie más de quien la pide. La regla 2
     no cambia: el jefe-responsable sube la evidencia y la envía a revisión; aprueba un aprobador distinto (§2.2).
@@ -182,9 +184,9 @@ se rechaza. Lo cambia solo un coordinador de planta (`app/domain/plans.py`, `app
   archivos con macros (`.docm`/`.xlsm` o cualquier OOXML con `vbaProject.bin`), plantillas, ZIP, HTML, SVG, HEIC ni
   ejecutables. Los Office **protegidos con contraseña** tampoco (el archivo cifrado no es un OOXML legible).
   **Confirmado por el cliente (2026-11-16):** usarán fotos del teléfono, Word y Excel; la lista no cambia. HEIC,
-  `.doc`/`.xls` y Office con contraseña siguen rechazados: queda como verificación del piloto con teléfonos reales. El tipo
-  se decide por el **contenido** (firma del archivo; en OOXML, su estructura interna), nunca por la extensión ni por
-  el Content-Type del navegador. Desde el celular, la cámara entrega JPEG.
+  `.doc`/`.xls` y Office con contraseña siguen rechazados: queda como verificación del piloto con teléfonos reales.
+  El tipo se decide por el **contenido** (firma del archivo; en OOXML, su estructura interna), nunca por la
+  extensión ni por el Content-Type del navegador. Desde el celular, la cámara entrega JPEG.
 - **Contenido activo (decidido, 2026-11-15):** un Word o Excel con macros, **objetos OLE incrustados** (pueden
   llevar un ejecutable) o **controles ActiveX**, o que incruste otro documento con macros (p. ej. un `.xlsm`), se
   rechaza **como evidencia** con el mensaje "… guárdalo como PDF y súbelo de nuevo". **No** son contenido activo y se
@@ -205,9 +207,9 @@ se rechaza. Lo cambia solo un coordinador de planta (`app/domain/plans.py`, `app
 - **Retirar:** quien la subió retira una evidencia `pendiente` mientras la acción siga en `pendiente` o
   `en_progreso` (antes de enviarla a revisión) y vea el departamento. Se borra la fila y el archivo, y queda en
   `audit_log`. Una evidencia ya revisada (aprobada o rechazada) **no se borra nunca**. `can_withdraw_evidence`.
-- **Auditoría:** subir, retirar, revisar y **cada descarga** (también las de gerencia) quedan en `audit_log` (quién, cuándo, id). El diff lleva
-  id, acción, tipo, tamaño y `sha256`; **nunca** el nombre del archivo (puede traer datos personales), que tampoco va
-  a los logs.
+- **Auditoría:** subir, retirar, revisar y **cada descarga** (también las de gerencia) quedan en `audit_log` (quién,
+  cuándo, id). El diff lleva id, acción, tipo, tamaño y `sha256`; **nunca** el nombre del archivo (puede traer datos
+  personales), que tampoco va a los logs.
 - **Almacenamiento:** nombre en disco = UUID sin extensión bajo `STORAGE_DIR` (carpeta 0700, archivos 0600); nunca
   se usa nada que venga del cliente para armar la ruta. Se escribe primero el archivo y luego la fila: si la
   transacción falla se borra el archivo, así nunca queda una fila sin archivo. El nombre original se guarda saneado
@@ -283,12 +285,13 @@ Solo lectura, calculados en el servidor en cada respuesta con "hoy" de la planta
   amplían). Las opciones de cada filtro salen de lo que el actor ve, antes de filtrar.
 - **Conteo regresivo:** días hasta la fecha de finalización del plan (§2.3); si el plan no la tiene, hasta la fecha
   límite más lejana de sus acciones abiertas. En departamento y planta, la fecha de finalización **más próxima** de
-  los planes activos. Es **urgente** (la web lo muestra en rojo, siempre con el número) cuando faltan ≤ días de aviso
-  del departamento (§3; en la planta, 15).
-- **Curva semanal** (semanas ISO, lunes a domingo, desde el inicio del plan hasta la fecha meta; máx. 104 semanas):
-  **planeadas** acumuladas por `original_due_date` (línea base fija: una reprogramación se ve como atraso, decidido
-  2026-11-25) y **cumplidas** acumuladas por `completed_at` (las completadas importadas sin fecha de cierre cuentan
-  desde la primera semana). Las semanas futuras no tienen cumplidas.
+  los planes activos que **aún no pasó** (si todas pasaron, la más reciente: muestra los días de atraso). Es
+  **urgente** (la web lo muestra en rojo, siempre con el número) cuando faltan ≤ días de aviso del departamento (§3;
+  en la planta, 15).
+- **Curva semanal** (semanas ISO, lunes a domingo, desde el inicio del plan hasta la fecha meta; máx. 104 semanas,
+  siempre con la de hoy): **planeadas** acumuladas por `original_due_date` (línea base fija: una reprogramación se
+  ve como atraso, decidido 2026-11-25) y **cumplidas** acumuladas por `completed_at` (las completadas importadas sin
+  fecha de cierre cuentan desde la primera semana). Las semanas futuras no tienen cumplidas.
 
 ## 5. Avisos por correo y en la app (decidido, 2026-11-19, fase 7)
 Todo aviso aparece en la **campana** de la app y además sale por **correo**. Nunca se avisa a quien hizo el cambio,
@@ -428,10 +431,10 @@ evidencia. No se usa en los planes actuales (son planes de cierre de hallazgos, 
 - Logout revoca solo la sesión de ese dispositivo (las demás siguen activas). Desactivar un usuario o cambiar su
   contraseña revoca **todas** sus sesiones (`revoke_all_sessions`, misma transacción que el cambio).
 - Auditoría: login correcto (`user`/`login`, con id de intento y de sesión), fallido (`login_attempt`/
-  `login_failed`, con motivo), bloqueado (`login_blocked`, motivo `bloqueado`, `bloqueado_ip` o `espera_cerrojo`), logout (id de la
-  sesión), `password_change`, `deactivate` y `sessions_revoked` (cuántas y por qué). `audit_log` guarda solo el id
-  del intento y el motivo: correo e IP quedan únicamente en `login_attempts`. Nunca se guarda la contraseña, el
-  hash ni el token.
+  `login_failed`, con motivo), bloqueado (`login_blocked`, motivo `bloqueado`, `bloqueado_ip` o `espera_cerrojo`),
+  logout (id de la sesión), `password_change`, `deactivate` y `sessions_revoked` (cuántas y por qué). `audit_log`
+  guarda solo el id del intento y el motivo: correo e IP quedan únicamente en `login_attempts`. Nunca se guarda la
+  contraseña, el hash ni el token.
 - **Migraciones y `audit_log`**: las migraciones de esquema (Alembic) no escriben en `audit_log`; su rastro es
   `alembic_version` más el historial de git (p. ej. el renombre de "coordinador" a "jefe" en S1). Una migración
   que cambie **datos de negocio** en producción sí debe registrar sus filas en `audit_log` con actor "sistema"
@@ -485,13 +488,13 @@ pantalla `/importar`).
   calcula).
 - **Fechas por prioridad (decidido por el cliente, 2026-11-25; solo perfil `infraestructura`):** las filas **sin
   fecha límite no se omiten**. En la vista previa, quien importa ve cuántas faltan y fija los días por prioridad
-  (alta 30, media 60, baja 90 por defecto; 1 a 365), contados desde **hoy en la planta**. Ninguna fecha calculada pasa
-  de la fecha de finalización del plan: si pasa, queda en esa fecha, y la vista previa dice cuántas se ajustaron. La
-  fecha final queda como `due_date` y `original_due_date`; el inicio de esas acciones es hoy (nunca después de su
-  fecha límite). Las filas que ya traen fecha la conservan (con advertencia si pasan del fin del plan). Sin decidir
-  los días no se confirma (422). En los demás perfiles las filas sin fecha se siguen omitiendo.
-  Al confirmar, el servidor vuelve a calcular todo con "hoy" del momento de confirmar
-  (`apply_priority_dates` en `app/importers/excel_plan.py`); la web solo lo muestra.
+  (alta 30, media 60, baja 90 por defecto; 1 a 365), contados desde **hoy en la planta**. Ninguna fecha calculada
+  pasa de la fecha de finalización del plan: si pasa, queda en esa fecha, y la vista previa dice cuántas se
+  ajustaron. La fecha final queda como `due_date` y `original_due_date`; el inicio de esas acciones es hoy, salvo
+  que la fila traiga su propio inicio, que se conserva (nunca después de su fecha límite). Las filas que ya traen
+  fecha la conservan (con advertencia si pasan del fin del plan). Sin decidir los días no se confirma (422). En los
+  demás perfiles las filas sin fecha se siguen omitiendo. Al confirmar, el servidor vuelve a calcular todo con "hoy"
+  del momento de confirmar (`apply_priority_dates` en `app/importers/excel_plan.py`); la web solo lo muestra.
 - **Fecha de finalización del plan:** la vista previa de **cualquier** importación la pide y la confirmación la
   exige (§2.3); queda en el diff del lote junto con los días por prioridad y los conteos de fechas calculadas y
   ajustadas.

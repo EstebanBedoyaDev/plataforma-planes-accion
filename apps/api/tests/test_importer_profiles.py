@@ -382,3 +382,11 @@ def test_assign_sequence(seqs, expected, warned):
 def test_assign_sequence_warning_counts_without_values():
     _, warnings = assign_sequence([7, None, None])
     assert warnings == ["2 fila(s) sin N°: se numeraron a continuación del mayor."]
+
+
+def test_priority_dates_keep_own_start_of_the_row():
+    """Decisión de la fase 8: si la fila trae inicio (y no fecha límite), el inicio se conserva."""
+    rows = [(1, "D", "F", "C", "Algo", "Área", "Alta", "2026-11-01", None, "Sin Empezar")]
+    acts = parse(infra_xlsx(rows)).actions
+    apply_priority_dates(acts, today=TODAY, plan_end=date(2027, 1, 22), days_by_priority=DAYS)
+    assert (acts[0].start_date, acts[0].due_date) == (date(2026, 11, 1), date(2026, 12, 25))

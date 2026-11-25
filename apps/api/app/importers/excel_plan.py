@@ -411,8 +411,9 @@ def apply_priority_dates(
     """Fechas de las filas sin fecha límite (formato de Infraestructura, decisión del cliente 2026-11-25).
 
     Fecha límite = hoy de la planta + días de su prioridad, nunca después de `plan_end` (si pasa, queda en esa fecha).
-    El inicio es hoy (el plazo corre desde hoy), nunca después de la fecha límite. Las filas que ya traen fecha la
-    conservan. Recalcula la condición de todas. Puro: `today` lo pasa quien llama."""
+    El inicio es hoy (el plazo corre desde hoy) salvo que la fila traiga su propio inicio, que se conserva; nunca
+    después de la fecha límite. Las filas que ya traen fecha límite la conservan. Recalcula la condición de todas.
+    Puro: `today` lo pasa quien llama."""
     days = check_priority_days(days_by_priority)
     calculated = capped = 0
     for d in drafts:

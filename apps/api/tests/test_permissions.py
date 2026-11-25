@@ -276,6 +276,7 @@ def test_can_self_assign_only_jefe_of_the_department(actor, expected):
 def test_admin_or_inactive_jefe_never_self_assigns():
     assert not p.can_self_assign(Actor(GlobalRole.ADMIN, {SSO: DeptRole.JEFE}), SSO)
     assert not p.can_self_assign(replace(JEFE_SSO, active=False), SSO)
+    assert not p.can_self_assign(Actor(GlobalRole.COORDINADOR_PLANTA, {SSO: DeptRole.JEFE}), SSO)
 
 
 @cases({k: k != "coord" for k in ALL_ACTORS})

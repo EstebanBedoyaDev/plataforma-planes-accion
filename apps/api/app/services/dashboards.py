@@ -120,7 +120,10 @@ def _departments(db: Session, actor: User, department_id: int | None) -> tuple[D
 
 
 def _nearest(countdowns: Sequence[dash.Countdown | None]) -> date | None:
-    return min((c.target for c in countdowns if c is not None), default=None)
+    """La fecha meta más próxima que aún no pasó; si todas pasaron, la más reciente (la de menos atraso)."""
+    targets = [c for c in countdowns if c is not None]
+    upcoming = [c.target for c in targets if c.days >= 0]
+    return min(upcoming) if upcoming else max((c.target for c in targets), default=None)
 
 
 def for_scope(

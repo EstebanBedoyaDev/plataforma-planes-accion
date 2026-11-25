@@ -178,3 +178,24 @@ def test_dashboards_write_nothing(db, org, login_as):
     c.get("/api/v1/tablero")
     c.get(f"/api/v1/plans/{org['infra'].id}/tablero")
     assert db.scalars(select(AuditLog)).all() == []
+
+
+def test_scope_countdown_skips_past_end_dates(db, org, login_as):
+    """Un plan activo con la finalización ya pasada no tapa a los siguientes: se muestra la próxima que no pasó."""
+    past = f.plan(db, org["sso"], end_date=date(2026, 10, 1))
+    _act(db, past, due=date(2026, 9, 30))
+    body = login_as(org["coord"]).get(f"/api/v1/tablero?departamento_id={org['sso'].id}").json()
+    assert body["conteo_regresivo"]["fecha"] == "2026-10-20"
+
+
+def test_scope_countdown_all_past_shows_latest(db, org, login_as):
+    org["infra"].end_date = date(2026, 10, 1)
+    db.commit()
+    body = login_as(org["coord"]).get(f"/api/v1/tablero?departamento_id={org['sso'].id}").json()
+    assert body["conteo_regresivo"] == {"fecha": "2026-10-01", "dias": -10, "urgente": True}
+
+
+def test_department_dashboard_for_admin_only_with_membership(db, org, login_as):
+    support = f.user(db, "admin", {org["sso"]: "consulta"})
+    assert login_as(support).get(f"/api/v1/tablero?departamento_id={org['sso'].id}").status_code == 200
+    assert login_as(org["admin"]).get(f"/api/v1/tablero?departamento_id={org['sso'].id}").status_code == 404

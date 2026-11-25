@@ -92,8 +92,8 @@ def can_self_assign(a: Actor, department_id: int) -> bool:
     """Elegirse a sí mismo como responsable al crear una acción: solo el jefe de ese departamento (decisión del
     cliente, 2026-11-24). Para todos los demás sigue "nadie se asigna una acción a sí mismo"; el coordinador de
     planta tampoco (sus acciones las gestiona otro). La aprobación sigue siendo de otro aprobador (workflow.py)."""
-    if not a.active or a.global_role == GlobalRole.ADMIN:
-        return False
+    if not a.active or a.global_role in (GlobalRole.ADMIN, GlobalRole.COORDINADOR_PLANTA):
+        return False  # un aprobador con membresía de jefe tampoco: sus acciones las gestiona otro aprobador
     return a.memberships.get(department_id) == DeptRole.JEFE
 
 

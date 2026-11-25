@@ -657,3 +657,22 @@ def test_missing_seq_numbered_after_max_via_api(db, org, coord):
     assert any("1 fila(s) sin N°" in w for w in body["advertencias"])
     plan_id = _confirm(coord, body["lote_id"], data, responsables=_resolve(org, Ana=None, Pedro=None)).json()["plan_id"]
     assert sorted(a.seq for a in db.get(Plan, plan_id).actions) == [2, 5, 6]
+
+
+def test_confirm_infra_with_past_end_date_all_due_on_it(db, org, coord):
+    """Fecha de finalización ya pasada: se permite (la web lo advierte en rojo); todas quedan en esa fecha."""
+    data, body = _infra_preview(coord, org)
+    r = _confirm(
+        coord,
+        body["lote_id"],
+        data,
+        name="infra.xlsx",
+        fecha_fin="2026-10-12",
+        dias_prioridad=DAYS,
+        responsables=_resolve_raw(INFRA_RESP),
+    )
+    assert r.status_code == 201, r.text
+    acts = db.get(Plan, r.json()["plan_id"]).actions
+    assert {a.due_date for a in acts[:3]} == {date(2026, 10, 12)}
+    report = db.get(ImportBatch, body["lote_id"]).report
+    assert any("posterior a la finalización" in w for w in report["advertencias"])  # la fila con fecha propia

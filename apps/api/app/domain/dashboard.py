@@ -15,7 +15,7 @@ from .condition import ActionDates, Compliance, Condition, Status, compute_compl
 
 PRIORITY_ORDER = ("alta", "media", "baja")
 GROUPINGS = ("priority", "category", "district", "farm")
-MAX_WEEKS = 104  # la curva semanal muestra como máximo las últimas dos años de semanas
+MAX_WEEKS = 104  # la curva semanal muestra como máximo dos años de semanas, siempre con la semana de hoy
 
 
 @dataclass(frozen=True)
@@ -132,7 +132,12 @@ def weekly_series(rows: Sequence[Row], *, start: date, end: date, today: date) -
     while w <= last:
         weeks.append(w)
         w += timedelta(days=7)
-    weeks = weeks[-MAX_WEEKS:]
+    if len(weeks) > MAX_WEEKS:  # ventana que termina en la meta, pero que nunca deja fuera la semana de hoy
+        cut = len(weeks) - MAX_WEEKS
+        today_idx = next((i for i, w in enumerate(weeks) if w == monday(today)), None)
+        if today_idx is not None and today_idx < cut:
+            cut = today_idx
+        weeks = weeks[cut : cut + MAX_WEEKS]
     out = []
     for w in weeks:
         sunday = w + timedelta(days=6)

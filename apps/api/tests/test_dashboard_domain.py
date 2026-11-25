@@ -124,3 +124,21 @@ def test_summarize_counts_and_compliance_with_each_threshold():
     assert s.by_condition == {"por_vencer": 1, "al_dia": 1, "cumplida": 1, "cancelada": 1}
     assert (s.compliance.total, s.compliance.por_vencer, s.compliance.cumplimiento_a_la_fecha) == (3, 1, 1.0)
     assert set(s.groups) == {"priority", "category", "district", "farm"}
+
+
+def test_weekly_series_window_always_keeps_this_week():
+    """Meta a más de 104 semanas: la ventana no deja fuera la semana de hoy (si no, no habría cumplidas)."""
+    weeks = d.weekly_series([row()], start=date(2026, 1, 5), end=date(2029, 12, 31), today=AS_OF)
+    assert len(weeks) == d.MAX_WEEKS
+    assert weeks[0].start <= d.monday(AS_OF) <= weeks[-1].start
+    assert any(w.cumplidas is not None for w in weeks)
+
+
+def test_weekly_series_sunday_and_late_completion():
+    rows = [
+        row(Status.COMPLETADA, due=date(2026, 10, 1), completed=date(2026, 10, 4)),  # tarde, domingo
+        row(Status.COMPLETADA, due=date(2026, 10, 1), completed=date(2026, 10, 5)),  # lunes siguiente
+    ]
+    weeks = d.weekly_series(rows, start=date(2026, 9, 28), end=date(2026, 10, 11), today=AS_OF)
+    # cuentan en la semana de su cierre real, no en la de la fecha límite original
+    assert [(w.planeadas, w.cumplidas) for w in weeks] == [(2, 1), (2, 2)]

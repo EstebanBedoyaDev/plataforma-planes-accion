@@ -292,6 +292,15 @@ def test_jefe_may_assign_to_self(db, org, login_as):
     assert r.json()["responsable"]["id"] == org["jefe"].id
 
 
+def test_coordinator_with_jefe_membership_still_cannot_self_assign(db, org, login_as):
+    coord_jefe = f.user(db, "coordinador_planta", {org["sso"]: "jefe"})
+    c = login_as(coord_jefe)
+    ids = [u["id"] for u in c.get(f"/api/v1/plans/{org['plan'].id}/responsables-posibles").json()]
+    assert coord_jefe.id not in ids
+    r = _post_action(c, org["plan"].id, fecha_limite="2026-12-15", responsable_id=coord_jefe.id)
+    assert r.status_code == 403
+
+
 def test_coordinator_is_not_offered_as_own_responsible(db, org, login_as):
     c = login_as(org["coord"])
     ids = [u["id"] for u in c.get(f"/api/v1/plans/{org['plan'].id}/responsables-posibles").json()]

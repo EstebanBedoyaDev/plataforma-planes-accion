@@ -230,9 +230,9 @@ class ActionIn(BaseModel):
     evidencia_esperada: str | None = Field(None, max_length=5000)
     tipo_hallazgo: FindingType | None = None
     prioridad: Priority = "media"
-    distrito: str | None = Field(None, max_length=200)  # el servicio colapsa espacios y limita a 100
-    finca: str | None = Field(None, max_length=200)
-    categoria: str | None = Field(None, max_length=200)
+    distrito: str | None = Field(None, max_length=100)  # el servicio además colapsa espacios
+    finca: str | None = Field(None, max_length=100)
+    categoria: str | None = Field(None, max_length=100)
     responsable_id: int | None = None
     fecha_inicio: date | None = None
     fecha_limite: date | None = None
@@ -253,9 +253,9 @@ class ActionPatch(BaseModel):
     evidencia_esperada: str | None = Field(None, max_length=5000)
     tipo_hallazgo: FindingType | None = None
     prioridad: Priority | None = None
-    distrito: str | None = Field(None, max_length=200)  # el servicio colapsa espacios y limita a 100
-    finca: str | None = Field(None, max_length=200)
-    categoria: str | None = Field(None, max_length=200)
+    distrito: str | None = Field(None, max_length=100)  # el servicio además colapsa espacios
+    finca: str | None = Field(None, max_length=100)
+    categoria: str | None = Field(None, max_length=100)
     responsable_id: int | None = None
     fecha_inicio: date | None = None
     fecha_limite: date | None = None
