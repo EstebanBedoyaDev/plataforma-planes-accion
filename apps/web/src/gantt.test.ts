@@ -180,3 +180,20 @@ describe('texto accesible de la fila', () => {
     expect(text).toContain('Condición: Cumplida')
   })
 })
+
+describe('plan grande (fase 8, ~165 acciones de Infraestructura)', () => {
+  it('escala y barras para 200 acciones dentro del rango, sin desbordes', () => {
+    const acts = Array.from({ length: 200 }, (_, i) =>
+      act({
+        seq: i + 1,
+        fecha_inicio: '2026-11-25',
+        fecha_limite: toIso(toDay('2026-11-25') + 30 + (i % 60)),
+        fecha_limite_original: toIso(toDay('2026-11-25') + 30 + (i % 60)),
+      }),
+    )
+    const s = buildScale(acts, '2026-11-25', 7)!
+    const bars = acts.map((a) => barOf(a, s))
+    expect(bars).toHaveLength(200)
+    expect(bars.every((b) => b.kind === 'bar' && b.offset >= 0 && b.offset + b.length <= s.days)).toBe(true)
+  })
+})

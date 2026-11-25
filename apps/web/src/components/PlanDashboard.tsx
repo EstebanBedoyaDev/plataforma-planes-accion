@@ -1,0 +1,57 @@
+// Vista "Tablero" del plan (`/planes/:id?vista=tablero`): se carga aparte (los gráficos no van en el paquete
+// principal). La lista bajo el tablero usa las acciones ya cargadas del plan con los mismos filtros.
+import { Alert, Loader, Stack, Text, Title } from '@mantine/core'
+import { useState } from 'react'
+
+import { type DashboardFilters, matchesFilters, usePlanDashboard } from '../dashboard'
+import { byUrgency } from '../labels'
+import type { Action, PlanDetail } from '../plans'
+import { ActionCard, ActionTable } from './ActionViews'
+import { ErrorAlert } from './ConflictDetails'
+import { DashboardView } from './Dashboard'
+
+export default function PlanDashboard({ plan, onOpen }: { plan: PlanDetail; onOpen: (a: Action) => void }) {
+  const [filters, setFilters] = useState<DashboardFilters>({})
+  const dash = usePlanDashboard(plan.id, filters)
+  if (dash.isPending) return <Loader aria-label="Cargando el tablero" />
+  if (dash.isError) return <ErrorAlert error={dash.error} />
+  const d = dash.data
+  const filtered = Object.values(filters).some(Boolean)
+  const shown = plan.acciones.filter((a) => matchesFilters(a, filters)).sort(byUrgency)
+  return (
+    <DashboardView
+      resumen={d.resumen}
+      conteo={d.conteo_regresivo}
+      conteoLabel={d.fecha_fin ? 'Hasta la finalización del plan' : 'Hasta la fecha límite abierta más lejana'}
+      opciones={d.opciones}
+      filters={filters}
+      onFilters={setFilters}
+      hoy={d.hoy_planta}
+    >
+      {!d.fecha_fin && (
+        <Alert color="yellow" variant="light">
+          Este plan no tiene fecha de finalización: el conteo usa la fecha límite más lejana de sus acciones abiertas.
+        </Alert>
+      )}
+      {filtered && (
+        <Stack gap="sm">
+          <Title order={3} size="h4">
+            Acciones del grupo elegido ({shown.length})
+          </Title>
+          {shown.length === 0 ? (
+            <Text c="dimmed">Ninguna acción coincide con los filtros.</Text>
+          ) : (
+            <>
+              <ActionTable actions={shown} onOpen={onOpen} />
+              <Stack hiddenFrom="md" gap="sm">
+                {shown.map((a) => (
+                  <ActionCard key={a.id} action={a} onOpen={() => onOpen(a)} />
+                ))}
+              </Stack>
+            </>
+          )}
+        </Stack>
+      )}
+    </DashboardView>
+  )
+}

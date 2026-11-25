@@ -1,4 +1,5 @@
 import { Anchor, Card, Group, Loader, SimpleGrid, Stack, Text, Title } from '@mantine/core'
+import { lazy, Suspense } from 'react'
 import { Link, useOutletContext } from 'react-router'
 
 import type { Me } from '../auth'
@@ -60,6 +61,9 @@ function IndicatorCard({ title, subtitle, ind, link }: { title: string; subtitle
   )
 }
 
+// Los gráficos se cargan aparte (el paquete principal ya es grande)
+const ScopeDashboard = lazy(() => import('../components/ScopeDashboard'))
+
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 /** Indicadores por departamento (planes activos) y total de planta cuando la API lo envía. */
@@ -85,6 +89,19 @@ export function IndicatorsPage() {
       {query.isError && <ErrorAlert error={query.error} />}
       {query.data && query.data.departamentos.length === 0 && (
         <Text c="dimmed">No hay departamentos para mostrar.</Text>
+      )}
+      {query.data && query.data.departamentos.length > 0 && (
+        <Suspense fallback={<Loader aria-label="Cargando el tablero" />}>
+          <ScopeDashboard
+            plant={query.data.planta !== null}
+            departments={query.data.departamentos.map((d) => d.departamento)}
+          />
+        </Suspense>
+      )}
+      {query.data && query.data.departamentos.length > 0 && (
+        <Title order={2} size="h3" mt="md">
+          Resumen por departamento
+        </Title>
       )}
       {query.data && query.data.departamentos.length > 0 && (
         <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="md">
