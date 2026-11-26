@@ -1,6 +1,6 @@
 import { Anchor, Button, Group, Loader, Modal, SegmentedControl, Select, Stack, Text, Title } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
-import { useMemo, useState } from 'react'
+import { lazy, Suspense, useMemo, useState } from 'react'
 import { Link, useOutletContext, useParams, useSearchParams } from 'react-router'
 
 import { ApiError } from '../api'
@@ -18,6 +18,12 @@ import { byUrgency, CONDITION_LABEL, CONDITION_URGENCY, formatCutoff, formatDate
 import { usePlan } from '../plans'
 import { PlanStatusBadge } from './PlansPage'
 
+// Los gráficos (@mantine/charts + recharts) se cargan solo al abrir el tablero
+const PlanDashboard = lazy(() => import('../components/PlanDashboard'))
+
+const VIEWS = ['lista', 'cronograma', 'tablero'] as const
+type View = (typeof VIEWS)[number]
+
 const CONDITION_OPTIONS = Object.keys(CONDITION_URGENCY)
   .sort((a, b) => CONDITION_URGENCY[a] - CONDITION_URGENCY[b])
   .map((c) => ({ value: c, label: CONDITION_LABEL[c] }))
@@ -28,14 +34,15 @@ export function PlanDetailPage() {
   const plan = usePlan(id)
   const fullScreen = useMediaQuery('(max-width: 36em)')
   // `?accion=ID` abre esa acción (enlace desde "Por revisar" y "Mis acciones abiertas");
-  // `?vista=cronograma` muestra el Gantt (enlace que se puede compartir)
+  // `?vista=cronograma` muestra el Gantt y `?vista=tablero` el tablero (enlaces que se pueden compartir)
   const [searchParams, setSearchParams] = useSearchParams()
-  const view = searchParams.get('vista') === 'cronograma' ? 'cronograma' : 'lista'
+  const fromUrl = searchParams.get('vista')
+  const view: View = VIEWS.find((v) => v === fromUrl) ?? 'lista'
   const setView = (v: string) =>
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev)
-        if (v === 'cronograma') next.set('vista', v)
+        if (v !== 'lista') next.set('vista', v)
         else next.delete('vista')
         return next
       },
@@ -104,7 +111,9 @@ export function PlanDetailPage() {
             <PlanStatusBadge estado={p.estado} />
           </Group>
           <Text size="sm" c="dimmed">
-            {p.departamento.nombre} · desde {formatDate(p.fecha_inicio)} · {p.acciones.length}{' '}
+            {p.departamento.nombre} · desde {formatDate(p.fecha_inicio)}
+            {p.fecha_fin ? ` · finaliza ${formatDate(p.fecha_fin)}` : ' · sin fecha de finalización'} ·{' '}
+            {p.acciones.length}{' '}
             {p.acciones.length === 1 ? 'acción' : 'acciones'}
           </Text>
         </Stack>
@@ -128,7 +137,8 @@ export function PlanDetailPage() {
         </Group>
       </Group>
       {download.isError && <ErrorAlert error={download.error} />}
-      <IndicatorCards ind={p.indicadores} cutoff={formatCutoff(p.hoy_planta)} />
+      {/* En la vista Tablero no se repiten: el tablero ya muestra estos indicadores */}
+      {view !== 'tablero' && <IndicatorCards ind={p.indicadores} cutoff={formatCutoff(p.hoy_planta)} />}
 
       {p.estado === 'borrador' && (
         <Text size="sm" c="dimmed">
@@ -148,6 +158,7 @@ export function PlanDetailPage() {
               data={[
                 { value: 'lista', label: 'Lista' },
                 { value: 'cronograma', label: 'Cronograma' },
+                { value: 'tablero', label: 'Tablero' },
               ]}
               value={view}
               onChange={setView}
@@ -155,7 +166,7 @@ export function PlanDetailPage() {
           )}
         </Group>
         <Group gap="sm" align="flex-end">
-          {p.acciones.length > 0 && (
+          {p.acciones.length > 0 && view !== 'tablero' && (
             <Select
               label="Condición"
               placeholder="Todas"
@@ -172,6 +183,10 @@ export function PlanDetailPage() {
 
       {p.acciones.length === 0 ? (
         <Text c="dimmed">El plan aún no tiene acciones.</Text>
+      ) : view === 'tablero' ? (
+        <Suspense fallback={<Loader aria-label="Cargando el tablero" />}>
+          <PlanDashboard plan={p} onOpen={(a) => setViewing(a.id)} />
+        </Suspense>
       ) : shown.length === 0 ? (
         <Text c="dimmed">Ninguna acción tiene esa condición.</Text>
       ) : view === 'cronograma' ? (
@@ -218,6 +233,7 @@ export function PlanDetailPage() {
             planId={p.id}
             action={editing === 'new' ? null : edited}
             responsibleRequired={p.responsable_obligatorio}
+            planEnd={p.fecha_fin}
             onDone={() => setEditing(null)}
           />
         )}

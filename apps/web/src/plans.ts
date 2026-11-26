@@ -41,6 +41,8 @@ export interface Plan {
   departamento: DepartmentRef
   titulo: string
   fecha_inicio: string
+  /** Fecha de finalización (meta del conteo regresivo). Null solo en planes anteriores a la fase 8. */
+  fecha_fin: string | null
   auditoria_id: number | null
   estado: PlanStatus
   transiciones_disponibles: { destino: PlanStatus; motivo_obligatorio: boolean }[]
@@ -86,10 +88,15 @@ export interface Action {
   evidencia_esperada: string | null
   tipo_hallazgo: FindingType | null
   prioridad: Priority
+  distrito: string | null
+  finca: string | null
+  categoria: string | null
   responsable: Person | null
   fecha_inicio: string | null
   fecha_limite: string
   fecha_limite_original: string
+  /** La fecha límite pasa de la fecha de finalización del plan (se guarda igual; la UI lo advierte). */
+  pasa_fin_plan: boolean
   estado: ActionStatus
   avance: number | null
   fecha_envio: string | null
@@ -137,6 +144,7 @@ export interface PlanInput {
   departamento_id: number
   titulo: string
   fecha_inicio: string
+  fecha_fin: string
   estado: 'borrador' | 'activo'
 }
 
@@ -146,6 +154,9 @@ export interface ActionInput {
   evidencia_esperada: string | null
   tipo_hallazgo: FindingType | null
   prioridad: Priority
+  distrito: string | null
+  finca: string | null
+  categoria: string | null
   fecha_inicio: string | null
   responsable_id: number | null
   fecha_limite: string
@@ -195,6 +206,21 @@ export function usePossibleResponsibles(planId: number, enabled: boolean) {
   })
 }
 
+export interface Suggestions {
+  distritos: string[]
+  fincas: string[]
+  categorias: string[]
+}
+
+/** Valores ya usados en el departamento del plan (sugerencias del formulario de acciones). */
+export function useSuggestions(planId: number, enabled: boolean) {
+  return useQuery({
+    queryKey: ['plan', planId, 'sugerencias'],
+    queryFn: () => api<Suggestions>(`/api/v1/plans/${planId}/sugerencias`),
+    enabled,
+  })
+}
+
 /** Atajo +1/+2/+3 meses: lo calcula la API (desde la fecha de inicio o desde hoy en la planta). */
 export function suggestDueDate(months: 1 | 2 | 3, start: string | null) {
   const qs = new URLSearchParams({ meses: String(months) })
@@ -227,7 +253,14 @@ export function useUpdatePlan() {
     mutationFn: ({
       id,
       ...changes
-    }: { id: number; titulo?: string; fecha_inicio?: string; estado?: PlanStatus; motivo?: string }) =>
+    }: {
+      id: number
+      titulo?: string
+      fecha_inicio?: string
+      fecha_fin?: string
+      estado?: PlanStatus
+      motivo?: string
+    }) =>
       api<Plan>(`/api/v1/plans/${id}`, { method: 'PATCH', body: JSON.stringify(changes) }),
     onSuccess: (plan) => invalidate(plan.id),
   })

@@ -18,7 +18,7 @@ pytestmark = pytest.mark.mysql
 
 AS_OF = date(2026, 10, 11)
 ROWS = [
-    (1, "Capacitación en alturas", "Certificado", "Ana", "2026-10-01", "2026-10-05", None, "En Proceso"),
+    (1, "Taller ficticio de primeros auxilios", "Certificado", "Ana", "2026-10-01", "2026-10-05", None, "En Proceso"),
     (2, "Inspección de extintores", "Formato", "Ana", "2026-10-01", "2026-12-15", None, "Sin Empezar"),
 ]
 MODELS = (AuditLog, Action, ImportBatch, Plan, ResponsibleAlias, UserDepartment, User, Department)
@@ -75,7 +75,9 @@ def test_confirm_on_mysql_and_concurrent_double_confirm(factory):
                     s.get(User, coord_id),
                     lote,
                     data=data,
-                    decisions=imports.Decisions(title="Plan SSO", responsibles={"Ana": ana_id}),
+                    decisions=imports.Decisions(
+                        title="Plan SSO", responsibles={"Ana": ana_id}, end_date=date(2027, 1, 22)
+                    ),
                     today=AS_OF,
                 )
                 outcomes.append("ok")

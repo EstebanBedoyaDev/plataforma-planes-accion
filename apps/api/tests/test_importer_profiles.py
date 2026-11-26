@@ -7,8 +7,16 @@ import openpyxl.xml
 import pytest
 
 from app.domain.condition import Status
-from app.importers.excel_plan import MAX_ACTIONS, MAX_NAME_LEN, ColumnProfile, ImportError_, parse_workbook
-from tests.excel_builders import historic_xlsx, inflate, template_xlsx, with_xml_entity_bomb, zip_bomb
+from app.importers.excel_plan import (
+    MAX_ACTIONS,
+    MAX_NAME_LEN,
+    ColumnProfile,
+    ImportError_,
+    apply_priority_dates,
+    assign_sequence,
+    parse_workbook,
+)
+from tests.excel_builders import historic_xlsx, inflate, infra_xlsx, template_xlsx, with_xml_entity_bomb, zip_bomb
 
 AS_OF = date(2026, 10, 11)
 
@@ -24,7 +32,7 @@ RH_ROWS = [
     _row(4, "Falta el programa de capacitación", "Elaborar el programa"),
 ]
 SSO_ROWS = [
-    _row(1, "Capacitación en trabajo en alturas", "Certificado de asistencia"),
+    _row(1, "Taller ficticio de primeros auxilios", "Certificado de asistencia"),
     _row(2, "Inspección de extintores", "Formato de inspección"),
     _row(3, "Actualizar matriz de riesgos", "Matriz firmada"),
 ]
@@ -47,7 +55,7 @@ def test_rh_profile_detected_from_column_a():
 def test_sso_profile_detected_from_column_a():
     p = parse(historic_xlsx(SSO_ROWS))
     assert p.profile == ColumnProfile.ACCION_EVIDENCIA
-    assert p.actions[0].finding is None and p.actions[0].action_text.startswith("Capacitación")
+    assert p.actions[0].finding is None and p.actions[0].action_text.startswith("Taller ficticio")
     assert p.actions[0].expected_evidence == "Certificado de asistencia"
 
 
@@ -251,3 +259,134 @@ def test_completed_in_excel_with_past_due_is_cumplida():
     """Completada importada sin fecha de cierre (§3/§4): cumplida, no vencida ni cumplida tarde."""
     a = _single("2026-09-01", status="Completado")
     assert (a.status, a.condition, a.days_remaining) == (Status.COMPLETADA, "cumplida", None)
+
+
+# ---------- formato de Infraestructura (fase 8) ----------
+
+INFRA = infra_xlsx()
+
+
+def test_infra_profile_detected_below_grouped_header():
+    """El encabezado agrupado (con "ACTIVIDAD" y "Fecha") no se confunde con los encabezados históricos."""
+    p = parse(INFRA)
+    assert p.profile == ColumnProfile.INFRAESTRUCTURA and p.profile_auto_detected and not p.template
+    assert len(p.actions) == 4 and p.skipped == []
+
+
+def test_infra_mapping_and_ignored_columns():
+    a = parse(INFRA).actions[0]
+    assert (a.seq, a.district, a.farm, a.category, a.priority) == (1, "Distrito Norte", "Finca Uno", "TECHOS", "alta")
+    assert (a.action_text, a.finding, a.expected_evidence) == ("Cambiar láminas del galpón", None, None)
+    assert a.responsible_raw == "Área Ficticia"
+
+
+def test_infra_statuses_and_priorities():
+    acts = parse(INFRA).actions
+    assert [a.status for a in acts] == [Status.PENDIENTE, Status.EN_PROGRESO, Status.EN_PROGRESO, Status.COMPLETADA]
+    assert [a.priority for a in acts] == ["alta", "media", "baja", "alta"]
+
+
+def test_infra_rows_without_due_date_are_kept_pending_a_date():
+    acts = parse(INFRA).actions
+    assert [a.needs_due for a in acts] == [True, True, True, False]
+    assert all(a.due_date is None and a.condition is None for a in acts[:3])
+    assert acts[3].due_date == date(2026, 11, 15) and acts[3].start_date == date(2026, 10, 1)
+
+
+def test_infra_unknown_priority_is_media_with_warning_without_value():
+    rows = [(1, "D", "F", "C", "Algo", "Área", "Urgentísima nota privada", None, None, "Sin Empezar")]
+    p = parse(infra_xlsx(rows))
+    assert p.actions[0].priority == "media"
+    assert any("prioridad" in w for w in p.warnings)
+    assert not any("nota privada" in w for w in p.warnings)
+
+
+def test_infra_too_long_grouping_value_is_dropped_with_warning():
+    rows = [(1, "D" * 101, "F", "C", "Algo", "Área", "Alta", None, None, "Sin Empezar")]
+    p = parse(infra_xlsx(rows))
+    assert p.actions[0].district is None
+    assert any("distrito" in w.lower() for w in p.warnings)
+
+
+def test_historic_rows_without_due_still_skipped():
+    """Las fechas por prioridad son solo del formato de Infraestructura: los demás perfiles no cambian."""
+    p = parse(historic_xlsx([_row(1, "Inspección", due=None)]))
+    assert p.actions == [] and len(p.skipped) == 1
+
+
+# ---------- fechas por prioridad (decisión del cliente, 2026-11-25) ----------
+
+DAYS = {"alta": 30, "media": 60, "baja": 90}
+TODAY = date(2026, 11, 25)
+
+
+def test_priority_dates_from_today_capped_at_plan_end():
+    acts = parse(INFRA).actions
+    r = apply_priority_dates(acts, today=TODAY, plan_end=date(2027, 1, 22), days_by_priority=DAYS)
+    assert [a.due_date for a in acts[:3]] == [date(2026, 12, 25), date(2027, 1, 22), date(2027, 1, 22)]
+    assert all(a.start_date == TODAY for a in acts[:3])  # el plazo corre desde hoy
+    assert acts[3].due_date == date(2026, 11, 15)  # la que trae fecha la conserva
+    assert (r.calculated, r.capped, r.own_after_end) == (3, 2, 0)
+
+
+def test_priority_dates_exactly_on_plan_end_is_not_capped():
+    acts = parse(INFRA).actions
+    r = apply_priority_dates(acts, today=TODAY, plan_end=date(2026, 12, 25), days_by_priority=DAYS)
+    assert acts[0].due_date == date(2026, 12, 25)
+    assert r.capped == 2
+
+
+def test_priority_dates_count_own_dates_after_plan_end():
+    acts = parse(INFRA).actions
+    r = apply_priority_dates(acts, today=TODAY, plan_end=date(2026, 11, 1), days_by_priority=DAYS)
+    assert r.own_after_end == 1
+    assert acts[3].due_date == date(2026, 11, 15)  # se conserva (con advertencia)
+    # plan que ya terminó: todas quedan en su fecha de finalización
+    assert {a.due_date for a in acts[:3]} == {date(2026, 11, 1)}
+    assert all(a.start_date == date(2026, 11, 1) for a in acts[:3])  # el inicio nunca pasa de la fecha límite
+
+
+def test_priority_dates_recompute_condition():
+    acts = parse(INFRA).actions
+    apply_priority_dates(acts, today=TODAY, plan_end=date(2027, 1, 22), days_by_priority=DAYS, warn_days=15)
+    assert [a.condition for a in acts[:3]] == ["al_dia", "al_dia", "al_dia"]
+    assert acts[0].days_remaining == 30
+
+
+@pytest.mark.parametrize("bad", [{"alta": 0, "media": 60, "baja": 90}, {"alta": 30, "media": 60}])
+def test_priority_days_must_be_complete_and_positive(bad):
+    with pytest.raises(ValueError):
+        apply_priority_dates(parse(INFRA).actions, today=TODAY, plan_end=date(2027, 1, 22), days_by_priority=bad)
+
+
+# ---------- numeración (§9, cambio de la fase 8) ----------
+
+
+@pytest.mark.parametrize(
+    ("seqs", "expected", "warned"),
+    [
+        ([1, 2, 3], [1, 2, 3], False),
+        ([1, 5, 9], [1, 5, 9], False),  # los huecos se respetan
+        ([3, None, 1, None], [3, 4, 1, 5], True),  # sin N°: a continuación del mayor
+        ([None, None], [1, 2], True),
+        ([1, 2, 2], [1, 2, 3], True),  # repetidos: se renumera todo
+        ([0, 2], [3, 2], True),  # no positivo = sin N°
+    ],
+)
+def test_assign_sequence(seqs, expected, warned):
+    got, warnings = assign_sequence(seqs)
+    assert got == expected
+    assert bool(warnings) is warned
+
+
+def test_assign_sequence_warning_counts_without_values():
+    _, warnings = assign_sequence([7, None, None])
+    assert warnings == ["2 fila(s) sin N°: se numeraron a continuación del mayor."]
+
+
+def test_priority_dates_keep_own_start_of_the_row():
+    """Decisión de la fase 8: si la fila trae inicio (y no fecha límite), el inicio se conserva."""
+    rows = [(1, "D", "F", "C", "Algo", "Área", "Alta", "2026-11-01", None, "Sin Empezar")]
+    acts = parse(infra_xlsx(rows)).actions
+    apply_priority_dates(acts, today=TODAY, plan_end=date(2027, 1, 22), days_by_priority=DAYS)
+    assert (acts[0].start_date, acts[0].due_date) == (date(2026, 11, 1), date(2026, 12, 25))

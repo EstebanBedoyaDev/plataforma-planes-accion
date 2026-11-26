@@ -28,7 +28,12 @@ from app.services import actions, departments, evidences, invitations, plans, us
 from app.services.auth import create_user as create_console_user
 from app.services.errors import ServiceError
 
-DEPARTMENTS = (("RH", "Recursos Humanos"), ("SSO", "Seguridad y Salud Ocupacional"), ("CAL", "Calidad"))
+DEPARTMENTS = (
+    ("RH", "Recursos Humanos"),
+    ("SSO", "Seguridad y Salud Ocupacional"),
+    ("CAL", "Calidad"),
+    ("INF", "Infraestructura (prueba)"),
+)
 ADMIN = ("admin@example.com", "Administración (prueba)")
 GLOBAL_USERS = (
     ("coordinacion.titular@example.com", "Coordinación titular (prueba)", "coordinador_planta"),
@@ -214,6 +219,17 @@ SPECS: dict[str, list[Spec]] = {
 }
 
 PLAN_START_DAYS_AGO = 60
+PLAN_END_IN_DAYS = 120  # fecha de finalización de los planes ficticios (fase 8)
+
+# Plan estilo Infraestructura (fase 8), para que los tableros tengan datos: todo inventado.
+INFRA_ACTIONS = 39  # más la del jefe: 40
+INFRA_PLACES = (
+    ("Distrito Ficticio Norte", ("Finca Ficticia A", "Finca Ficticia B")),
+    ("Distrito Ficticio Sur", ("Finca Ficticia C", "Finca Ficticia D")),
+    ("Distrito Ficticio Centro", ("Finca Ficticia E", "Finca Ficticia F")),
+)
+INFRA_CATEGORIES = ("Techos", "Letrinas", "Comedores", "Bodegas", "Caminos")
+INFRA_PRIORITIES = ("alta", "media", "baja")
 
 
 def _fake_evidence(db: Session, action: Action, uploader: User) -> None:
@@ -286,7 +302,12 @@ def run(db: Session, password: str, today: date) -> dict[str, int]:
     n_actions = 0
     for code, specs in SPECS.items():
         plan = plans.create(
-            db, titular, department_id=depts[code].id, title=f"Plan de acción {code} (prueba)", start_date=start
+            db,
+            titular,
+            department_id=depts[code].id,
+            title=f"Plan de acción {code} (prueba)",
+            start_date=start,
+            end_date=today + timedelta(days=PLAN_END_IN_DAYS),
         )
         for spec in specs:
             responsible = responsibles[code][spec.responsible]
@@ -314,7 +335,63 @@ def run(db: Session, password: str, today: date) -> dict[str, int]:
             # El suplente no se aprueba ni se cancela a sí mismo: sus acciones las gestiona el titular.
             _drive(db, action, spec.status, responsible=responsible, coordinator=titular, today=today)
             n_actions += 1
-    return {"departamentos": len(depts), "usuarios": len(seed_emails()), "planes": len(SPECS), "acciones": n_actions}
+    n_actions += _infra_plan(db, titular, depts["INF"], responsibles["INF"], today)
+    return {
+        "departamentos": len(depts),
+        "usuarios": len(seed_emails()),
+        "planes": len(SPECS) + 1,
+        "acciones": n_actions,
+    }
+
+
+def _infra_plan(db: Session, titular: User, dept: Department, people: dict[str, User], today: date) -> int:
+    """Plan ficticio estilo Infraestructura: distritos, fincas, categorías y prioridades inventados, con vencidas,
+    completadas, alguna fecha posterior al fin del plan y una acción que el jefe se asigna a sí mismo."""
+    end = today + timedelta(days=PLAN_END_IN_DAYS)
+    plan = plans.create(
+        db,
+        titular,
+        department_id=dept.id,
+        title="Plan de infraestructura de fincas (prueba)",
+        start_date=today - timedelta(days=PLAN_START_DAYS_AGO),
+        end_date=end,
+    )
+    for i in range(INFRA_ACTIONS):
+        district, farms = INFRA_PLACES[i % len(INFRA_PLACES)]
+        category = INFRA_CATEGORIES[(i // 2) % len(INFRA_CATEGORIES)]
+        status = Status.COMPLETADA if i % 5 == 0 else Status.EN_PROGRESO if i % 5 == 1 else Status.PENDIENTE
+        responsible = people["r1"] if i % 2 else people["r2"]
+        action = actions.create(
+            db,
+            titular,
+            plan.id,
+            today=today,
+            action_text=f"Mejora ficticia de {category.lower()} n.º {i + 1}",
+            priority=INFRA_PRIORITIES[i % 3],
+            district=district,
+            farm=farms[(i // 3) % 2],
+            category=category,
+            start_date=today - timedelta(days=30),
+            due_date=today + timedelta(days=-20 + i * 4),  # de vencidas a algunas después del fin del plan
+            responsible_id=responsible.id,
+        )
+        _drive(db, action, status, responsible=responsible, coordinator=titular, today=today)
+    jefe = next(u for u in db.scalars(select(User).where(User.email == f"jefe.{dept.code.lower()}@example.com")))
+    own = actions.create(
+        db,
+        jefe,
+        plan.id,
+        today=today,
+        action_text="Revisar en campo los techos reparados (acción del propio jefe, prueba)",
+        priority="media",
+        district=INFRA_PLACES[0][0],
+        farm=INFRA_PLACES[0][1][0],
+        category="Techos",
+        due_date=today + timedelta(days=45),
+        responsible_id=jefe.id,
+    )
+    _drive(db, own, Status.EN_PROGRESO, responsible=jefe, coordinator=titular, today=today)
+    return INFRA_ACTIONS + 1
 
 
 def main(session_factory: sessionmaker[Session] | None = None, today: date | None = None) -> int:

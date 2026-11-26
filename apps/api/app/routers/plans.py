@@ -23,7 +23,13 @@ router = APIRouter(prefix="/api/v1/plans", tags=["planes"])
 PlanStatus = Literal["borrador", "activo", "cerrado"]
 
 # Nombre del campo en la API -> columna del modelo
-API_FIELDS = {"titulo": "title", "fecha_inicio": "start_date", "auditoria_id": "audit_id", "estado": "status"}
+API_FIELDS = {
+    "titulo": "title",
+    "fecha_inicio": "start_date",
+    "fecha_fin": "end_date",
+    "auditoria_id": "audit_id",
+    "estado": "status",
+}
 
 
 class PlanTransitionOut(BaseModel):
@@ -39,6 +45,7 @@ class PlanOut(BaseModel):
     departamento: DepartmentRefOut
     titulo: str
     fecha_inicio: date
+    fecha_fin: date | None  # fecha de finalización (meta del conteo regresivo); null en planes anteriores a la fase 8
     auditoria_id: int | None
     estado: str
     transiciones_disponibles: list[PlanTransitionOut]
@@ -58,6 +65,7 @@ class PlanOut(BaseModel):
             departamento=DepartmentRefOut.of(p.department),
             titulo=p.title,
             fecha_inicio=p.start_date,
+            fecha_fin=p.end_date,
             auditoria_id=p.audit_id,
             estado=p.status,
             transiciones_disponibles=[
@@ -95,6 +103,7 @@ class PlanIn(BaseModel):
     departamento_id: int
     titulo: str = Field(min_length=1, max_length=255)
     fecha_inicio: date
+    fecha_fin: date  # obligatoria en todo plan nuevo (fase 8)
     auditoria_id: int | None = None
     estado: Literal["borrador", "activo"] = "activo"
 
@@ -104,6 +113,7 @@ class PlanPatch(BaseModel):
 
     titulo: str | None = Field(None, min_length=1, max_length=255)
     fecha_inicio: date | None = None
+    fecha_fin: date | None = None  # se cambia, no se vacía (null se ignora)
     auditoria_id: int | None = None
     estado: PlanStatus | None = None
     motivo: str | None = Field(None, max_length=1000)  # obligatorio para reabrir un plan cerrado
@@ -148,6 +158,19 @@ def possible_responsibles(
     return [PersonOut(id=u.id, nombre=u.full_name) for u in service.possible_responsibles(db, user, plan_id)]
 
 
+class SuggestionsOut(BaseModel):
+    distritos: list[str]
+    fincas: list[str]
+    categorias: list[str]
+
+
+@router.get("/{plan_id}/sugerencias")
+def suggestions(plan_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)) -> SuggestionsOut:
+    """Valores ya usados en el departamento del plan, para el formulario de acciones."""
+    s = service.suggestions(db, user, plan_id)
+    return SuggestionsOut(distritos=s["district"], fincas=s["farm"], categorias=s["category"])
+
+
 @router.post("", status_code=status.HTTP_201_CREATED)
 def create_plan(
     body: PlanIn,
@@ -161,6 +184,7 @@ def create_plan(
         department_id=body.departamento_id,
         title=body.titulo,
         start_date=body.fecha_inicio,
+        end_date=body.fecha_fin,
         audit_id=body.auditoria_id,
         status=body.estado,
     )

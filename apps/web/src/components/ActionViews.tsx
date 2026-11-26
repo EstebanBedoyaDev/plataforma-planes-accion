@@ -64,9 +64,23 @@ export function ActionDetail({ action, onEdit }: { action: Action; onEdit?: () =
         <Field label="Prioridad">{labelOf(PRIORITY_LABEL, action.prioridad)}</Field>
         <Field label="Responsable">{action.responsable?.nombre ?? 'Sin asignar'}</Field>
       </Group>
+      {(action.distrito || action.finca || action.categoria) && (
+        <Group gap="xl">
+          {action.distrito && <Field label="Distrito">{action.distrito}</Field>}
+          {action.finca && <Field label="Finca">{action.finca}</Field>}
+          {action.categoria && <Field label="Categoría">{action.categoria}</Field>}
+        </Group>
+      )}
       <Group gap="xl">
         <Field label="Inicio">{formatDate(action.fecha_inicio)}</Field>
         <Field label="Fecha límite">{formatDate(action.fecha_limite)}</Field>
+        {action.pasa_fin_plan && (
+          <Field label="Aviso">
+            <Text span size="sm" c="orange.8">
+              Posterior a la finalización del plan
+            </Text>
+          </Field>
+        )}
         {rescheduled && <Field label="Fecha límite original">{formatDate(action.fecha_limite_original)}</Field>}
         {action.fecha_envio && <Field label="Enviada a revisión">{formatDate(action.fecha_envio)}</Field>}
         {action.fecha_cierre && <Field label="Completada">{formatDate(action.fecha_cierre)}</Field>}

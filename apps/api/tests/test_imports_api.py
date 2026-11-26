@@ -18,14 +18,14 @@ from app.main import app
 from app.models import Action, AuditLog, ImportBatch, Notification, Plan, ResponsibleAlias
 from app.services import audit
 from tests import factories as f
-from tests.excel_builders import historic_xlsx, template_xlsx
+from tests.excel_builders import historic_xlsx, infra_xlsx, template_xlsx
 
 AS_OF = date(2026, 10, 11)
 REAL = Path(__file__).parent / "fixtures" / "real"
 PREVIEW = "/api/v1/imports/preview"
 
 SSO_ROWS = [
-    (1, "Capacitación en trabajo en alturas", "Certificado", "Ana", "2026-10-01", "2026-10-05", None, "En Proceso"),
+    (1, "Taller ficticio de primeros auxilios", "Certificado", "Ana", "2026-10-01", "2026-10-05", None, "En Proceso"),
     (2, "Inspección de extintores", "Formato", "Ana", "2026-10-01", "2026-10-20", None, "Sin Empezar"),
     (3, "Actualizar matriz de riesgos", "Matriz", "Pedro", "2026-10-01", "2026-12-15", None, "Completado"),
 ]
@@ -68,7 +68,7 @@ def _preview(client: TestClient, dept, data: bytes | None = None, name: str = "s
 
 
 def _confirm(client: TestClient, lote_id: int, data: bytes, name: str = "sso.xlsx", **decisions):
-    body = {"titulo": "Plan importado", **decisions}
+    body = {"titulo": "Plan importado", "fecha_fin": "2027-01-22", **decisions}
     return client.post(
         f"/api/v1/imports/{lote_id}/confirm",
         data={"decisiones": json.dumps(body)},
@@ -78,6 +78,10 @@ def _confirm(client: TestClient, lote_id: int, data: bytes, name: str = "sso.xls
 
 def _resolve(org, **names):
     return [{"nombre": n, "usuario_id": org[k].id if k else None} for n, k in names.items()]
+
+
+def _resolve_raw(names: dict[str, int | None]):
+    return [{"nombre": n, "usuario_id": uid} for n, uid in names.items()]
 
 
 def _count(db, model) -> int:
@@ -513,16 +517,162 @@ def test_template_with_and_without_finding_via_api(db, org, coord):
 # ---------- Excel reales (fuera de git) ----------
 
 
-@pytest.mark.skipif(not (REAL / "SSO.xlsx").exists(), reason="sin fixtures reales")
 @pytest.mark.filterwarnings("ignore:Data Validation extension")
 @pytest.mark.parametrize(
-    ("file", "dept", "profile", "total"), [("SSO", "sso", "accion_evidencia", 23), ("RH", "rh", "hallazgo_accion", 20)]
+    ("file", "dept", "profile", "total", "without_due"),
+    [
+        ("SSO", "sso", "accion_evidencia", 23, 0),
+        ("RH", "rh", "hallazgo_accion", 20, 0),
+        ("RSE", "sso", "accion_evidencia", 12, 0),
+        ("AGRONOMIA", "sso", "accion_evidencia", 7, 0),
+        ("INFRAESTRUCTURA", "sso", "infraestructura", 166, 164),
+    ],
 )
-def test_real_files_import(db, org, coord, file, dept, profile, total):
-    data = (REAL / f"{file}.xlsx").read_bytes()
+def test_real_files_import(db, org, coord, file, dept, profile, total, without_due):
+    """Solo perfiles, conteos y estructura: nunca nombres ni textos de los archivos reales."""
+    path = REAL / f"{file}.xlsx"
+    if not path.exists():
+        pytest.skip("sin fixture real")
+    data = path.read_bytes()
     body = _preview(coord, org[dept], data, name=f"{file}.xlsx").json()
     assert body["perfil"] == profile and body["resumen"]["total"] == total and body["filas_omitidas"] == []
+    assert body["filas_sin_fecha"] == without_due
     resp = [{"nombre": n, "usuario_id": None} for n in body["sin_resolver"]]
-    r = _confirm(coord, body["lote_id"], data, name=f"{file}.xlsx", responsables=resp)
+    extra = {"dias_prioridad": {"alta": 30, "media": 60, "baja": 90}} if without_due else {}
+    r = _confirm(coord, body["lote_id"], data, name=f"{file}.xlsx", responsables=resp, **extra)
     assert r.status_code == 201, r.text
-    assert len(db.get(Plan, r.json()["plan_id"]).actions) == total
+    actions = db.get(Plan, r.json()["plan_id"]).actions
+    assert len(actions) == total and len({a.seq for a in actions}) == total
+    assert all(a.due_date == a.original_due_date for a in actions)
+
+
+# ---------- formato de Infraestructura y fecha de finalización (fase 8) ----------
+
+DAYS = {"alta": 30, "media": 60, "baja": 90}
+INFRA_RESP = {"Área Ficticia": None, "Otra Área": None}
+
+
+def _infra_preview(coord, org, data=None):
+    data = infra_xlsx() if data is None else data
+    return data, _preview(coord, org["sso"], data, name="infra.xlsx").json()
+
+
+def test_preview_infra_shows_rows_without_date(org, coord):
+    _, body = _infra_preview(coord, org)
+    assert body["perfil"] == "infraestructura"
+    assert body["filas_sin_fecha"] == 3
+    assert body["dias_prioridad_por_defecto"] == DAYS
+    assert body["por_prioridad_sin_fecha"] == {"alta": 1, "media": 1, "baja": 1}
+    row = body["filas"][0]
+    assert (row["prioridad"], row["distrito"], row["finca"], row["categoria"], row["sin_fecha"]) == (
+        "alta",
+        "Distrito Norte",
+        "Finca Uno",
+        "TECHOS",
+        True,
+    )
+    assert row["fecha_limite"] is None and row["condicion"] is None
+
+
+def test_confirm_requires_end_date(org, coord):
+    data, body = _infra_preview(coord, org)
+    r = coord.post(
+        f"/api/v1/imports/{body['lote_id']}/confirm",
+        data={"decisiones": json.dumps({"titulo": "X", "dias_prioridad": DAYS})},
+        files={"archivo": ("infra.xlsx", data)},
+    )
+    assert r.status_code == 422
+    assert r.json()["errores"][0]["campo"].endswith("fecha_fin")
+
+
+def test_confirm_infra_requires_priority_days(db, org, coord):
+    data, body = _infra_preview(coord, org)
+    r = _confirm(coord, body["lote_id"], data, name="infra.xlsx", responsables=_resolve_raw(INFRA_RESP))
+    assert r.status_code == 422
+    assert r.json()["detail"] == "Indica los días por prioridad para las acciones sin fecha límite"
+    assert _count(db, Plan) == 0
+
+
+@pytest.mark.parametrize("days", [{"alta": 0, "media": 60, "baja": 90}, {"alta": 30, "media": 400, "baja": 90}])
+def test_confirm_priority_days_range(org, coord, days):
+    data, body = _infra_preview(coord, org)
+    r = _confirm(coord, body["lote_id"], data, name="infra.xlsx", dias_prioridad=days)
+    assert r.status_code == 422
+
+
+def test_confirm_infra_applies_priority_dates_capped_at_plan_end(db, org, coord):
+    data, body = _infra_preview(coord, org)
+    r = _confirm(
+        coord,
+        body["lote_id"],
+        data,
+        name="infra.xlsx",
+        fecha_fin="2026-12-01",
+        dias_prioridad=DAYS,
+        responsables=_resolve_raw(INFRA_RESP),
+    )
+    assert r.status_code == 201, r.text
+    plan = db.get(Plan, r.json()["plan_id"])
+    assert plan.end_date == date(2026, 12, 1)
+    acts = plan.actions
+    # hoy (AS_OF 11/10) + 30 / 60 / 90, con tope en el 01/12
+    assert [a.due_date for a in acts] == [date(2026, 11, 10), date(2026, 12, 1), date(2026, 12, 1), date(2026, 11, 15)]
+    assert all(a.original_due_date == a.due_date for a in acts)
+    assert [a.start_date for a in acts[:3]] == [AS_OF] * 3
+    assert [(a.priority, a.district, a.farm, a.category) for a in acts][0] == (
+        "alta",
+        "Distrito Norte",
+        "Finca Uno",
+        "TECHOS",
+    )
+    (log,) = _audit(db, "import_batch", "confirm")
+    assert log.diff["fecha_fin"] == "2026-12-01"
+    assert log.diff["dias_prioridad"] == DAYS
+    assert (log.diff["fechas_calculadas"], log.diff["fechas_ajustadas_al_fin"]) == (3, 2)
+    assert _audit(db, "plan", "import")[0].diff["end_date"] == [None, "2026-12-01"]
+    first = _audit(db, "action", "import")[0].diff
+    assert first["priority"] == [None, "alta"] and first["district"] == [None, "Distrito Norte"]
+
+
+def test_confirm_historic_without_rows_missing_date_needs_no_days(db, org, coord):
+    data = historic_xlsx(SSO_ROWS)
+    lote = _preview(coord, org["sso"], data).json()["lote_id"]
+    r = _confirm(coord, lote, data, responsables=_resolve(org, Ana=None, Pedro=None))
+    assert r.status_code == 201, r.text
+    assert db.get(Plan, r.json()["plan_id"]).end_date == date(2027, 1, 22)
+
+
+def test_confirm_end_date_before_plan_start_is_422(org, coord):
+    data = historic_xlsx(SSO_ROWS)
+    lote = _preview(coord, org["sso"], data).json()["lote_id"]
+    r = _confirm(coord, lote, data, fecha_fin="2026-09-01", responsables=_resolve(org, Ana=None, Pedro=None))
+    assert r.status_code == 422
+    assert "finalización" in r.json()["detail"]
+
+
+def test_missing_seq_numbered_after_max_via_api(db, org, coord):
+    rows = [(5, *SSO_ROWS[0][1:]), (None, *SSO_ROWS[1][1:]), (2, *SSO_ROWS[2][1:])]
+    data = historic_xlsx(rows)
+    body = _preview(coord, org["sso"], data).json()
+    assert any("1 fila(s) sin N°" in w for w in body["advertencias"])
+    plan_id = _confirm(coord, body["lote_id"], data, responsables=_resolve(org, Ana=None, Pedro=None)).json()["plan_id"]
+    assert sorted(a.seq for a in db.get(Plan, plan_id).actions) == [2, 5, 6]
+
+
+def test_confirm_infra_with_past_end_date_all_due_on_it(db, org, coord):
+    """Fecha de finalización ya pasada: se permite (la web lo advierte en rojo); todas quedan en esa fecha."""
+    data, body = _infra_preview(coord, org)
+    r = _confirm(
+        coord,
+        body["lote_id"],
+        data,
+        name="infra.xlsx",
+        fecha_fin="2026-10-12",
+        dias_prioridad=DAYS,
+        responsables=_resolve_raw(INFRA_RESP),
+    )
+    assert r.status_code == 201, r.text
+    acts = db.get(Plan, r.json()["plan_id"]).actions
+    assert {a.due_date for a in acts[:3]} == {date(2026, 10, 12)}
+    report = db.get(ImportBatch, body["lote_id"]).report
+    assert any("posterior a la finalización" in w for w in report["advertencias"])  # la fila con fecha propia

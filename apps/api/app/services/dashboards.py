@@ -1,0 +1,186 @@
+"""Tableros (fase 8, docs/reglas-negocio.md §4): agregados por plan, por departamento y de planta.
+
+Solo lectura (no escribe nada, así que no registra en audit_log). Misma visibilidad que los indicadores
+(`app/services/indicators.py`): el plan, con `plans.get` (404 si no se ve); el departamento, con
+`can_view_department`; la planta, solo para quien ve todos los departamentos (`can_view_all_departments`). Los totales
+de departamento y de planta usan solo planes **activos**. Los filtros se aplican después de la visibilidad: nunca la
+amplían. "Hoy" lo pasa el router (`plant_today_dep`); la condición nunca se guarda.
+"""
+
+from collections import defaultdict
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import date
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session, joinedload
+
+from app.domain import dashboard as dash
+from app.domain import permissions as p
+from app.domain.condition import DEFAULT_WARN_DAYS, Compliance
+from app.domain.plans import PlanStatus
+from app.models import Action, Department, Plan, User
+from app.services import plans as plans_svc
+from app.services.actors import actor_of
+from app.services.errors import Forbidden, NotFound
+from app.services.indicators import dates_of
+
+MAX_LISTED = 50  # acciones del grupo elegido en el tablero de departamento o planta
+
+
+def _row(a: Action, warn_days: int) -> dash.Row:
+    return dash.Row(
+        dates=dates_of(a),
+        original_due_date=a.original_due_date,
+        warn_days=warn_days,
+        priority=a.priority,
+        category=a.category,
+        district=a.district,
+        farm=a.farm,
+    )
+
+
+def _options(rows: Sequence[dash.Row]) -> dict[str, list[str]]:
+    """Valores de los filtros (de lo que el actor ve, antes de filtrar)."""
+    return {f: sorted({v for r in rows if (v := getattr(r, f))}) for f in ("district", "farm", "category")}
+
+
+def _series_bounds(rows: Sequence[dash.Row], start: date | None, end: date | None, today: date) -> tuple[date, date]:
+    dues = [r.original_due_date for r in rows]
+    first = start or min(dues, default=today)
+    last = end or max(dues, default=today)
+    return first, max(first, last)
+
+
+# ---------- por plan ----------
+
+
+@dataclass(frozen=True)
+class PlanDashboard:
+    plan: Plan
+    summary: dash.Summary
+    countdown: dash.Countdown | None
+    options: dict[str, list[str]]
+
+
+def for_plan(db: Session, actor: User, plan_id: int, *, today: date, filters: dash.Filters) -> PlanDashboard:
+    plan = plans_svc.get(db, actor, plan_id)
+    warn = plan.department.warn_days
+    rows = [_row(a, warn) for a in plan.actions]
+    target = dash.plan_target(plan.end_date, rows)
+    shown = [r for r in rows if filters.match(r, today)]
+    start, end = _series_bounds(rows, plan.start_date, target, today)
+    return PlanDashboard(
+        plan=plan,
+        summary=dash.summarize(shown, today=today, series_start=start, series_end=end),
+        countdown=dash.countdown(target, today, warn, start=plan.start_date),
+        options=_options(rows),
+    )
+
+
+# ---------- por departamento y de planta ----------
+
+
+@dataclass(frozen=True)
+class DepartmentRow:
+    department: Department
+    active_plans: int
+    compliance: Compliance
+    countdown: dash.Countdown | None
+
+
+@dataclass(frozen=True)
+class ListedAction:
+    action: Action
+    condition: str
+
+
+@dataclass(frozen=True)
+class ScopeDashboard:
+    department: Department | None  # None = planta
+    summary: dash.Summary
+    countdown: dash.Countdown | None
+    rows: list[DepartmentRow]
+    options: dict[str, list[str]]
+    actions: list[ListedAction]
+    actions_total: int
+
+
+def _departments(db: Session, actor: User, department_id: int | None) -> tuple[Department | None, list[Department]]:
+    a = actor_of(actor)
+    if department_id is None:
+        if not p.can_view_all_departments(a):
+            raise Forbidden("El tablero de planta es solo para aprobadores y gerencia")
+        depts = db.scalars(select(Department).where(Department.active.is_(True)).order_by(Department.code)).all()
+        return None, list(depts)
+    dept = db.get(Department, department_id)
+    if dept is None or not dept.active or not p.can_view_department(a, dept.id):
+        raise NotFound("Departamento no encontrado")
+    return dept, [dept]
+
+
+def _nearest(countdowns: Sequence[dash.Countdown | None], today: date, warn_days: int) -> dash.Countdown | None:
+    """La fecha meta más próxima que aún no pasó; si todas pasaron, la más reciente (la de menos atraso). Con los
+    días de aviso de quien la muestra y el inicio del plan elegido ("Día X de Y")."""
+    targets = [c for c in countdowns if c is not None]
+    upcoming = [c for c in targets if c.days >= 0]
+    chosen = min(upcoming, key=lambda c: c.target) if upcoming else max(targets, key=lambda c: c.target, default=None)
+    return dash.countdown(chosen.target, today, warn_days, start=chosen.start) if chosen else None
+
+
+def for_scope(
+    db: Session, actor: User, *, department_id: int | None, today: date, filters: dash.Filters
+) -> ScopeDashboard:
+    dept, depts = _departments(db, actor, department_id)
+    by_id = {d.id: d for d in depts}
+    plans = (
+        db.scalars(
+            select(Plan)
+            .where(Plan.status == PlanStatus.ACTIVO, Plan.department_id.in_(list(by_id)))
+            .options(joinedload(Plan.actions).joinedload(Action.responsible))
+            .order_by(Plan.id)
+        )
+        .unique()
+        .all()
+        if by_id
+        else []
+    )
+    plan_rows: dict[int, list[tuple[Action, dash.Row]]] = {}
+    plan_targets: dict[int, dash.Countdown | None] = {}
+    for plan in plans:
+        warn = by_id[plan.department_id].warn_days
+        pairs = [(a, _row(a, warn)) for a in plan.actions]
+        plan_rows[plan.id] = pairs
+        target = dash.plan_target(plan.end_date, [r for _, r in pairs])
+        plan_targets[plan.id] = dash.countdown(target, today, warn, start=plan.start_date)
+
+    all_rows = [r for pairs in plan_rows.values() for _, r in pairs]
+    shown = [(a, r) for pairs in plan_rows.values() for a, r in pairs if filters.match(r, today)]
+    per_dept: dict[int, list[dash.Row]] = defaultdict(list)
+    plans_per_dept: dict[int, list[int]] = defaultdict(list)
+    for plan in plans:
+        plans_per_dept[plan.department_id].append(plan.id)
+    for a, r in shown:
+        per_dept[a.plan.department_id].append(r)
+
+    def dept_countdown(d: Department) -> dash.Countdown | None:
+        return _nearest([plan_targets[pid] for pid in plans_per_dept[d.id]], today, d.warn_days)
+
+    dept_rows = [
+        DepartmentRow(d, len(plans_per_dept[d.id]), dash.compliance_of(per_dept[d.id], today), dept_countdown(d))
+        for d in depts
+    ]
+    warn = dept.warn_days if dept else DEFAULT_WARN_DAYS
+    first_start = min((pl.start_date for pl in plans), default=None)
+    last_target = max((c.target for c in plan_targets.values() if c is not None), default=None)
+    start, end = _series_bounds(all_rows, first_start, last_target, today)
+    listed = sorted(shown, key=lambda x: (x[0].due_date, x[0].plan_id, x[0].seq))
+    return ScopeDashboard(
+        department=dept,
+        summary=dash.summarize([r for _, r in shown], today=today, series_start=start, series_end=end),
+        countdown=_nearest(list(plan_targets.values()), today, warn),
+        rows=dept_rows,
+        options=_options(all_rows),
+        actions=[ListedAction(a, r.condition(today).value) for a, r in listed[:MAX_LISTED]],
+        actions_total=len(listed),
+    )

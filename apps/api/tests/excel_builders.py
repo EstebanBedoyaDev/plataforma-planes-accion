@@ -51,6 +51,91 @@ def template_xlsx(rows, *, header_row: int = 4) -> bytes:
     return buf.getvalue()
 
 
+INFRA_HEADERS = [
+    "#",
+    "DISTRITO ",
+    "FINCA",
+    "CATEGORÍA",
+    "ACTIVIDAD",
+    "Responsable",
+    "PRIORIDAD ",
+    "Fecha Inicio",
+    "Fecha Fin",
+    "Presupuesto",
+    "Días restantes",
+    "ESTADO",
+    "Avance Real %",
+    "Avance Esperado %",
+    "Icono",
+]
+
+# (n, distrito, finca, categoría, actividad, responsable, prioridad, inicio, fin, estado): todo inventado
+INFRA_ROWS = [
+    (
+        1,
+        "Distrito Norte",
+        "Finca Uno",
+        "TECHOS",
+        "Cambiar láminas del galpón",
+        "Área Ficticia",
+        "ALTA",
+        None,
+        None,
+        "Sin Empezar",
+    ),
+    (
+        2,
+        "Distrito Norte",
+        "Finca Dos",
+        "LETRINAS",
+        "Construir letrina",
+        "Área Ficticia",
+        "Media",
+        None,
+        None,
+        "En Proceso",
+    ),
+    (3, "Distrito Sur", "Finca Tres", "COMEDORES", "Reparar comedor", "Otra Área", "baja", None, None, "Atrasado"),
+    (
+        4,
+        "Distrito Sur",
+        "Finca Tres",
+        "TECHOS",
+        "Pintar techo",
+        "Otra Área",
+        "Alta",
+        "2026-10-01",
+        "2026-11-15",
+        "Completado",
+    ),
+]
+
+
+def infra_xlsx(rows=INFRA_ROWS, *, header_row: int = 13) -> bytes:
+    """Formato de Infraestructura: encabezado agrupado dos filas arriba (con "ACTIVIDAD" y "Fecha"), la fila real
+    de encabezados y columnas que no se importan (presupuesto, días restantes, avances, icono)."""
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Cronograma"
+    ws["E3"] = "PLAN DE INFRAESTRUCTURA (ficticio)"
+    ws["L4"], ws["N4"] = "FECHA INICIO", "2026-09-01"
+    for col, h in ((5, "CATEGORÍA"), (6, "ACTIVIDAD"), (7, "Responsable"), (10, "Fecha "), (13, "Estado")):
+        ws.cell(header_row - 2, col, h)
+    for i, h in enumerate(INFRA_HEADERS, start=2):
+        ws.cell(header_row, i, h)
+    for r, row in enumerate(rows, start=header_row + 1):
+        n, dist, finca, cat, act, resp, prio, start, due, status = row
+        for col, v in zip(range(2, 11), (n, dist, finca, cat, act, resp, prio, start, due), strict=True):
+            ws.cell(r, col, v)
+        ws.cell(r, 11, 1500)  # presupuesto: no se importa
+        ws.cell(r, 13, status)
+        ws.cell(r, 14, 1 if status == "Completado" else 0)  # avance real: fórmula del estado, no se importa
+        ws.cell(r, 16, "x")  # icono
+    buf = BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
 def inflate(data: bytes) -> bytes:
     """Misma hoja con dimensiones declaradas enormes y una celda con formato en la última fila y columna de Excel
     (como deja Excel al dar formato a columnas enteras): pocas filas reales."""

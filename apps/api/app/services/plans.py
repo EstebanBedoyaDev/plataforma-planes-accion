@@ -23,7 +23,9 @@ from app.services import audit, notifications
 from app.services.actors import actor_of
 from app.services.errors import Conflict, Forbidden, Invalid, NotFound
 
-FIELDS = ("title", "start_date", "audit_id", "status")
+FIELDS = ("title", "start_date", "end_date", "audit_id", "status")
+END_REQUIRED = "La fecha de finalización del plan es obligatoria"
+END_BEFORE_START = "La fecha de finalización no puede ser anterior a la fecha de inicio del plan"
 NOT_FOUND = "Plan no encontrado"
 CLOSED = "El plan está cerrado: para cambiarlo, primero reábrelo"
 
@@ -69,6 +71,8 @@ def _clean(db: Session, field: str, value: object) -> object:
         return title
     if field == "start_date" and value is None:
         raise Invalid("La fecha de inicio es obligatoria")
+    if field == "end_date" and value is None:  # una vez puesta no se vacía (fase 8)
+        raise Invalid(END_REQUIRED)
     if field == "audit_id" and value is not None and db.get(Audit, value) is None:
         raise Invalid("La auditoría indicada no existe")
     if field == "status":
@@ -77,6 +81,11 @@ def _clean(db: Session, field: str, value: object) -> object:
         except ValueError as e:
             raise Invalid("Estado de plan no válido") from e
     return value
+
+
+def _check_end(start: date, end: date | None) -> None:
+    if end is not None and end < start:
+        raise Invalid(END_BEFORE_START)
 
 
 def active_department(db: Session, department_id: int) -> Department:
@@ -129,14 +138,42 @@ def available_targets(actor: User, plan: Plan) -> list[PlanStatus]:
 
 def possible_responsibles(db: Session, actor: User, plan_id: int) -> list[User]:
     """Usuarios que pueden ser responsables en el departamento del plan (`can_be_responsible`), sin el propio actor
-    (nadie se asigna una acción). Solo para quien puede crear acciones en ese plan (`can_create_action`)."""
+    (nadie se asigna una acción) salvo el jefe del departamento (`can_self_assign`, §2.1). Solo para quien puede
+    crear acciones en ese plan (`can_create_action`)."""
     plan = get(db, actor, plan_id)
-    if not p.can_create_action(actor_of(actor), plan.department_id):
+    a = actor_of(actor)
+    if not p.can_create_action(a, plan.department_id):
         raise Forbidden
-    return responsible_candidates(db, plan.department_id, exclude_user_id=actor.id)
+    exclude = None if p.can_self_assign(a, plan.department_id) else actor.id
+    return responsible_candidates(db, plan.department_id, exclude_user_id=exclude)
 
 
-def responsible_candidates(db: Session, department_id: int, *, exclude_user_id: int) -> list[User]:
+GROUPING_FIELDS = ("district", "farm", "category")
+
+
+def suggestions(db: Session, actor: User, plan_id: int) -> dict[str, list[str]]:
+    """Valores distintos de distrito, finca y categoría ya usados en el departamento del plan (todas sus acciones),
+    para el formulario. Solo para quien crea o edita acciones en ese plan; un plan no visible responde 404."""
+    plan = get(db, actor, plan_id)
+    a = actor_of(actor)
+    if not (p.can_create_action(a, plan.department_id) or p.can_manage_plans(a)):
+        raise Forbidden
+    out: dict[str, list[str]] = {}
+    for field in GROUPING_FIELDS:
+        col = getattr(Action, field)
+        out[field] = list(
+            db.scalars(
+                select(col)
+                .join(Plan, Plan.id == Action.plan_id)
+                .where(Plan.department_id == plan.department_id, col.is_not(None))
+                .distinct()
+                .order_by(col)
+            )
+        )
+    return out
+
+
+def responsible_candidates(db: Session, department_id: int, *, exclude_user_id: int | None) -> list[User]:
     """Quienes pueden ser responsables en el departamento (`can_be_responsible`), sin `exclude_user_id` (el actor:
     nadie se asigna una acción). Sin comprobar permisos: lo hace quien la llama."""
     # Prefiltro en SQL (coordinadores de planta o miembros del departamento); la regla la decide el dominio.
@@ -145,7 +182,7 @@ def responsible_candidates(db: Session, department_id: int, *, exclude_user_id: 
         select(User)
         .where(
             User.active.is_(True),
-            User.id != exclude_user_id,
+            *([User.id != exclude_user_id] if exclude_user_id is not None else []),
             or_(User.global_role == p.GlobalRole.COORDINADOR_PLANTA, User.id.in_(in_dept)),
         )
         .options(selectinload(User.memberships))
@@ -164,13 +201,24 @@ def create(
     department_id: int,
     title: str,
     start_date: date,
+    end_date: date | None,
     audit_id: int | None = None,
     status: str = PlanStatus.ACTIVO,
 ) -> Plan:
+    """`end_date` (fecha de finalización) es obligatoria en todo plan nuevo (fase 8)."""
     _require_manage(actor)
+    if end_date is None:
+        raise Invalid(END_REQUIRED)
     active_department(db, department_id)
     plan = insert(
-        db, actor, department_id=department_id, title=title, start_date=start_date, audit_id=audit_id, status=status
+        db,
+        actor,
+        department_id=department_id,
+        title=title,
+        start_date=start_date,
+        end_date=end_date,
+        audit_id=audit_id,
+        status=status,
     )
     db.commit()
     return plan
@@ -183,6 +231,7 @@ def insert(
     department_id: int,
     title: str,
     start_date: date,
+    end_date: date | None = None,
     audit_id: int | None = None,
     status: str = PlanStatus.ACTIVO,
     event: str = "create",
@@ -191,6 +240,8 @@ def insert(
     """Alta sin commit (la usa también el importador, dentro de su transacción). Quien llama comprueba el permiso y
     bloquea el departamento activo (`active_department`)."""
     values = {f: _clean(db, f, v) for f, v in {"title": title, "start_date": start_date, "audit_id": audit_id}.items()}
+    values["end_date"] = end_date
+    _check_end(values["start_date"], end_date)
     values["status"] = _clean(db, "status", status)
     if values["status"] == PlanStatus.CERRADO:
         raise Invalid("Un plan nuevo empieza en borrador o activo")
@@ -245,6 +296,7 @@ def update(db: Session, actor: User, plan_id: int, changes: Mapping[str, object]
             new[field] = value
     if not new:
         return plan
+    _check_end(new.get("start_date", plan.start_date), new.get("end_date", plan.end_date))
     diff: dict[str, object] = {f: [as_json(getattr(plan, f)), as_json(v)] for f, v in new.items()}
 
     current = PlanStatus(plan.status)

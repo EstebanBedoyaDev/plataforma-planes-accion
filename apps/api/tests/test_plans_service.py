@@ -12,6 +12,7 @@ from app.services.errors import Conflict, Forbidden, Invalid, NotFound
 from tests import factories as f
 
 AS_OF = f.AS_OF
+END = date(2027, 1, 22)
 
 
 def _audit(db, event: str) -> list[AuditLog]:
@@ -37,7 +38,7 @@ def org(db):
 
 
 def _create(db, org, who="coord", **kw):
-    kw = {"department_id": org["sso"].id, "title": "Plan SSO 2026", "start_date": AS_OF, **kw}
+    kw = {"department_id": org["sso"].id, "title": "Plan SSO 2026", "start_date": AS_OF, "end_date": END, **kw}
     return svc.create(db, org[who], **kw)
 
 
@@ -54,6 +55,7 @@ def test_coordinator_creates_plan_with_audit(db, org):
         "title": [None, "Plan SSO 2026"],
         "start_date": [None, "2026-10-11"],
         "audit_id": [None, None],
+        "end_date": [None, "2027-01-22"],
         "status": [None, "activo"],
     }
 

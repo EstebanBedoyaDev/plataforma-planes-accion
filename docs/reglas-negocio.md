@@ -1,10 +1,12 @@
 # Reglas de negocio
 
-Estado: **v0.8** (v0.2: decisiones de la reunión con el cliente; v0.3: decisiones de diseño que cierran los
+Estado: **v0.9** (v0.2: decisiones de la reunión con el cliente; v0.3: decisiones de diseño que cierran los
 pendientes de v0.2; ambas registradas el 2026-10-15; v0.4: el cliente decide quién crea acciones y el nombre
 visible "Aprobador", 2026-11-10; v0.5: umbral de "por vencer" e indicadores, 2026-11-11; v0.6: evidencias y archivo original, 2026-11-15; v0.7: gerencia abre las evidencias, conservación y tipos confirmados por el
-cliente, y vistas de solo lectura de la fase 6 (§10), 2026-11-16; v0.8: avisos por correo y en la app (§5), 2026-11-19). El proyecto se organiza
-en **8 fases** (fase N = antiguo sprint N−1; las referencias "S1"… de este documento son históricas). Los puntos marcados ❓ siguen abiertos; los marcados
+cliente, y vistas de solo lectura de la fase 6 (§10), 2026-11-16; v0.8: avisos por correo y en la app (§5), 2026-11-19; v0.9: el jefe puede ser responsable de sus acciones, campos
+distrito/finca/categoría, fecha de finalización del plan, tableros y formato de Infraestructura del importador,
+2026-11-24/25). El proyecto se organiza
+en **9 fases** (fase 9 = exportar, despliegue, datos reales y piloto) (fase N = antiguo sprint N−1; las referencias "S1"… de este documento son históricas). Los puntos marcados ❓ siguen abiertos; los marcados
 **PENDIENTE** los debe decidir el cliente: no se implementa una solución propia (como mucho, la propuesta por
 defecto o el valor provisional que se indique). La numeración de secciones se conserva porque el código cita `§8`.
 
@@ -25,6 +27,11 @@ Una fila del Excel actual. Campos separados (en Excel se mezclaban según el dep
 Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora), cláusula de la norma
 (p. ej. RSPO P&C 2018 · 6.2.2), prioridad, avance manual.
 
+**Agrupadores (fase 8):** `distrito`, `finca` y `categoria`, opcionales, texto corto (máx. 100 caracteres; se
+quitan los espacios sobrantes; vacío = sin dato). Vienen del formato de Infraestructura (§9) y alimentan los
+tableros (§4). El formulario sugiere los valores ya usados en el departamento (`GET /plans/{id}/sugerencias`, para
+quien crea o edita acciones del plan) y se editan como el resto de campos (con diff en `audit_log`).
+
 ### 1.1 Plazo
 - El plazo es **variable por acción** (normalmente de 1 a 3 meses); no hay un plazo fijo por departamento ni por
   tipo de hallazgo (los plazos RSPO de §6 son solo referencia).
@@ -44,7 +51,7 @@ Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora
 | **Coordinador de planta** (`global_role`; en la interfaz, **"Aprobador"**) | todos los departamentos | crea planes, importa, crea y edita acciones, las asigna a responsables y es el **único** rol que aprueba, rechaza, cancela, reabre o reactiva acciones |
 | Gerencia (`global_role`) | todos los departamentos | consulta en lectura de todos los departamentos y **abre las evidencias** (archivo, nombre, quién la subió y comentario de revisión, igual que el jefe; decidido por el cliente, 2026-11-16, §2.4) |
 | Administrador (`global_role`) | sistema; ve planes solo de los departamentos donde tiene membresía | gestiona usuarios, departamentos y configuración; **no** aprueba, rechaza, cancela, reabre ni reactiva acciones |
-| Jefe de departamento (rol por departamento) | su departamento | ve el avance de su departamento y **crea acciones** en sus planes (fija la fecha límite y el responsable, obligatorio, al crear); después no las edita ni cambia su fecha |
+| Jefe de departamento (rol por departamento) | su departamento | ve el avance de su departamento y **crea acciones** en sus planes (fija la fecha límite y el responsable, obligatorio, al crear; puede elegirse **a sí mismo**); después no las edita ni cambia su fecha |
 | Consulta (rol por departamento) | su departamento | solo lectura |
 | Responsable (rol por departamento) | su departamento | miembro operativo; como cualquier usuario activo del departamento (salvo un admin), puede tener acciones de ese departamento |
 
@@ -77,10 +84,10 @@ Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora
 - **No se desactiva a nadie, ni se le quita una membresía, ni se le cambia el rol global** (p. ej. a admin, o de
   coordinador de planta a `usuario`) si con el cambio ya no podría ser responsable de alguna de sus acciones
   abiertas (pendiente, en progreso o en revisión). El error lista esas acciones: primero se reasignan.
-- **Departamentos:** solo el admin los crea, edita y desactiva (con diff en `audit_log`). No se desactiva un departamento
-  con planes en borrador o activos, ni con acciones abiertas: el error (409) lista esos planes y acciones. El admin ve el catálogo
-  completo de departamentos (también los inactivos) para gestionarlo; eso no le da acceso a sus planes. Los demás
-  ven los departamentos activos que les permite `can_view_department`.
+- **Departamentos:** solo el admin los crea, edita y desactiva (con diff en `audit_log`). No se desactiva un
+  departamento con planes en borrador o activos, ni con acciones abiertas: el error (409) lista esos planes y
+  acciones. El admin ve el catálogo completo de departamentos (también los inactivos) para gestionarlo; eso no le da
+  acceso a sus planes. Los demás ven los departamentos activos que les permite `can_view_department`.
 - Reglas implementadas en `app/domain/permissions.py` (puro) y aplicadas en `app/services/users.py` y
   `app/services/departments.py`.
 - **Ser responsable de una acción no es un rol:** se puede asignar una acción a cualquier usuario activo que
@@ -101,10 +108,15 @@ Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora
     **Para el jefe el responsable es obligatorio** (sin él, 422 "Indica el responsable de la acción"), porque
     después no podría asignarlo; para el coordinador de planta sigue siendo opcional. Regla:
     `must_assign_responsible_on_create` (quien no puede editar la acción después); la API la entrega en cada plan
-    como `responsable_obligatorio` y el formulario marca el campo con ese dato. Después, editar la acción (textos, prioridad, responsable) y cambiar la fecha límite con motivo siguen siendo
-    solo del coordinador de planta (`can_edit_action` no cambia).
-  - **Nadie se asigna una acción a sí mismo**, tampoco el jefe. La lista de responsables posibles la ve quien
-    puede crear acciones en ese plan y no lo incluye a él.
+    como `responsable_obligatorio` y el formulario marca el campo con ese dato. Después, editar la acción (textos,
+    prioridad, responsable) y cambiar la fecha límite con motivo siguen siendo solo del coordinador de planta
+    (`can_edit_action` no cambia).
+  - **Nadie se asigna una acción a sí mismo, salvo el jefe** (decidido por el cliente, 2026-11-24): al crear una
+    acción en un plan de su departamento, el jefe puede elegirse como responsable (`can_self_assign`; un coordinador
+    de planta con membresía de jefe, no). Para todos los
+    demás (también el coordinador de planta, cuyas acciones gestiona otro) sigue prohibido. La lista de responsables
+    posibles la ve quien puede crear acciones en ese plan; incluye al jefe y a nadie más de quien la pide. La regla 2
+    no cambia: el jefe-responsable sube la evidencia y la envía a revisión; aprueba un aprobador distinto (§2.2).
   - **Planes e importación:** solo el coordinador de planta (`can_manage_plans`).
 
 ### 2.2 Estado (lo registra una persona)
@@ -150,6 +162,11 @@ Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora
   suya. "Mis acciones" son las abiertas de las que es responsable, en planes activos.
 
 ### 2.3 Estado del plan
+- **Fecha de finalización (`end_date`, API `fecha_fin`, fase 8):** obligatoria en todo plan nuevo (formulario e
+  importador), editable por quien gestiona planes (con diff en `audit_log`); se cambia pero no se vacía y no puede
+  ser anterior a la fecha de inicio. Los planes anteriores a la fase 8 pueden seguir sin ella. Es la meta del conteo
+  regresivo de los tableros (§4). Una acción con fecha límite posterior se **puede guardar**: la API la marca
+  (`pasa_fin_plan`) y el formulario y la vista previa del importador lo advierten.
 `borrador → activo → cerrado`, y `cerrado → activo` (reapertura). Nada vuelve a `borrador`; cualquier otro cambio
 se rechaza. Lo cambia solo un coordinador de planta (`app/domain/plans.py`, `app/services/plans.py`).
 - **Cerrar** exige que todas sus acciones estén completadas o canceladas; si no, el error (409) las lista.
@@ -167,9 +184,9 @@ se rechaza. Lo cambia solo un coordinador de planta (`app/domain/plans.py`, `app
   archivos con macros (`.docm`/`.xlsm` o cualquier OOXML con `vbaProject.bin`), plantillas, ZIP, HTML, SVG, HEIC ni
   ejecutables. Los Office **protegidos con contraseña** tampoco (el archivo cifrado no es un OOXML legible).
   **Confirmado por el cliente (2026-11-16):** usarán fotos del teléfono, Word y Excel; la lista no cambia. HEIC,
-  `.doc`/`.xls` y Office con contraseña siguen rechazados: queda como verificación del piloto con teléfonos reales. El tipo
-  se decide por el **contenido** (firma del archivo; en OOXML, su estructura interna), nunca por la extensión ni por
-  el Content-Type del navegador. Desde el celular, la cámara entrega JPEG.
+  `.doc`/`.xls` y Office con contraseña siguen rechazados: queda como verificación del piloto con teléfonos reales.
+  El tipo se decide por el **contenido** (firma del archivo; en OOXML, su estructura interna), nunca por la
+  extensión ni por el Content-Type del navegador. Desde el celular, la cámara entrega JPEG.
 - **Contenido activo (decidido, 2026-11-15):** un Word o Excel con macros, **objetos OLE incrustados** (pueden
   llevar un ejecutable) o **controles ActiveX**, o que incruste otro documento con macros (p. ej. un `.xlsm`), se
   rechaza **como evidencia** con el mensaje "… guárdalo como PDF y súbelo de nuevo". **No** son contenido activo y se
@@ -190,9 +207,9 @@ se rechaza. Lo cambia solo un coordinador de planta (`app/domain/plans.py`, `app
 - **Retirar:** quien la subió retira una evidencia `pendiente` mientras la acción siga en `pendiente` o
   `en_progreso` (antes de enviarla a revisión) y vea el departamento. Se borra la fila y el archivo, y queda en
   `audit_log`. Una evidencia ya revisada (aprobada o rechazada) **no se borra nunca**. `can_withdraw_evidence`.
-- **Auditoría:** subir, retirar, revisar y **cada descarga** (también las de gerencia) quedan en `audit_log` (quién, cuándo, id). El diff lleva
-  id, acción, tipo, tamaño y `sha256`; **nunca** el nombre del archivo (puede traer datos personales), que tampoco va
-  a los logs.
+- **Auditoría:** subir, retirar, revisar y **cada descarga** (también las de gerencia) quedan en `audit_log` (quién,
+  cuándo, id). El diff lleva id, acción, tipo, tamaño y `sha256`; **nunca** el nombre del archivo (puede traer datos
+  personales), que tampoco va a los logs.
 - **Almacenamiento:** nombre en disco = UUID sin extensión bajo `STORAGE_DIR` (carpeta 0700, archivos 0600); nunca
   se usa nada que venga del cliente para armar la ruta. Se escribe primero el archivo y luego la fila: si la
   transacción falla se borra el archivo, así nunca queda una fila sin archivo. El nombre original se guarda saneado
@@ -200,7 +217,7 @@ se rechaza. Lo cambia solo un coordinador de planta (`app/domain/plans.py`, `app
   endpoint autorizado (`attachment`, `nosniff`, `no-store`).
 - **Conservación (decidido por el cliente, 2026-11-16):** las evidencias y los archivos originales del importador
   **no se borran nunca**: sin plazo ni borrado automático. La única excepción sigue siendo **Retirar** una evidencia
-  pendiente que aún no se envió a revisión (arriba). Consecuencia para el despliegue (fase 8): el almacenamiento solo
+  pendiente que aún no se envió a revisión (arriba). Consecuencia para el despliegue (fase 9): el almacenamiento solo
   crece; hay que dimensionar el disco y los respaldos.
 
 ## 3. Condición (la calcula el sistema, no se guarda)
@@ -254,6 +271,34 @@ solo para mostrar.
   con su umbral). Un admin sin membresías recibe una lista vacía.
 - **Avance esperado** = tiempo transcurrido entre inicio y vencimiento (idéntico a la columna K del Excel).
 
+### 4.1 Tableros (fase 8, decidido por el cliente 2026-11-25: para todos los departamentos)
+Solo lectura, calculados en el servidor en cada respuesta con "hoy" de la planta (`app/domain/dashboard.py`,
+`app/services/dashboards.py`); nada se guarda y no dejan `audit_log`.
+- **Por plan** (`GET /api/v1/plans/{id}/tablero`, quien ve el plan): totales por estado y por condición, indicadores
+  (cumplimiento a la fecha, avance), conteo regresivo, desgloses por prioridad, categoría, distrito y finca (cantidad,
+  completadas y % de avance; canceladas fuera) y la **curva semanal** acumulada de cumplidas frente a planeadas.
+- **Por departamento y de planta** (`GET /api/v1/tablero[?departamento_id=]`): lo mismo con las acciones de los
+  planes **activos**, más una fila por departamento. Sin departamento = planta, solo para quien ve todos los
+  departamentos (coordinador de planta y gerencia; si no, 403); un departamento que el actor no ve, 404. Incluye la
+  lista de acciones del grupo filtrado (máx. 50, por fecha límite) para la lista al hacer clic en un gráfico.
+- **Filtros:** distrito, finca, categoría, prioridad y condición; se aplican después de la visibilidad (nunca la
+  amplían). Las opciones de cada filtro salen de lo que el actor ve, antes de filtrar.
+- **Conteo regresivo:** días hasta la fecha de finalización del plan (§2.3); si el plan no la tiene, hasta la fecha
+  límite más lejana de sus acciones abiertas. En departamento y planta, la fecha de finalización **más próxima** de
+  los planes activos que **aún no pasó** (si todas pasaron, la más reciente: muestra los días de atraso). Es
+  **urgente** (la web lo muestra en rojo, siempre con el número) cuando faltan ≤ días de aviso del departamento (§3;
+  en la planta, 15).
+- **Día X de Y (tiempo transcurrido):** junto al conteo, "Día X de Y" del plan cuya fecha meta se muestra: Y = días
+  del inicio del plan a la meta (ambos incluidos), X = días desde el inicio hasta hoy contando el inicio como día 1
+  (0 antes de empezar; nunca más que Y), con una barra de X / Y. Lo calcula el servidor con "hoy" inyectado
+  (`dashboard.countdown`); sin inicio válido (posterior a la meta) no se muestra.
+- **Colores:** la dona por condición usa los mismos colores que las etiquetas de condición (`CONDITION_COLOR`), y
+  cada segmento lleva etiqueta, número y % visibles.
+- **Curva semanal** (semanas ISO, lunes a domingo, desde el inicio del plan hasta la fecha meta; máx. 104 semanas,
+  siempre con la de hoy): **planeadas** acumuladas por `original_due_date` (línea base fija: una reprogramación se
+  ve como atraso, decidido 2026-11-25) y **cumplidas** acumuladas por `completed_at` (las completadas importadas sin
+  fecha de cierre cuentan desde la primera semana). Las semanas futuras no tienen cumplidas.
+
 ## 5. Avisos por correo y en la app (decidido, 2026-11-19, fase 7)
 Todo aviso aparece en la **campana** de la app y además sale por **correo**. Nunca se avisa a quien hizo el cambio,
 ni a usuarios inactivos, sin correo o con la invitación sin aceptar (`can_receive` en `app/domain/alerts.py`).
@@ -301,6 +346,9 @@ El job vuelve a comprobar cada aviso; si ya no aplica se marca `descartado` (no 
 - **Un solo correo por persona y envío**, agrupando todo lo nuevo. **Tope diario** configurable
   (`ALERTS_DAILY_CAP`, 400 por defecto; Gmail personal permite 500): al alcanzarlo, lo demás queda pendiente para el
   día siguiente y el job lo informa.
+- **Listas largas (fase 8):** cada lista de un correo (avisos de acciones, vencidas y por vencer de un resumen)
+  muestra como máximo **20** acciones y luego "y N más en la plataforma" (`MAX_LISTED` en `app/mail_templates.py`);
+  el total se sigue mostrando.
 - **Contenido mínimo**: nunca el texto de la acción, del hallazgo, de la evidencia ni de los comentarios (pueden
   traer datos de salud o maternidad). Sí: departamento, título del plan, N.º, fecha límite (dd/mm/aaaa), condición y
   el enlace `PUBLIC_URL/planes/:id?accion=:id`. Texto plano y HTML simple en español; todo dato de usuario escapado
@@ -353,7 +401,7 @@ El job vuelve a comprobar cada aviso; si ya no aplica se marca `descartado` (no 
 - El detalle de cada aviso (destinatario, tipo, estado del correo, intentos, último código) queda en
   `notifications`. **Única excepción** a la regla 4: el estado de envío y de lectura de `notifications` no se
   audita; su rastro es la propia tabla.
-- **Pendiente (fase 8):** purgar avisos antiguos.
+- **Pendiente (fase 9):** purgar avisos antiguos.
 
 ## 6. Plazos RSPO (referencia para `finding_type`) ❓ confirmar con el organismo certificador
 - NC mayor en auditoría anual/recertificación: 90 días.
@@ -389,10 +437,10 @@ evidencia. No se usa en los planes actuales (son planes de cierre de hallazgos, 
 - Logout revoca solo la sesión de ese dispositivo (las demás siguen activas). Desactivar un usuario o cambiar su
   contraseña revoca **todas** sus sesiones (`revoke_all_sessions`, misma transacción que el cambio).
 - Auditoría: login correcto (`user`/`login`, con id de intento y de sesión), fallido (`login_attempt`/
-  `login_failed`, con motivo), bloqueado (`login_blocked`, motivo `bloqueado`, `bloqueado_ip` o `espera_cerrojo`), logout (id de la
-  sesión), `password_change`, `deactivate` y `sessions_revoked` (cuántas y por qué). `audit_log` guarda solo el id
-  del intento y el motivo: correo e IP quedan únicamente en `login_attempts`. Nunca se guarda la contraseña, el
-  hash ni el token.
+  `login_failed`, con motivo), bloqueado (`login_blocked`, motivo `bloqueado`, `bloqueado_ip` o `espera_cerrojo`),
+  logout (id de la sesión), `password_change`, `deactivate` y `sessions_revoked` (cuántas y por qué). `audit_log`
+  guarda solo el id del intento y el motivo: correo e IP quedan únicamente en `login_attempts`. Nunca se guarda la
+  contraseña, el hash ni el token.
 - **Migraciones y `audit_log`**: las migraciones de esquema (Alembic) no escriben en `audit_log`; su rastro es
   `alembic_version` más el historial de git (p. ej. el renombre de "coordinador" a "jefe" en S1). Una migración
   que cambie **datos de negocio** en producción sí debe registrar sus filas en `audit_log` con actor "sistema"
@@ -408,13 +456,13 @@ evidencia. No se usa en los planes actuales (son planes de cierre de hallazgos, 
 - **Alta por invitación** (admin y coordinadores de planta): el usuario nace sin contraseña y se genera un enlace
   personal de un solo uso que vence en **72 h**, donde la persona crea su contraseña (12+ caracteres). En BD se
   guarda solo el hash (sha256) del token; el enlace se devuelve una vez en la respuesta para copiarlo (el envío
-  por correo queda para la fase 8). El token va en el fragmento (`PUBLIC_URL/invitacion#token`) y se envía en el cuerpo
+  por correo queda para la fase 9). El token va en el fragmento (`PUBLIC_URL/invitacion#token`) y se envía en el cuerpo
   al aceptar, así no queda en logs de acceso. Emitir un enlace nuevo invalida el anterior; desactivar al usuario
   también. Cualquier fallo al aceptar da el mismo error genérico. `PUBLIC_URL` es obligatoria en producción.
 - Todo cambio de rol global, membresía o estado activo deja diff en `audit_log` y revoca todas las sesiones del
   usuario en la misma transacción (motivos `cambio_rol`, `cambio_departamentos`, `desactivacion`,
   `reactivacion`; al aceptar una invitación, `invitacion`).
-- **Pendiente (fase 8, despliegue):** job programado que purgue `login_attempts` con más de 90 días (guarda
+- **Pendiente (fase 9, despliegue):** job programado que purgue `login_attempts` con más de 90 días (guarda
   correo e IP, datos personales), `user_sessions` vencidas o revocadas y `login_locks` sin uso en la ventana.
 
 ## 9. Importador (permanente)
@@ -435,6 +483,27 @@ pantalla `/importar`).
   normalizados, en este orden: **N° · Hallazgo · Acción · Evidencia · Responsable · Fecha inicio · Fecha límite ·
   Estado**. Hallazgo es opcional (cada fila nace de un hallazgo de auditoría, pero puede quedar vacío); Acción y
   Fecha límite son obligatorias.
+- **Formato de Infraestructura (fase 8, perfil `infraestructura`):** se reconoce por una fila que trae todos sus
+  encabezados (`# · Distrito · Finca · Categoría · Actividad · Responsable · Prioridad · Fecha inicio · Fecha fin ·
+  Estado`, en cualquier orden; normalizados sin tildes ni mayúsculas), aunque tenga encima un encabezado agrupado. Se
+  busca antes que la plantilla y que los históricos. Mapeo fijo: Actividad → acción; Distrito, Finca y Categoría →
+  sus campos (§1; más de 100 caracteres → sin ese dato, con advertencia); Prioridad → alta/media/baja (vacía o
+  desconocida → media, con advertencia sin el valor). Presupuesto, Días restantes, Avance real (fórmula del estado),
+  Avance esperado e Icono **no se importan**. "Responsable" trae **áreas**, no personas: se resuelven con los alias del
+  departamento como cualquier nombre. Estados como en los demás perfiles ("Atrasado" no se guarda: la condición se
+  calcula).
+- **Fechas por prioridad (decidido por el cliente, 2026-11-25; solo perfil `infraestructura`):** las filas **sin
+  fecha límite no se omiten**. En la vista previa, quien importa ve cuántas faltan y fija los días por prioridad
+  (alta 30, media 60, baja 90 por defecto; 1 a 365), contados desde **hoy en la planta**. Ninguna fecha calculada
+  pasa de la fecha de finalización del plan: si pasa, queda en esa fecha, y la vista previa dice cuántas se
+  ajustaron. La fecha final queda como `due_date` y `original_due_date`; el inicio de esas acciones es hoy, salvo
+  que la fila traiga su propio inicio, que se conserva (nunca después de su fecha límite). Las filas que ya traen
+  fecha la conservan (con advertencia si pasan del fin del plan). Sin decidir los días no se confirma (422). En los
+  demás perfiles las filas sin fecha se siguen omitiendo. Al confirmar, el servidor vuelve a calcular todo con "hoy"
+  del momento de confirmar (`apply_priority_dates` en `app/importers/excel_plan.py`); la web solo lo muestra.
+- **Fecha de finalización del plan:** la vista previa de **cualquier** importación la pide y la confirmación la
+  exige (§2.3); queda en el diff del lote junto con los días por prioridad y los conteos de fechas calculadas y
+  ajustadas.
 - **Detección explícita de perfil**, en dos pasos: (a) la plantilla oficial se reconoce por sus encabezados
   normalizados exactos (distintos de los históricos "Actividades"/"Evidencia esperada") y su mapeo es fijo, sin
   heurística; (b) los Excel con encabezados históricos, que RH y SSO comparten, se distinguen por el contenido de la
@@ -443,7 +512,7 @@ pantalla `/importar`).
   **rechaza** el archivo (422 en español): nunca se asume `accion_evidencia` por defecto.
 - **Lectura acotada del archivo subido:** máx. 10 MB, `.xlsx`/`.xlsm`. Las subidas a `/api/v1/imports` se rechazan
   por `Content-Length` (413, o 411 si falta) antes de recibir el cuerpo, incluso sin sesión; el proxy del despliegue
-  debe fijar además su propio tope de cuerpo (requisito de la fase 8). Desde la fase 5 **toda** petición con cuerpo
+  debe fijar además su propio tope de cuerpo (requisito de la fase 9). Desde la fase 5 **toda** petición con cuerpo
   tiene tope: 1 MB por defecto; el tope mayor solo en las dos subidas (importador y evidencias: máx. del archivo +
   512 KB); un cuerpo por trozos sin `Content-Length` → 411 (`app/main.py`). Bomba zip: más de 100 MB descomprimidos se
   rechaza antes de abrir el libro. XML con `defusedxml`; lectura en streaming
@@ -469,7 +538,10 @@ pantalla `/importar`).
   inicial (**borrador** por defecto, o activo), responsables, aceptación del duplicado y de las filas omitidas. Una
   sola transacción: crea el plan y sus acciones (con el estado que traían del Excel; `original_due_date` =
   `due_date`; las completadas sin `completed_at`, ver §3), guarda los alias y marca el lote como confirmado. El `#`
-  del Excel se conserva como `seq` si todas las filas lo traen sin repetir; si no, se numera 1..n (advertencia).
+  del Excel se conserva como `seq` (huecos incluidos). **Cambio de la fase 8 (2026-11-25):** las filas sin N° (o
+  con uno no positivo) se numeran a continuación del mayor, con una advertencia que dice cuántas (sin valores);
+  solo si hay N° repetidos se renumera todo 1..n (advertencia). Los usuarios se refieren a las actividades por ese
+  número (`assign_sequence`).
   Inicio del plan: la "Fecha inicio" del encabezado del Excel, o el inicio más temprano de las acciones, o la fecha
   límite más temprana.
 - **Lote (`import_batches`):** nace en `preview` y termina `confirmado` (con su plan) o `descartado`. Solo quien

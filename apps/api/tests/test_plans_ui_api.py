@@ -282,8 +282,30 @@ def test_responsible_required_only_for_jefe(db, org, login_as, who, expected):
         assert r.json()["responsable"] is None
 
 
-def test_jefe_cannot_assign_to_self(db, org, login_as):
-    r = _post_action(login_as(org["jefe"]), org["plan"].id, fecha_limite="2026-12-15", responsable_id=org["jefe"].id)
+def test_jefe_may_assign_to_self(db, org, login_as):
+    """Decisión del cliente (2026-11-24): el jefe puede ser responsable de sus propias acciones (§2.1)."""
+    c = login_as(org["jefe"])
+    ids = [u["id"] for u in c.get(f"/api/v1/plans/{org['plan'].id}/responsables-posibles").json()]
+    assert org["jefe"].id in ids
+    r = _post_action(c, org["plan"].id, fecha_limite="2026-12-15", responsable_id=org["jefe"].id)
+    assert r.status_code == 201, r.text
+    assert r.json()["responsable"]["id"] == org["jefe"].id
+
+
+def test_coordinator_with_jefe_membership_still_cannot_self_assign(db, org, login_as):
+    coord_jefe = f.user(db, "coordinador_planta", {org["sso"]: "jefe"})
+    c = login_as(coord_jefe)
+    ids = [u["id"] for u in c.get(f"/api/v1/plans/{org['plan'].id}/responsables-posibles").json()]
+    assert coord_jefe.id not in ids
+    r = _post_action(c, org["plan"].id, fecha_limite="2026-12-15", responsable_id=coord_jefe.id)
+    assert r.status_code == 403
+
+
+def test_coordinator_is_not_offered_as_own_responsible(db, org, login_as):
+    c = login_as(org["coord"])
+    ids = [u["id"] for u in c.get(f"/api/v1/plans/{org['plan'].id}/responsables-posibles").json()]
+    assert org["coord"].id not in ids
+    r = _post_action(c, org["plan"].id, fecha_limite="2026-12-15", responsable_id=org["coord"].id)
     assert r.status_code == 403
     assert "asignarte" in r.json()["detail"]
 
@@ -324,8 +346,8 @@ def test_possible_responsibles(db, org, login_as):
 def test_possible_responsibles_for_jefe(db, org, login_as):
     r = login_as(org["jefe"]).get(f"/api/v1/plans/{org['plan'].id}/responsables-posibles")
     assert r.status_code == 200, r.text
-    # todos los que pueden ser responsables, sin el propio jefe
-    assert {u["id"] for u in r.json()} == {org[k].id for k in ("coord", "coord2", "resp", "resp2")}
+    # todos los que pueden ser responsables, incluido el propio jefe (§2.1, 2026-11-24)
+    assert {u["id"] for u in r.json()} == {org[k].id for k in ("coord", "coord2", "resp", "resp2", "jefe")}
 
 
 @pytest.mark.parametrize("who", ["gerencia", "resp", "admin_sso"])

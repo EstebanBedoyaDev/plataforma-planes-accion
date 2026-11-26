@@ -257,6 +257,28 @@ def test_admin_never_creates_actions_whatever_its_membership(role):
     assert not p.can_create_action(Actor(GlobalRole.ADMIN, {SSO: role}), SSO)
 
 
+@cases(
+    {
+        "admin": (False, False),
+        "admin_consulta_rh": (False, False),
+        "coord": (False, False),  # sus acciones las gestiona otro aprobador
+        "gerencia": (False, False),
+        "jefe_sso": (False, True),  # el jefe puede ser responsable de sus propias acciones (2026-11-24)
+        "consulta_sso": (False, False),
+        "resp_sso": (False, False),
+        "sin_dpto": (False, False),
+    }
+)
+def test_can_self_assign_only_jefe_of_the_department(actor, expected):
+    assert (p.can_self_assign(actor, RH), p.can_self_assign(actor, SSO)) == expected
+
+
+def test_admin_or_inactive_jefe_never_self_assigns():
+    assert not p.can_self_assign(Actor(GlobalRole.ADMIN, {SSO: DeptRole.JEFE}), SSO)
+    assert not p.can_self_assign(replace(JEFE_SSO, active=False), SSO)
+    assert not p.can_self_assign(Actor(GlobalRole.COORDINADOR_PLANTA, {SSO: DeptRole.JEFE}), SSO)
+
+
 @cases({k: k != "coord" for k in ALL_ACTORS})
 def test_responsible_required_on_create_for_whoever_cannot_edit_later(actor, expected):
     """Quien no podrá editar la acción (el jefe) debe asignar el responsable al crearla; el aprobador no (§2.1)."""
@@ -278,6 +300,7 @@ BOOL_CHECKS = {
     "can_assign_dept_role": lambda a: p.can_assign_dept_role(a, DeptRole.RESPONSABLE),
     "can_be_responsible": lambda a: p.can_be_responsible(a, SSO),
     "can_create_action": lambda a: p.can_create_action(a, SSO),
+    "can_self_assign": lambda a: p.can_self_assign(a, SSO),
     "can_download_original_file": p.can_download_original_file,
     "can_view_any_department": p.can_view_any_department,
     "can_view_all_departments": p.can_view_all_departments,

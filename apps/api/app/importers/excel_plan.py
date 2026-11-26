@@ -12,8 +12,11 @@ Hechos de la plantilla real (ver docs/analisis-excel.md):
     perfil ACCION_EVIDENCIA -> "Actividades" = acción,   "Evidencia esperada" = evidencia (SSO)
 
 Plantilla oficial (reglas-negocio §9): encabezados normalizados exactos (`TEMPLATE_HEADERS`, con Hallazgo opcional);
-se reconoce por ellos y su mapeo es fijo. Los históricos (RH, SSO) comparten encabezados y se distinguen por el
-contenido de la columna A (`detect_profile`), que rechaza lo dudoso en vez de asumir un perfil.
+se reconoce por ellos y su mapeo es fijo. Formato de Infraestructura (fase 8): fila con todos los encabezados de
+`INFRA_COLUMNS` (debajo de un encabezado agrupado); mapeo fijo por encabezado, distrito/finca/categoría/prioridad a
+sus campos y filas sin fecha límite conservadas: la fecha la decide quien importa con `apply_priority_dates`.
+Los históricos (RH, SSO) comparten encabezados y se distinguen por el contenido de la columna A (`detect_profile`),
+que rechaza lo dudoso en vez de asumir un perfil.
 
 Lectura acotada: el libro se lee en modo streaming (`read_only`) sin fiarse de las dimensiones declaradas por la hoja
 (Excel las infla por formato). Se recorren como máximo `MAX_COLS` columnas y se deja de leer tras `EMPTY_RUN_STOP`
@@ -29,7 +32,7 @@ import re
 import unicodedata
 import zipfile
 from dataclasses import asdict, dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from enum import StrEnum
 from io import BytesIO
 from pathlib import Path
@@ -45,6 +48,13 @@ from app.ooxml import ZipTooLarge, check_zip_bomb
 class ColumnProfile(StrEnum):
     HALLAZGO_ACCION = "hallazgo_accion"
     ACCION_EVIDENCIA = "accion_evidencia"
+    INFRAESTRUCTURA = "infraestructura"
+
+
+class HeaderKind(StrEnum):
+    INFRA = "infra"
+    TEMPLATE = "template"
+    HISTORIC = "historic"
 
 
 STATUS_MAP: dict[str, Status] = {
@@ -78,6 +88,27 @@ HEADER_ALIASES: dict[str, tuple[str, ...]] = {
 # Plantilla oficial: encabezados ya normalizados con `_norm` ("N°" -> "n"), en este orden.
 TEMPLATE_HEADERS = ("n", "hallazgo", "accion", "evidencia", "responsable", "fecha inicio", "fecha limite", "estado")
 TEMPLATE_COLUMNS = ("seq", "finding", "col_a", "col_b", "responsible", "start", "due", "status")
+
+# Formato de Infraestructura: encabezado normalizado -> columna. Se reconoce si la fila los trae todos (en cualquier
+# orden); Presupuesto, Días restantes, Avance real/esperado e Icono no se importan (el avance real es una fórmula
+# del estado).
+INFRA_COLUMNS = {
+    "#": "seq",
+    "distrito": "district",
+    "finca": "farm",
+    "categoria": "category",
+    "actividad": "col_a",
+    "responsable": "responsible",
+    "prioridad": "priority",
+    "fecha inicio": "start",
+    "fecha fin": "due",
+    "estado": "status",
+}
+PRIORITIES = ("alta", "media", "baja")
+DEFAULT_PRIORITY_DAYS = {"alta": 30, "media": 60, "baja": 90}  # decisión del cliente, 2026-11-25 (editables)
+MAX_PRIORITY_DAYS = 365
+MAX_GROUPING_LEN = 100  # actions.district / farm / category
+GROUPING_LABELS = {"district": "distrito", "farm": "finca", "category": "categoría"}
 
 # Detección de perfil de los históricos: proporción de filas tipo hallazgo en la columna A.
 HALLAZGO_MIN_RATIO = 0.7
@@ -150,6 +181,11 @@ class ActionDraft:
     condition: str | None = None
     days_remaining: int | None = None
     excel_said_atrasado: bool = False
+    priority: str = "media"
+    district: str | None = None
+    farm: str | None = None
+    category: str | None = None
+    needs_due: bool = False  # Infraestructura sin fecha límite: la fija `apply_priority_dates`
 
 
 @dataclass
@@ -261,14 +297,23 @@ def _is_template_header(norm_row: list[str]) -> bool:
     return [h for h in norm_row if h] == list(TEMPLATE_HEADERS)
 
 
-def _find_header(rows: list[tuple[Any, ...]]) -> tuple[int, bool] | None:
-    """(fila, es_plantilla) de la fila de encabezados entre las primeras HEADER_SEARCH_ROWS."""
-    for r, row in enumerate(rows[:HEADER_SEARCH_ROWS], start=1):
-        normed = [_norm(v) for v in row]
-        if _is_template_header(normed):
-            return r, True
-        if any(h in HEADER_ALIASES["col_a"] for h in normed):
-            return r, False
+def _is_infra_header(norm_row: list[str]) -> bool:
+    return set(INFRA_COLUMNS) <= set(norm_row)
+
+
+def _find_header(rows: list[tuple[Any, ...]]) -> tuple[int, HeaderKind] | None:
+    """(fila, tipo) de la fila de encabezados entre las primeras HEADER_SEARCH_ROWS.
+
+    Infraestructura y plantilla se buscan primero en todas esas filas: el encabezado agrupado de Infraestructura
+    (encima del real) trae "ACTIVIDAD" y se confundiría con los encabezados históricos."""
+    normed = [[_norm(v) for v in row] for row in rows[:HEADER_SEARCH_ROWS]]
+    for kind, check in ((HeaderKind.INFRA, _is_infra_header), (HeaderKind.TEMPLATE, _is_template_header)):
+        for r, row in enumerate(normed, start=1):
+            if check(row):
+                return r, kind
+    for r, row in enumerate(normed, start=1):
+        if any(h in HEADER_ALIASES["col_a"] for h in row):
+            return r, HeaderKind.HISTORIC
     return None
 
 
@@ -290,7 +335,7 @@ def _open_workbook(data: bytes, *, data_only: bool) -> Any:
         raise ImportError_("No se pudo abrir el archivo: no es un Excel .xlsx válido.") from e
 
 
-def _load_sheets(data: bytes) -> tuple[str, _Grid, _Grid, int, bool]:
+def _load_sheets(data: bytes) -> tuple[str, _Grid, _Grid, int, HeaderKind]:
     """Elige la hoja con la fila de encabezados y la lee acotada (fórmulas y valores)."""
     _check_zip(data)
     wb_f = _open_workbook(data, data_only=False)
@@ -300,8 +345,8 @@ def _load_sheets(data: bytes) -> tuple[str, _Grid, _Grid, int, bool]:
         for name in names:
             found = _find_header(_read_rows(wb_f[name], limit=HEADER_SEARCH_ROWS))
             if found:
-                header_row, is_template = found
-                return name, _Grid(_read_rows(wb_f[name])), _Grid(_read_rows(wb_v[name])), header_row, is_template
+                header_row, kind = found
+                return name, _Grid(_read_rows(wb_f[name])), _Grid(_read_rows(wb_v[name])), header_row, kind
     except ImportError_:
         raise
     except Exception as e:
@@ -310,9 +355,100 @@ def _load_sheets(data: bytes) -> tuple[str, _Grid, _Grid, int, bool]:
         wb_f.close()
         wb_v.close()
     raise ImportError_(
-        "No se encontró la fila de encabezados: el archivo no tiene la columna 'Actividades' de los cronogramas ni "
-        "los encabezados de la plantilla oficial."
+        "No se encontró la fila de encabezados: el archivo no tiene la columna 'Actividades' de los cronogramas, "
+        "los encabezados de la plantilla oficial ni los del formato de Infraestructura."
     )
+
+
+def _infra_fields(draft: ActionDraft, x: dict[str, Any], warnings: list[str]) -> None:
+    """Prioridad y agrupadores de una fila de Infraestructura. Las advertencias nunca repiten el valor de la celda."""
+    prio = _norm(x.get("priority"))
+    if prio in PRIORITIES:
+        draft.priority = prio
+    else:
+        warnings.append(f"Fila {draft.row}: prioridad vacía o desconocida; se importa como media.")
+    for key, label in GROUPING_LABELS.items():
+        v = x.get(key)
+        if v and len(v) > MAX_GROUPING_LEN:
+            warnings.append(f"Fila {draft.row}: el {label} es demasiado largo; se importa sin ese dato.")
+            v = None
+        setattr(draft, key, v)
+
+
+def _set_condition(draft: ActionDraft, as_of: date, warn_days: int) -> None:
+    if draft.due_date is None:
+        draft.condition = draft.days_remaining = None
+        return
+    ad = ActionDates(status=draft.status, start_date=draft.start_date, due_date=draft.due_date)
+    draft.condition = compute_condition(ad, as_of, warn_days).value
+    draft.days_remaining = (draft.due_date - as_of).days if draft.status != Status.COMPLETADA else None
+
+
+@dataclass(frozen=True)
+class PriorityDates:
+    calculated: int  # filas sin fecha que la recibieron
+    capped: int  # de esas, cuántas quedaron en la fecha de finalización (hoy + días pasaba de ella)
+    own_after_end: int  # filas que ya traían fecha límite y pasan de la fecha de finalización (advertencia)
+
+
+def check_priority_days(days_by_priority: dict[str, int]) -> dict[str, int]:
+    if set(days_by_priority) != set(PRIORITIES):
+        raise ValueError("Indica los días para las prioridades alta, media y baja")
+    for v in days_by_priority.values():
+        if not isinstance(v, int) or isinstance(v, bool) or not 1 <= v <= MAX_PRIORITY_DAYS:
+            raise ValueError(f"Los días por prioridad deben estar entre 1 y {MAX_PRIORITY_DAYS}")
+    return dict(days_by_priority)
+
+
+def apply_priority_dates(
+    drafts: list[ActionDraft],
+    *,
+    today: date,
+    plan_end: date,
+    days_by_priority: dict[str, int],
+    warn_days: int = DEFAULT_WARN_DAYS,
+) -> PriorityDates:
+    """Fechas de las filas sin fecha límite (formato de Infraestructura, decisión del cliente 2026-11-25).
+
+    Fecha límite = hoy de la planta + días de su prioridad, nunca después de `plan_end` (si pasa, queda en esa fecha).
+    El inicio es hoy (el plazo corre desde hoy) salvo que la fila traiga su propio inicio, que se conserva; nunca
+    después de la fecha límite. Las filas que ya traen fecha límite la conservan. Recalcula la condición de todas.
+    Puro: `today` lo pasa quien llama."""
+    days = check_priority_days(days_by_priority)
+    calculated = capped = 0
+    for d in drafts:
+        if not d.needs_due:
+            continue
+        target = today + timedelta(days=days[d.priority])
+        d.due_date = min(target, plan_end)
+        d.start_date = min(d.start_date or today, d.due_date)
+        calculated += 1
+        capped += target > plan_end
+    for d in drafts:
+        _set_condition(d, today, warn_days)
+    own_after_end = sum(1 for d in drafts if not d.needs_due and d.due_date and d.due_date > plan_end)
+    return PriorityDates(calculated, capped, own_after_end)
+
+
+def assign_sequence(seqs: list[int | None]) -> tuple[list[int], list[str]]:
+    """N° de cada acción (§9, cambio de la fase 8): se conservan los del archivo (huecos incluidos) y las filas sin
+    N° (o con uno no positivo) se numeran a continuación del mayor. Solo si hay N° repetidos se renumera todo 1..n.
+    Las advertencias dicen cuántas, nunca valores."""
+    valid = [s for s in seqs if s is not None and s > 0]
+    if len(set(valid)) != len(valid):
+        return list(range(1, len(seqs) + 1)), ["La columna 'N°' tiene números repetidos: se numeró 1..n."]
+    missing = len(seqs) - len(valid)
+    if not missing:
+        return [s for s in seqs if s is not None], []
+    nxt = max(valid, default=0)
+    out: list[int] = []
+    for s in seqs:
+        if s is not None and s > 0:
+            out.append(s)
+        else:
+            nxt += 1
+            out.append(nxt)
+    return out, [f"{missing} fila(s) sin N°: se numeraron a continuación del mayor."]
 
 
 def parse_workbook(
@@ -327,7 +463,8 @@ def parse_workbook(
     aliases = {_norm(k): v for k, v in (responsible_aliases or {}).items()}
     warnings: list[str] = []
     skipped: list[SkippedRow] = []
-    sheet_name, ws_f, ws_v, header_row, is_template = _load_sheets(data)
+    sheet_name, ws_f, ws_v, header_row, kind = _load_sheets(data)
+    is_template, is_infra = kind == HeaderKind.TEMPLATE, kind == HeaderKind.INFRA
 
     def value(r: int, c: int) -> Any:
         """Valor calculado; si no hay caché y es una referencia simple (=$J$4), la resuelve."""
@@ -346,6 +483,11 @@ def parse_workbook(
     if is_template:
         positions = [c for c in range(1, ws_f.max_column + 1) if _norm(ws_f.cell(header_row, c).value)]
         cols = dict(zip(TEMPLATE_COLUMNS, positions, strict=True))
+    elif is_infra:
+        for c in range(1, ws_f.max_column + 1):
+            key = INFRA_COLUMNS.get(_norm(ws_f.cell(header_row, c).value))
+            if key and key not in cols:
+                cols[key] = c
     else:
         for c in range(1, ws_f.max_column + 1):
             h = _norm(ws_f.cell(header_row, c).value)
@@ -404,7 +546,7 @@ def parse_workbook(
             elif any(
                 value(r, cols[k]) not in (None, "") for k in ("col_b", "finding", "responsible", "status") if k in cols
             ) or (isinstance(seq_v, (int, float))):
-                label = "Acción" if is_template else "Actividades"
+                label = "Acción" if is_template else "Actividad" if is_infra else "Actividades"
                 skipped.append(SkippedRow(r, f"Tiene datos pero la columna '{label}' está vacía (¿celda combinada?)"))
             continue
         rows.append(
@@ -414,13 +556,18 @@ def parse_workbook(
                 "a": a,
                 "b": _clean(value(r, cols["col_b"])) if "col_b" in cols else None,
                 "finding": _clean(value(r, cols["finding"])) if "finding" in cols else None,
+                **{k: _clean(value(r, cols[k])) for k in ("district", "farm", "category", "priority") if k in cols},
             }
         )
         if len(rows) > MAX_ACTIONS:
             raise ImportError_(f"El archivo tiene más de {MAX_ACTIONS} acciones. Divide el plan en varios archivos.")
 
     auto = profile is None
-    if is_template:
+    if is_infra:
+        profile = ColumnProfile.INFRAESTRUCTURA
+        if not rows:
+            raise ImportError_("El archivo no tiene filas de actividades para importar.")
+    elif is_template:
         profile = profile or ColumnProfile.ACCION_EVIDENCIA
         if not rows:
             raise ImportError_("La plantilla no tiene filas de acciones para importar.")
@@ -442,7 +589,7 @@ def parse_workbook(
         status = STATUS_MAP.get(_norm(status_raw), Status.PENDIENTE)
         if status_raw and _norm(status_raw) not in STATUS_MAP:
             warnings.append(f"Fila {r}: status desconocido; se importa como pendiente.")
-        if due is None:
+        if due is None and not is_infra:
             skipped.append(SkippedRow(r, "Sin fecha límite (o no es una fecha válida)"))
             continue
         if profile == ColumnProfile.HALLAZGO_ACCION and not x["b"]:
@@ -470,8 +617,9 @@ def parse_workbook(
             finding, action_text, evidence = x["a"], x["b"], None
         else:
             finding, action_text, evidence = x["finding"], x["a"], x["b"]
-        start = start or plan_start
-        if start and start > due:
+        if not is_infra:  # en Infraestructura el inicio del encabezado no aplica: el plazo corre desde hoy
+            start = start or plan_start
+        if start and due and start > due:
             warnings.append(f"Fila {r}: la fecha de inicio es posterior a la fecha límite; se importa sin inicio.")
             start = None
         draft = ActionDraft(
@@ -488,12 +636,14 @@ def parse_workbook(
             status_raw=status_raw,
             day_marks=marks,
             excel_said_atrasado=_norm(status_raw) == "atrasado",
+            needs_due=due is None,
         )
-        ad = ActionDates(status=status, start_date=draft.start_date, due_date=due)
-        draft.condition = compute_condition(ad, as_of, warn_days).value
-        draft.days_remaining = (due - as_of).days if status != Status.COMPLETADA else None
+        if is_infra:
+            _infra_fields(draft, x, warnings)
+        _set_condition(draft, as_of, warn_days)
         actions.append(draft)
 
+    warnings.extend(assign_sequence([a.seq for a in actions])[1])
     if profile == ColumnProfile.HALLAZGO_ACCION:
         warnings.append(
             "Perfil hallazgo→acción: 'Actividades' se tomó como HALLAZGO y 'Evidencia esperada' como "

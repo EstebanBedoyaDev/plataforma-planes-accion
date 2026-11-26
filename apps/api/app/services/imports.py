@@ -11,6 +11,9 @@
   acciones con el estado del Excel, alias nuevos y lote confirmado, todo con audit_log.
 - Duplicado: mismo sha256 que un lote confirmado (cualquier departamento) → exige aceptación explícita.
 - Importar otra vez crea otro plan: nunca modifica uno existente.
+- Fase 8: la confirmación exige la fecha de finalización del plan y, si hay filas sin fecha límite (formato de
+  Infraestructura), los días por prioridad: `apply_priority_dates` fija hoy + días con tope en esa fecha (todo con
+  "hoy" de la planta del momento de confirmar). Nº de las acciones con `assign_sequence`.
 - Archivo original (fase 5): la vista previa valida su tipo con el detector común (.xlsx/.xlsm, `IMPORT_KINDS`) sin
   guardarlo; la confirmación lo guarda en el almacenamiento al empezar, antes de tomar ningún cerrojo (E/S de
   disco), y lo borra si la transacción no llega al commit (archivo -> BD). Lo descargan solo los coordinadores de planta
@@ -37,7 +40,15 @@ from app.domain import permissions as p
 from app.domain.condition import Status
 from app.domain.plans import PlanStatus
 from app.file_types import IMPORT_KINDS, KIND_BY_MIME, MIME, UnsupportedFile, detect, safe_display_name
-from app.importers.excel_plan import ImportError_, ImportPreview, normalize_name, parse_workbook
+from app.importers.excel_plan import (
+    ImportError_,
+    ImportPreview,
+    apply_priority_dates,
+    assign_sequence,
+    check_priority_days,
+    normalize_name,
+    parse_workbook,
+)
 from app.models import Action, Department, ImportBatch, Plan, ResponsibleAlias, User
 from app.services import audit, notifications
 from app.services.actions import check_responsible
@@ -75,6 +86,8 @@ class Decisions:
     responsibles: Mapping[str, int | None] = field(default_factory=dict)  # nombre sin resolver -> usuario o None
     accept_duplicate: bool = False
     accept_skipped: bool = False
+    end_date: date | None = None  # fecha de finalización del plan: obligatoria (fase 8)
+    days_by_priority: Mapping[str, int] | None = None  # obligatoria si hay filas sin fecha (Infraestructura)
 
 
 def can_import(actor: User) -> bool:
@@ -189,12 +202,41 @@ def _lock_own_batch(db: Session, actor: User, batch_id: int) -> ImportBatch:
     return batch
 
 
-def _sequence(prev: ImportPreview) -> tuple[list[int], list[str]]:
-    """El `#` del Excel si todas las filas lo traen y no se repite; si no, 1..n (con advertencia)."""
-    seqs = [a.seq for a in prev.actions]
-    if all(s is not None and s > 0 for s in seqs) and len(set(seqs)) == len(seqs):
-        return seqs, []  # type: ignore[return-value]
-    return list(range(1, len(seqs) + 1)), ["La columna '#' falta, se repite o no es numérica: se numeró 1..n."]
+@dataclass
+class PlanDates:
+    days: dict[str, int] | None
+    calculated: int
+    capped: int
+    own_after_end: int
+    warnings: list[str]
+
+
+def _plan_dates(prev: ImportPreview, decisions: Decisions, *, today: date, warn_days: int) -> PlanDates:
+    """Fecha de finalización (obligatoria) y fechas de las filas sin fecha límite (días por prioridad, con tope)."""
+    end = decisions.end_date
+    if end is None:
+        raise Invalid("Indica la fecha de finalización del plan")
+    days = None
+    calculated = capped = 0
+    if any(a.needs_due for a in prev.actions):
+        if decisions.days_by_priority is None:
+            raise Invalid("Indica los días por prioridad para las acciones sin fecha límite")
+        try:
+            days = check_priority_days(dict(decisions.days_by_priority))
+        except ValueError as e:
+            raise Invalid(str(e)) from e
+        r = apply_priority_dates(prev.actions, today=today, plan_end=end, days_by_priority=days, warn_days=warn_days)
+        calculated, capped = r.calculated, r.capped
+    own_after_end = sum(1 for a in prev.actions if not a.needs_due and a.due_date > end)
+    warnings = []
+    if calculated:
+        warnings.append(
+            f"{calculated} acción(es) sin fecha recibieron una según su prioridad; {capped} quedaron en la "
+            "fecha de finalización del plan."
+        )
+    if own_after_end:
+        warnings.append(f"{own_after_end} acción(es) tienen fecha límite posterior a la finalización del plan.")
+    return PlanDates(days, calculated, capped, own_after_end, warnings)
 
 
 def confirm(db: Session, actor: User, batch_id: int, *, data: bytes, decisions: Decisions, today: date) -> Plan:
@@ -251,6 +293,7 @@ def _confirm(
     if prev.skipped and not decisions.accept_skipped:
         raise Conflict(f"{len(prev.skipped)} fila(s) no se pueden importar. Para continuar sin ellas, acéptalo.")
 
+    dates = _plan_dates(prev, decisions, today=today, warn_days=dept.warn_days)
     dated_starts = [a.start_date for a in prev.actions if a.start_date]
     start_date = prev.plan_start or min(dated_starts, default=None) or min(a.due_date for a in prev.actions)
     plan = insert(
@@ -259,12 +302,13 @@ def _confirm(
         department_id=dept.id,
         title=title,
         start_date=start_date,
+        end_date=decisions.end_date,
         status=decisions.status,
         event="import",
         extra_diff={"import_batch_id": batch.id},
     )
 
-    seqs, seq_warnings = _sequence(prev)
+    seqs, _ = assign_sequence([a.seq for a in prev.actions])  # su advertencia ya va en prev.warnings
     for seq, draft in zip(seqs, prev.actions, strict=True):
         responsible_id = draft.responsible_user_id or new_aliases.get(normalize_name(draft.responsible_raw or ""))
         values = {
@@ -272,6 +316,10 @@ def _confirm(
             "action_text": draft.action_text,
             "expected_evidence": draft.expected_evidence,
             "responsible_id": responsible_id,
+            "priority": draft.priority,
+            "district": draft.district,
+            "farm": draft.farm,
+            "category": draft.category,
             "start_date": draft.start_date,
             "due_date": draft.due_date,
             "original_due_date": draft.due_date,
@@ -304,7 +352,7 @@ def _confirm(
     batch.status = "confirmado"
     batch.plan_id = plan.id
     batch.resolved_at = utcnow()
-    batch.report = _report(prev, seq_warnings)
+    batch.report = _report(prev, dates.warnings)
     batch.storage_key, batch.size_bytes, batch.mime_type = original.key, original.size, MIME[original.kind]
     log = audit.record(
         db,
@@ -320,6 +368,11 @@ def _confirm(
             "omitidas_aceptadas": len(prev.skipped),
             "size_bytes": original.size,  # archivo original guardado (nunca su nombre)
             "sha256": original.sha256,
+            "fecha_fin": as_json(decisions.end_date),
+            "dias_prioridad": dates.days,
+            "fechas_calculadas": dates.calculated,
+            "fechas_ajustadas_al_fin": dates.capped,
+            "fechas_despues_del_fin": dates.own_after_end,
         },
     )
     if plan.status == PlanStatus.ACTIVO:  # importado ya activo: un aviso por responsable con sus acciones

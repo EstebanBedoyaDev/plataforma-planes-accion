@@ -28,7 +28,13 @@ def org(db):
 
 
 def _new_plan(c: TestClient, org, **kw) -> dict:
-    body = {"departamento_id": org["sso"].id, "titulo": "Plan SSO 2026", "fecha_inicio": "2026-10-11", **kw}
+    body = {
+        "departamento_id": org["sso"].id,
+        "titulo": "Plan SSO 2026",
+        "fecha_inicio": "2026-10-11",
+        "fecha_fin": "2027-01-22",
+        **kw,
+    }
     r = c.post("/api/v1/plans", json=body)
     assert r.status_code == 201, r.text
     return r.json()
@@ -55,6 +61,7 @@ def test_coordinator_creates_plan_and_actions(db, org, login_as, fixed_today):
         "departamento_id": org["sso"].id,
         "titulo": "Plan SSO 2026",
         "fecha_inicio": "2026-10-11",
+        "fecha_fin": "2027-01-22",
         "auditoria_id": None,
         "estado": "activo",
         "departamento": {"id": org["sso"].id, "codigo": "SSO", "nombre": "Departamento SSO"},
@@ -106,7 +113,7 @@ def test_coordinator_creates_plan_and_actions(db, org, login_as, fixed_today):
 def test_others_cannot_manage_plans(db, org, login_as, who, action_status):
     plan = f.plan(db, org["sso"])
     c = login_as(org[who])
-    body = {"departamento_id": org["sso"].id, "titulo": "X", "fecha_inicio": "2026-10-11"}
+    body = {"departamento_id": org["sso"].id, "titulo": "X", "fecha_inicio": "2026-10-11", "fecha_fin": "2027-01-22"}
     assert c.post("/api/v1/plans", json=body).status_code == 403
     body = {"accion": "X", "fecha_limite": "2026-12-01", "responsable_id": org["resp"].id if who != "resp" else None}
     r = c.post(f"/api/v1/plans/{plan.id}/actions", json=body)

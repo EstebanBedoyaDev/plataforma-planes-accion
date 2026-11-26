@@ -12,8 +12,14 @@ export interface PreviewRow {
   evidencia: string | null
   responsable: string | null
   responsable_id: number | null
+  prioridad: string
+  distrito: string | null
+  finca: string | null
+  categoria: string | null
   fecha_inicio: string | null
   fecha_limite: string | null
+  /** Infraestructura: sin fecha límite en el Excel; se fija al confirmar según la prioridad. */
+  sin_fecha: boolean
   estado: string
   estado_excel: string | null
   condicion: string | null
@@ -30,7 +36,12 @@ export interface ImportPreview {
   departamento_sugerido: string | null
   titulo_sugerido: string
   fecha_inicio: string | null
+  /** Sugerencia para la fecha de finalización del plan. */
+  fecha_limite_mas_lejana: string | null
   hoy_planta: string
+  filas_sin_fecha: number
+  por_prioridad_sin_fecha: Record<string, number>
+  dias_prioridad_por_defecto: { alta: number; media: number; baja: number }
   resumen: {
     total: number
     vencidas: number
@@ -49,6 +60,10 @@ export interface ImportPreview {
 
 export interface ImportDecisions {
   titulo: string
+  /** Fecha de finalización del plan: obligatoria. */
+  fecha_fin: string
+  /** Obligatoria si hay filas sin fecha límite. */
+  dias_prioridad: { alta: number; media: number; baja: number } | null
   estado: 'borrador' | 'activo'
   responsables: { nombre: string; usuario_id: number | null }[]
   acepta_duplicado: boolean
