@@ -288,6 +288,12 @@ Solo lectura, calculados en el servidor en cada respuesta con "hoy" de la planta
   los planes activos que **aún no pasó** (si todas pasaron, la más reciente: muestra los días de atraso). Es
   **urgente** (la web lo muestra en rojo, siempre con el número) cuando faltan ≤ días de aviso del departamento (§3;
   en la planta, 15).
+- **Día X de Y (tiempo transcurrido):** junto al conteo, "Día X de Y" del plan cuya fecha meta se muestra: Y = días
+  del inicio del plan a la meta (ambos incluidos), X = días desde el inicio hasta hoy contando el inicio como día 1
+  (0 antes de empezar; nunca más que Y), con una barra de X / Y. Lo calcula el servidor con "hoy" inyectado
+  (`dashboard.countdown`); sin inicio válido (posterior a la meta) no se muestra.
+- **Colores:** la dona por condición usa los mismos colores que las etiquetas de condición (`CONDITION_COLOR`), y
+  cada segmento lleva etiqueta, número y % visibles.
 - **Curva semanal** (semanas ISO, lunes a domingo, desde el inicio del plan hasta la fecha meta; máx. 104 semanas,
   siempre con la de hoy): **planeadas** acumuladas por `original_due_date` (línea base fija: una reprogramación se
   ve como atraso, decidido 2026-11-25) y **cumplidas** acumuladas por `completed_at` (las completadas importadas sin

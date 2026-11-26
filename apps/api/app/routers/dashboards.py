@@ -36,10 +36,24 @@ class CountdownOut(BaseModel):
     fecha: date
     dias: int  # negativo = la fecha ya pasó
     urgente: bool  # faltan pocos (días <= días de aviso): la web lo destaca en rojo, con el número visible
+    inicio: date | None  # inicio del plan (para "Día X de Y")
+    dia: int | None  # hoy es el día X del plan (0 antes de empezar; nunca más que Y)
+    total_dias: int | None  # Y: del inicio a la finalización, ambos incluidos
+    transcurrido: float | None  # X / Y (0..1): barra de tiempo transcurrido
 
     @classmethod
     def of(cls, c: dash.Countdown | None) -> "CountdownOut | None":
-        return cls(fecha=c.target, dias=c.days, urgente=c.urgent) if c else None
+        if c is None:
+            return None
+        return cls(
+            fecha=c.target,
+            dias=c.days,
+            urgente=c.urgent,
+            inicio=c.start,
+            dia=c.day,
+            total_dias=c.total_days,
+            transcurrido=c.elapsed,
+        )
 
 
 class GroupOut(BaseModel):

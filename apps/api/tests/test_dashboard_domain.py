@@ -142,3 +142,27 @@ def test_weekly_series_sunday_and_late_completion():
     weeks = d.weekly_series(rows, start=date(2026, 9, 28), end=date(2026, 10, 11), today=AS_OF)
     # cuentan en la semana de su cierre real, no en la de la fecha límite original
     assert [(w.planeadas, w.cumplidas) for w in weeks] == [(2, 1), (2, 2)]
+
+
+# ---------- "Día X de Y" del plan (tiempo transcurrido) ----------
+
+
+@pytest.mark.parametrize(
+    ("start", "target", "day", "total", "elapsed"),
+    [
+        (date(2026, 10, 2), date(2026, 10, 11), 10, 10, 1.0),  # hoy es el último día
+        (AS_OF, date(2026, 10, 20), 1, 10, 0.1),  # primer día del plan
+        (date(2026, 10, 7), date(2026, 10, 16), 5, 10, 0.5),
+        (date(2026, 10, 12), date(2026, 10, 21), 0, 10, 0.0),  # aún no empieza
+        (date(2026, 9, 1), date(2026, 9, 10), 10, 10, 1.0),  # ya terminó: no pasa de Y
+    ],
+)
+def test_countdown_day_of_plan(start, target, day, total, elapsed):
+    c = d.countdown(target, AS_OF, 15, start=start)
+    assert (c.start, c.day, c.total_days, c.elapsed) == (start, day, total, elapsed)
+
+
+def test_countdown_without_start_or_start_after_target_has_no_day():
+    assert d.countdown(date(2026, 10, 20), AS_OF, 15).day is None
+    c = d.countdown(date(2026, 10, 20), AS_OF, 15, start=date(2026, 10, 25))
+    assert (c.day, c.total_days, c.elapsed) == (None, None, None)

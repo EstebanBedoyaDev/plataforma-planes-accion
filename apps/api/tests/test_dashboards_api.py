@@ -90,7 +90,16 @@ def test_plan_dashboard_totals_breakdowns_and_countdown(db, org, login_as):
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["hoy_planta"] == "2026-10-11"
-    assert body["conteo_regresivo"] == {"fecha": "2026-10-20", "dias": 9, "urgente": True}  # 9 <= 15 días de aviso
+    # 9 <= 15 días de aviso; del 01/09 (inicio del plan) al 20/10: hoy (11/10) es el día 41 de 50
+    assert body["conteo_regresivo"] == {
+        "fecha": "2026-10-20",
+        "dias": 9,
+        "urgente": True,
+        "inicio": "2026-09-01",
+        "dia": 41,
+        "total_dias": 50,
+        "transcurrido": 0.82,
+    }
     s = body["resumen"]
     assert s["por_estado"] == {"pendiente": 2, "completada": 1, "cancelada": 1}
     assert s["por_condicion"] == {"vencida": 1, "por_vencer": 1, "cumplida": 1, "cancelada": 1}
@@ -127,7 +136,9 @@ def test_plan_dashboard_without_end_date_uses_latest_open_due(db, org, login_as)
     _act(db, legacy, due=date(2027, 1, 30), status=Status.COMPLETADA)
     body = login_as(org["coord"]).get(f"/api/v1/plans/{legacy.id}/tablero").json()
     assert body["fecha_fin"] is None
-    assert body["conteo_regresivo"] == {"fecha": "2026-11-30", "dias": 50, "urgente": False}
+    assert body["conteo_regresivo"]["fecha"] == "2026-11-30"
+    assert (body["conteo_regresivo"]["dias"], body["conteo_regresivo"]["urgente"]) == (50, False)
+    assert (body["conteo_regresivo"]["dia"], body["conteo_regresivo"]["total_dias"]) == (1, 51)  # inicio = hoy
 
 
 def test_plan_dashboard_visibility(db, org, login_as):
@@ -186,13 +197,16 @@ def test_scope_countdown_skips_past_end_dates(db, org, login_as):
     _act(db, past, due=date(2026, 9, 30))
     body = login_as(org["coord"]).get(f"/api/v1/tablero?departamento_id={org['sso'].id}").json()
     assert body["conteo_regresivo"]["fecha"] == "2026-10-20"
+    assert body["conteo_regresivo"]["inicio"] == "2026-09-01"  # el inicio del plan cuya finalización se muestra
 
 
 def test_scope_countdown_all_past_shows_latest(db, org, login_as):
     org["infra"].end_date = date(2026, 10, 1)
     db.commit()
     body = login_as(org["coord"]).get(f"/api/v1/tablero?departamento_id={org['sso'].id}").json()
-    assert body["conteo_regresivo"] == {"fecha": "2026-10-01", "dias": -10, "urgente": True}
+    c = body["conteo_regresivo"]
+    assert (c["fecha"], c["dias"], c["urgente"]) == ("2026-10-01", -10, True)
+    assert (c["inicio"], c["dia"], c["total_dias"]) == ("2026-09-01", 31, 31)  # terminó: no pasa del último día
 
 
 def test_department_dashboard_for_admin_only_with_membership(db, org, login_as):

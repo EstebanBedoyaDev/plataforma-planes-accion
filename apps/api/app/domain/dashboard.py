@@ -61,6 +61,10 @@ class Countdown:
     target: date
     days: int  # negativo = la fecha ya pasó
     urgent: bool  # faltan pocos: días <= días de aviso
+    start: date | None = None  # inicio del plan: "Día X de Y" y tiempo transcurrido
+    day: int | None = None  # X: 0 antes del inicio; nunca más que Y
+    total_days: int | None = None  # Y: del inicio a la meta, ambos días incluidos
+    elapsed: float | None = None  # X / Y (0..1), redondeado a 2 decimales
 
 
 @dataclass(frozen=True)
@@ -153,11 +157,17 @@ def weekly_series(rows: Sequence[Row], *, start: date, end: date, today: date) -
     return out
 
 
-def countdown(target: date | None, today: date, warn_days: int) -> Countdown | None:
+def countdown(target: date | None, today: date, warn_days: int, *, start: date | None = None) -> Countdown | None:
+    """Días hasta la meta y, con `start` (inicio del plan), "Día X de Y": hoy es el día X contando el inicio como
+    día 1; antes del inicio, 0; después de la meta, Y. Sin inicio, o con inicio posterior a la meta, sin día."""
     if target is None:
         return None
     days = (target - today).days
-    return Countdown(target, days, days <= warn_days)
+    if start is None or start > target:
+        return Countdown(target, days, days <= warn_days)
+    total = (target - start).days + 1
+    day = min(max((today - start).days + 1, 0), total)
+    return Countdown(target, days, days <= warn_days, start, day, total, round(day / total, 2))
 
 
 def plan_target(end_date: date | None, rows: Sequence[Row]) -> date | None:

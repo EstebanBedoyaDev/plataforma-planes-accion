@@ -30,6 +30,7 @@ import {
   type Countdown,
   countdownText,
   type DashboardFilters,
+  dayOfPlanText,
   type DashboardSummary,
   FILTER_KEYS,
   FILTER_LABEL,
@@ -172,6 +173,29 @@ function CountdownCard({ c, label }: { c: Countdown | null; label: string }) {
       <Text size="sm" mt={4}>
         {countdownText(c)} · {formatDate(c.fecha)}
       </Text>
+      {dayOfPlanText(c) && c.transcurrido !== null && (
+        <Stack gap={2} mt="xs">
+          <Group justify="space-between" wrap="nowrap">
+            <Text size="xs" fw={600}>
+              {dayOfPlanText(c)}
+            </Text>
+            <Text size="xs" c="dimmed">
+              {formatPct(c.transcurrido)} del tiempo
+            </Text>
+          </Group>
+          <Progress
+            value={c.transcurrido * 100}
+            size="sm"
+            color={c.urgente ? 'red.7' : 'verde.7'}
+            aria-label={`Tiempo transcurrido del plan: ${dayOfPlanText(c)} (${formatPct(c.transcurrido)})`}
+          />
+          {c.inicio && (
+            <Text size="xs" c="dimmed">
+              Desde el {formatDate(c.inicio)}
+            </Text>
+          )}
+        </Stack>
+      )}
       {c.urgente && (
         <Text size="xs" c="red.8" fw={600}>
           {c.dias < 0 ? 'La fecha de finalización ya pasó' : 'Quedan pocos días'}
@@ -273,7 +297,7 @@ function ConditionDonut({ s, onPick }: { s: DashboardSummary; onPick: (condicion
             <Group gap="xs" wrap="nowrap">
               <span
                 aria-hidden
-                style={{ width: 12, height: 12, borderRadius: 3, background: x.color, display: 'inline-block' }}
+                style={{ width: 12, height: 12, borderRadius: 3, background: x.cssVar, display: 'inline-block' }}
               />
               <Text size="sm" style={{ flex: 1 }}>
                 {x.name}

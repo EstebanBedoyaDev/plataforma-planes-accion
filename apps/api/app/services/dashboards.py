@@ -73,7 +73,7 @@ def for_plan(db: Session, actor: User, plan_id: int, *, today: date, filters: da
     return PlanDashboard(
         plan=plan,
         summary=dash.summarize(shown, today=today, series_start=start, series_end=end),
-        countdown=dash.countdown(target, today, warn),
+        countdown=dash.countdown(target, today, warn, start=plan.start_date),
         options=_options(rows),
     )
 
@@ -119,11 +119,13 @@ def _departments(db: Session, actor: User, department_id: int | None) -> tuple[D
     return dept, [dept]
 
 
-def _nearest(countdowns: Sequence[dash.Countdown | None]) -> date | None:
-    """La fecha meta más próxima que aún no pasó; si todas pasaron, la más reciente (la de menos atraso)."""
+def _nearest(countdowns: Sequence[dash.Countdown | None], today: date, warn_days: int) -> dash.Countdown | None:
+    """La fecha meta más próxima que aún no pasó; si todas pasaron, la más reciente (la de menos atraso). Con los
+    días de aviso de quien la muestra y el inicio del plan elegido ("Día X de Y")."""
     targets = [c for c in countdowns if c is not None]
-    upcoming = [c.target for c in targets if c.days >= 0]
-    return min(upcoming) if upcoming else max((c.target for c in targets), default=None)
+    upcoming = [c for c in targets if c.days >= 0]
+    chosen = min(upcoming, key=lambda c: c.target) if upcoming else max(targets, key=lambda c: c.target, default=None)
+    return dash.countdown(chosen.target, today, warn_days, start=chosen.start) if chosen else None
 
 
 def for_scope(
@@ -149,7 +151,8 @@ def for_scope(
         warn = by_id[plan.department_id].warn_days
         pairs = [(a, _row(a, warn)) for a in plan.actions]
         plan_rows[plan.id] = pairs
-        plan_targets[plan.id] = dash.countdown(dash.plan_target(plan.end_date, [r for _, r in pairs]), today, warn)
+        target = dash.plan_target(plan.end_date, [r for _, r in pairs])
+        plan_targets[plan.id] = dash.countdown(target, today, warn, start=plan.start_date)
 
     all_rows = [r for pairs in plan_rows.values() for _, r in pairs]
     shown = [(a, r) for pairs in plan_rows.values() for a, r in pairs if filters.match(r, today)]
@@ -161,7 +164,7 @@ def for_scope(
         per_dept[a.plan.department_id].append(r)
 
     def dept_countdown(d: Department) -> dash.Countdown | None:
-        return dash.countdown(_nearest([plan_targets[pid] for pid in plans_per_dept[d.id]]), today, d.warn_days)
+        return _nearest([plan_targets[pid] for pid in plans_per_dept[d.id]], today, d.warn_days)
 
     dept_rows = [
         DepartmentRow(d, len(plans_per_dept[d.id]), dash.compliance_of(per_dept[d.id], today), dept_countdown(d))
@@ -175,7 +178,7 @@ def for_scope(
     return ScopeDashboard(
         department=dept,
         summary=dash.summarize([r for _, r in shown], today=today, series_start=start, series_end=end),
-        countdown=dash.countdown(_nearest(list(plan_targets.values())), today, warn),
+        countdown=_nearest(list(plan_targets.values()), today, warn),
         rows=dept_rows,
         options=_options(all_rows),
         actions=[ListedAction(a, r.condition(today).value) for a, r in listed[:MAX_LISTED]],

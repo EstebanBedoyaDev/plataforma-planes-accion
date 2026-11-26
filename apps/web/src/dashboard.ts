@@ -3,7 +3,7 @@
 import { useQuery } from '@tanstack/react-query'
 
 import { api } from './api'
-import { CONDITION_LABEL, formatDate, labelOf, PRIORITY_LABEL } from './labels'
+import { CONDITION_COLOR, CONDITION_LABEL, formatDate, labelOf, PRIORITY_LABEL } from './labels'
 import type { DepartmentRef, Indicators, Person } from './plans'
 
 export interface Countdown {
@@ -12,6 +12,13 @@ export interface Countdown {
   dias: number
   /** Faltan pocos (lo decide la API con los días de aviso). */
   urgente: boolean
+  /** Inicio del plan; con él, "Día X de Y" (null si el plan no tiene inicio válido). */
+  inicio: string | null
+  /** Hoy es el día X del plan (0 antes de empezar; nunca más que Y). */
+  dia: number | null
+  total_dias: number | null
+  /** X / Y (0..1), calculado por la API. */
+  transcurrido: number | null
 }
 
 export interface Group {
@@ -131,35 +138,45 @@ export function matchesFilters(
 }
 
 /**
- * Colores de la dona por condición, en el orden de sus segmentos. Paleta validada con el validador de daltonismo
- * (separación entre vecinos): rojo, azul y naranja no quedan juntos de a dos cálidos; "Cancelada" es neutra a
- * propósito. El color nunca va solo: cada segmento tiene etiqueta, número y tabla equivalente.
+ * Orden de los segmentos de la dona: vecinos de tono distinto (rojo, azul, naranja, verde, gris, amarillo, verde
+ * azulado). El color de cada condición es el mismo de su etiqueta (`CONDITION_COLOR`), nunca uno propio del gráfico,
+ * y nunca va solo: cada segmento tiene etiqueta, número, % y tabla equivalente.
  */
-export const CONDITION_SLICES: { condicion: string; color: string }[] = [
-  { condicion: 'vencida', color: '#e03131' },
-  { condicion: 'en_revision', color: '#1c7ed6' },
-  { condicion: 'por_vencer', color: '#e8590c' },
-  { condicion: 'al_dia', color: '#2f9e44' },
-  { condicion: 'cancelada', color: '#868e96' },
-  { condicion: 'cumplida_tarde', color: '#e67700' },
-  { condicion: 'cumplida', color: '#087f5b' },
+export const CONDITION_ORDER = [
+  'vencida',
+  'en_revision',
+  'por_vencer',
+  'al_dia',
+  'cancelada',
+  'cumplida_tarde',
+  'cumplida',
 ]
+
+/** Tono de Mantine de los gráficos para un color de `CONDITION_COLOR` (el texto de las etiquetas usa el mismo). */
+export const CHART_SHADE = 6
 
 export interface Slice {
   condicion: string
   name: string
   value: number
+  /** Color de Mantine (p. ej. "red.6"), el de la etiqueta de la condición. */
   color: string
+  /** Variable CSS del mismo color, para la muestra de la leyenda. */
+  cssVar: string
 }
 
 /** Segmentos con valor > 0, en orden fijo (el color sigue a la condición, nunca a su posición). */
 export function conditionSlices(porCondicion: Record<string, number>): Slice[] {
-  return CONDITION_SLICES.filter((s) => (porCondicion[s.condicion] ?? 0) > 0).map((s) => ({
-    condicion: s.condicion,
-    name: labelOf(CONDITION_LABEL, s.condicion),
-    value: porCondicion[s.condicion],
-    color: s.color,
-  }))
+  return CONDITION_ORDER.filter((c) => (porCondicion[c] ?? 0) > 0).map((c) => {
+    const base = CONDITION_COLOR[c] ?? 'gray'
+    return {
+      condicion: c,
+      name: labelOf(CONDITION_LABEL, c),
+      value: porCondicion[c],
+      color: `${base}.${CHART_SHADE}`,
+      cssVar: `var(--mantine-color-${base}-${CHART_SHADE})`,
+    }
+  })
 }
 
 export interface BarRow {
@@ -198,6 +215,13 @@ export function weeklyPoints(weeks: Week[]): WeekPoint[] {
     Planeadas: w.planeadas,
     Cumplidas: w.cumplidas,
   }))
+}
+
+/** "Día X de Y" del plan (null si la API no lo envía). */
+export function dayOfPlanText(c: Countdown): string | null {
+  if (c.dia === null || c.total_dias === null) return null
+  if (c.dia === 0) return `Aún no empieza · ${c.total_dias} días en total`
+  return `Día ${c.dia} de ${c.total_dias}`
 }
 
 /** Texto del conteo regresivo. */

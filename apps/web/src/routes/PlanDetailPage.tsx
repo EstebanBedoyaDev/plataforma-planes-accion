@@ -137,7 +137,8 @@ export function PlanDetailPage() {
         </Group>
       </Group>
       {download.isError && <ErrorAlert error={download.error} />}
-      <IndicatorCards ind={p.indicadores} cutoff={formatCutoff(p.hoy_planta)} />
+      {/* En la vista Tablero no se repiten: el tablero ya muestra estos indicadores */}
+      {view !== 'tablero' && <IndicatorCards ind={p.indicadores} cutoff={formatCutoff(p.hoy_planta)} />}
 
       {p.estado === 'borrador' && (
         <Text size="sm" c="dimmed">

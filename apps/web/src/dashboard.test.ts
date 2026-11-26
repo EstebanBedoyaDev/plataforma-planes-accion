@@ -1,6 +1,26 @@
 import { describe, expect, it } from 'vitest'
 
-import { conditionSlices, countdownText, filtersQuery, groupBars, matchesFilters, weeklyPoints } from './dashboard'
+import {
+  conditionSlices,
+  type Countdown,
+  countdownText,
+  dayOfPlanText,
+  filtersQuery,
+  groupBars,
+  matchesFilters,
+  weeklyPoints,
+} from './dashboard'
+
+const cd = (over: Partial<Countdown> = {}): Countdown => ({
+  fecha: '2026-10-20',
+  dias: 9,
+  urgente: true,
+  inicio: '2026-09-01',
+  dia: 41,
+  total_dias: 50,
+  transcurrido: 0.82,
+  ...over,
+})
 
 describe('tablero', () => {
   it('consulta solo con los filtros que tienen valor, en orden fijo', () => {
@@ -19,6 +39,9 @@ describe('tablero', () => {
       ['Cumplida', 2],
     ])
     expect(b[0].color).toBe(a[0].color)
+    // mismos colores que las etiquetas de condición (CONDITION_COLOR), no una paleta propia
+    expect(a.map((s) => s.color)).toEqual(['red.6', 'teal.6'])
+    expect(a[0].cssVar).toBe('var(--mantine-color-red-6)')
   })
 
   it('barras apiladas con "Sin dato" y tope de grupos', () => {
@@ -41,10 +64,10 @@ describe('tablero', () => {
   })
 
   it('texto del conteo regresivo', () => {
-    expect(countdownText({ fecha: '2026-10-20', dias: 9, urgente: true })).toBe('Faltan 9 días')
-    expect(countdownText({ fecha: '2026-10-20', dias: 1, urgente: true })).toBe('Falta 1 día')
-    expect(countdownText({ fecha: '2026-10-20', dias: 0, urgente: true })).toBe('Finaliza hoy')
-    expect(countdownText({ fecha: '2026-10-20', dias: -3, urgente: true })).toBe('Finalizó hace 3 días')
+    expect(countdownText(cd())).toBe('Faltan 9 días')
+    expect(countdownText(cd({ dias: 1 }))).toBe('Falta 1 día')
+    expect(countdownText(cd({ dias: 0 }))).toBe('Finaliza hoy')
+    expect(countdownText(cd({ dias: -3 }))).toBe('Finalizó hace 3 días')
   })
 
   it('la lista del plan usa los mismos filtros', () => {
@@ -52,5 +75,11 @@ describe('tablero', () => {
     expect(matchesFilters(a, {})).toBe(true)
     expect(matchesFilters(a, { distrito: 'Norte', condicion: 'vencida' })).toBe(true)
     expect(matchesFilters(a, { finca: 'Uno' })).toBe(false)
+  })
+
+  it('día del plan', () => {
+    expect(dayOfPlanText(cd())).toBe('Día 41 de 50')
+    expect(dayOfPlanText(cd({ dia: 0 }))).toBe('Aún no empieza · 50 días en total')
+    expect(dayOfPlanText(cd({ dia: null, total_dias: null, inicio: null }))).toBeNull()
   })
 })
