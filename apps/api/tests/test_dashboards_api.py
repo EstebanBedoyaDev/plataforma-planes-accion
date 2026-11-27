@@ -23,6 +23,7 @@ def _act(
     category=None,
     district=None,
     farm=None,
+    area=None,
     completed=None,
     original=None,
 ):
@@ -37,6 +38,7 @@ def _act(
         category=category,
         district=district,
         farm=farm,
+        area=area,
         completed_at=completed,
     )
     db.add(a)
@@ -50,8 +52,12 @@ def org(db, fixed_today):
     rh, sso = f.dept(db, "RH"), f.dept(db, "SSO")
     infra = f.plan(db, sso, end_date=date(2026, 10, 20))
     infra.start_date = date(2026, 9, 1)
-    _act(db, infra, due=date(2026, 10, 5), priority="alta", category="Techos", district="Norte", farm="Uno")  # vencida
-    _act(db, infra, due=date(2026, 10, 15), priority="alta", category="Techos", district="Norte", farm="Dos")
+    _act(
+        db, infra, due=date(2026, 10, 5), priority="alta", category="Techos", district="Norte", farm="Uno", area="Obra"
+    )  # vencida
+    _act(
+        db, infra, due=date(2026, 10, 15), priority="alta", category="Techos", district="Norte", farm="Dos", area="Obra"
+    )
     _act(
         db,
         infra,
@@ -62,6 +68,7 @@ def org(db, fixed_today):
         category="Letrinas",
         district="Sur",
         farm="Tres",
+        area="Mantenimiento",
     )
     _act(db, infra, due=date(2026, 12, 1), status=Status.CANCELADA, category="Techos")
     rh_plan = f.plan(db, rh, end_date=date(2026, 12, 31))
@@ -113,7 +120,11 @@ def test_plan_dashboard_totals_breakdowns_and_countdown(db, org, login_as):
         "distritos": ["Norte", "Sur"],
         "fincas": ["Dos", "Tres", "Uno"],
         "categorias": ["Letrinas", "Techos"],
+        "areas": ["Mantenimiento", "Obra"],
     }
+    # distrito por % de avance (Sur 1/1 antes que Norte 0/2); sin grupo "sin dato" (la cancelada no tiene distrito)
+    assert [(g["valor"], g["avance"]) for g in s["por_distrito"]] == [("Sur", 1.0), ("Norte", 0.0)]
+    assert [(g["valor"], g["total"]) for g in s["por_area"]] == [("Obra", 2), ("Mantenimiento", 1)]
     weeks = s["serie_semanal"]
     assert weeks[0]["semana"] == "2026-08-31" and weeks[-1]["semana"] == "2026-10-19"
     assert weeks[-1]["cumplidas"] is None  # semana futura
@@ -165,9 +176,94 @@ def test_plant_dashboard_only_active_plans(db, org, login_as):
     assert [a["fecha_limite"] for a in body["acciones"]][:2] == ["2026-10-01", "2026-10-05"]
 
 
-def test_plant_dashboard_only_for_who_sees_all(db, org, login_as):
-    for who in ("jefe_sso", "consulta_rh", "admin"):
-        assert login_as(org[who]).get("/api/v1/tablero").status_code == 403
+def test_scope_without_department_is_everything_the_actor_sees(db, org, login_as):
+    """Fase 8b: sin `departamento_id`, la planta para quien ve todo y, para los demás, sus departamentos."""
+    body = login_as(org["coord"]).get("/api/v1/tablero").json()
+    assert body["alcance"] == "planta"
+    body = login_as(org["jefe_sso"]).get("/api/v1/tablero").json()
+    assert body["alcance"] == "departamentos" and body["departamento"] is None
+    assert [x["departamento"]["codigo"] for x in body["departamentos"]] == ["SSO"]
+    assert body["resumen"]["indicadores"]["total"] == 3
+    both = f.user(db, memberships={org["sso"]: "consulta", org["rh"]: "consulta"})
+    body = login_as(both).get("/api/v1/tablero").json()
+    assert body["alcance"] == "departamentos"
+    assert body["resumen"]["indicadores"]["total"] == 4
+    assert [x["departamento"]["codigo"] for x in body["alcances"]] == ["RH", "SSO"]
+    # sin ningún departamento visible
+    assert login_as(org["admin"]).get("/api/v1/tablero").status_code == 403
+    body = login_as(org["jefe_sso"]).get(f"/api/v1/tablero?departamento_id={org['sso'].id}").json()
+    assert body["alcance"] == "departamento"
+
+
+def test_area_options_list_every_visible_department(db, org, login_as):
+    body = login_as(org["coord"]).get("/api/v1/tablero").json()
+    got = {x["departamento"]["codigo"]: x["areas"] for x in body["alcances"]}
+    assert got == {"RH": [], "SSO": ["Mantenimiento", "Obra"]}  # el borrador no aporta áreas
+    body = login_as(org["consulta_rh"]).get("/api/v1/tablero").json()
+    assert [x["departamento"]["codigo"] for x in body["alcances"]] == ["RH"]
+
+
+def test_area_filter_reduces_numbers_rows_and_countdown(db, org, login_as):
+    c = login_as(org["coord"])
+    sso, rh = org["sso"].id, org["rh"].id
+    body = c.get(f"/api/v1/tablero?areas={sso}:Obra").json()
+    assert body["resumen"]["indicadores"]["total"] == 2
+    assert [x["departamento"]["codigo"] for x in body["departamentos"]] == ["SSO"]
+    assert body["acciones_total"] == 2
+    # unión: un departamento entero + un área de otro
+    body = c.get(f"/api/v1/tablero?areas={rh}&areas={sso}:Mantenimiento").json()
+    assert body["resumen"]["indicadores"]["total"] == 2
+    assert {x["departamento"]["codigo"] for x in body["departamentos"]} == {"RH", "SSO"}
+    # solo RH: el conteo regresivo es el de RH, con sus días de aviso
+    body = c.get(f"/api/v1/tablero?areas={rh}").json()
+    assert body["conteo_regresivo"]["fecha"] == "2026-12-31"
+    # opciones sin cambio con el filtro
+    assert len(body["alcances"]) == 2
+    # área que no existe: nada, sin error
+    assert c.get(f"/api/v1/tablero?areas={sso}:Nada").json()["resumen"]["indicadores"]["total"] == 0
+
+
+def test_area_filter_never_widens_visibility(db, org, login_as):
+    c = login_as(org["jefe_sso"])
+    assert c.get(f"/api/v1/tablero?areas={org['rh'].id}").status_code == 404
+    assert c.get(f"/api/v1/tablero?areas={org['rh'].id}:Obra").status_code == 404
+    assert c.get("/api/v1/tablero?areas=9999").status_code == 404
+    r = c.get(f"/api/v1/tablero?departamento_id={org['sso'].id}&areas={org['rh'].id}")
+    assert r.status_code == 404
+
+
+@pytest.mark.parametrize("bad", ["abc", ":Obra", "-1", "1:", "1:" + "x" * 101])
+def test_area_filter_bad_format_is_422_without_the_value(db, org, login_as, bad):
+    r = login_as(org["coord"]).get("/api/v1/tablero", params={"areas": bad})
+    assert r.status_code == 422
+    assert bad not in r.text
+
+
+def test_state_filter(db, org, login_as):
+    c = login_as(org["coord"])
+    s = c.get(f"/api/v1/plans/{org['infra'].id}/tablero?estado=pendiente").json()["resumen"]
+    assert s["por_estado"] == {"pendiente": 2}
+    assert c.get(f"/api/v1/plans/{org['infra'].id}/tablero?estado=otro").status_code == 422
+    assert c.get("/api/v1/tablero?estado=completada").json()["acciones_total"] == 1
+
+
+def test_plan_area_filter_and_no_options_without_areas(db, org, login_as):
+    c = login_as(org["coord"])
+    s = c.get(f"/api/v1/plans/{org['infra'].id}/tablero?area=Obra").json()["resumen"]
+    assert s["indicadores"]["total"] == 2
+    body = c.get(f"/api/v1/plans/{org['rh_plan'].id}/tablero").json()
+    assert body["opciones"]["areas"] == []
+
+
+def test_breakdowns_omit_departments_that_do_not_use_the_field(db, org, login_as):
+    """Un departamento sin distrito no aparece como barra "Sin dato" en el tablero de planta."""
+    agro = f.dept(db, "AGR")
+    plan = f.plan(db, agro, end_date=date(2026, 12, 31))
+    _act(db, plan, due=date(2026, 11, 1))
+    s = login_as(org["coord"]).get("/api/v1/tablero").json()["resumen"]
+    assert None not in [g["valor"] for g in s["por_distrito"]]
+    assert None not in [g["valor"] for g in s["por_categoria"]]
+    assert None not in [g["valor"] for g in s["por_area"]]
 
 
 def test_department_dashboard_visibility_and_filters(db, org, login_as):
@@ -213,3 +309,29 @@ def test_department_dashboard_for_admin_only_with_membership(db, org, login_as):
     support = f.user(db, "admin", {org["sso"]: "consulta"})
     assert login_as(support).get(f"/api/v1/tablero?departamento_id={org['sso'].id}").status_code == 200
     assert login_as(org["admin"]).get(f"/api/v1/tablero?departamento_id={org['sso'].id}").status_code == 404
+
+
+def test_scope_ignores_inactive_departments(db, org, login_as):
+    old = f.dept(db, "OLD", active=False)
+    plan = f.plan(db, old, end_date=date(2026, 12, 31))
+    _act(db, plan, due=date(2026, 11, 1), area="Oculta")
+    only_old = f.user(db, memberships={old: "consulta"})
+    assert login_as(only_old).get("/api/v1/tablero").status_code == 403
+    both = f.user(db, memberships={old: "consulta", org["sso"]: "consulta"})
+    body = login_as(both).get("/api/v1/tablero").json()
+    assert [x["departamento"]["codigo"] for x in body["alcances"]] == ["SSO"]
+    assert [x["departamento"]["codigo"] for x in body["departamentos"]] == ["SSO"]
+    assert login_as(org["coord"]).get(f"/api/v1/tablero?areas={old.id}").status_code == 404
+
+
+def test_admin_with_membership_sees_only_their_department(db, org, login_as):
+    support = f.user(db, "admin", {org["sso"]: "consulta"})
+    body = login_as(support).get("/api/v1/tablero").json()
+    assert body["alcance"] == "departamentos"
+    assert [x["departamento"]["codigo"] for x in body["alcances"]] == ["SSO"]
+
+
+def test_weekly_series_bounds_follow_the_area_filter(db, org, login_as):
+    """Con el filtro, el eje de semanas va del inicio a la meta de los planes de los departamentos elegidos."""
+    weeks = login_as(org["coord"]).get(f"/api/v1/tablero?areas={org['sso'].id}").json()["resumen"]["serie_semanal"]
+    assert weeks[-1]["semana"] == "2026-10-19"  # meta de SSO (20/10), no la de RH (31/12)

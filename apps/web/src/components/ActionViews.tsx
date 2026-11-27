@@ -64,8 +64,9 @@ export function ActionDetail({ action, onEdit }: { action: Action; onEdit?: () =
         <Field label="Prioridad">{labelOf(PRIORITY_LABEL, action.prioridad)}</Field>
         <Field label="Responsable">{action.responsable?.nombre ?? 'Sin asignar'}</Field>
       </Group>
-      {(action.distrito || action.finca || action.categoria) && (
+      {(action.area || action.distrito || action.finca || action.categoria) && (
         <Group gap="xl">
+          {action.area && <Field label="Área">{action.area}</Field>}
           {action.distrito && <Field label="Distrito">{action.distrito}</Field>}
           {action.finca && <Field label="Finca">{action.finca}</Field>}
           {action.categoria && <Field label="Categoría">{action.categoria}</Field>}

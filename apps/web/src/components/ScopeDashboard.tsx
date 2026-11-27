@@ -1,10 +1,10 @@
-// Tablero de la planta o de un departamento en /indicadores (fase 8). Se carga aparte (gráficos). Qué alcances se
-// ofrecen sale de la API (`/indicadores`: la planta solo llega a quien ve todos los departamentos).
-import { Anchor, Card, Loader, Select, Stack, Table, Text, Title } from '@mantine/core'
+// Tablero de /indicadores (fase 8; fase 8b: sin selector de alcance). Se carga aparte (gráficos). Abre siempre con
+// todo lo que el usuario puede ver (la planta o sus departamentos, lo decide la API); el filtro "Área" solo reduce.
+import { Anchor, Card, Loader, Stack, Table, Text, Title } from '@mantine/core'
 import { useState } from 'react'
 import { Link } from 'react-router'
 
-import { countdownText, type DashboardFilters, useScopeDashboard } from '../dashboard'
+import { countdownText, type DashboardFilters, hasFilters, scopeTitle, useScopeDashboard } from '../dashboard'
 import { formatDate, formatPct } from '../labels'
 import type { DepartmentRef } from '../plans'
 import { ConditionBadge } from './ConditionBadge'
@@ -12,41 +12,22 @@ import { ErrorAlert } from './ConflictDetails'
 import { NO_BASE } from './IndicatorCards'
 import { DashboardView } from './Dashboard'
 
-const PLANT = 'planta'
 
 /** Única vista por departamento de /indicadores (antes había además una tarjeta por departamento). */
-export default function ScopeDashboard({
-  plant,
-  departments,
-}: {
-  plant: boolean
-  departments: (DepartmentRef & { dias_aviso: number })[]
-}) {
-  const options = [
-    ...(plant ? [{ value: PLANT, label: 'Toda la planta' }] : []),
-    ...departments.map((d) => ({ value: String(d.id), label: `${d.codigo} · ${d.nombre}` })),
-  ]
+export default function ScopeDashboard({ departments }: { departments: (DepartmentRef & { dias_aviso: number })[] }) {
   const warnDays = new Map(departments.map((d) => [d.id, d.dias_aviso]))
-  const [scope, setScope] = useState<string>(options[0]?.value ?? PLANT)
   const [filters, setFilters] = useState<DashboardFilters>({})
-  const departmentId = scope === PLANT ? null : Number(scope)
-  const dash = useScopeDashboard(departmentId, filters, options.length > 0)
-  if (!options.length) return null
-  const filtered = Object.values(filters).some(Boolean)
+  const dash = useScopeDashboard(null, filters, departments.length > 0)
+  if (!departments.length) return null
+  const filtered = hasFilters(filters)
 
   return (
     <Stack gap="md">
-      <Select
-        label="Tablero de"
-        data={options}
-        value={scope}
-        allowDeselect={false}
-        maw={360}
-        onChange={(v) => {
-          setScope(v ?? options[0].value)
-          setFilters({})
-        }}
-      />
+      {dash.data && (
+        <Title order={2} size="h4">
+          {scopeTitle(dash.data)}
+        </Title>
+      )}
       {dash.isPending && <Loader aria-label="Cargando el tablero" />}
       {dash.isError && <ErrorAlert error={dash.error} />}
       {dash.data && (
@@ -55,6 +36,7 @@ export default function ScopeDashboard({
           conteo={dash.data.conteo_regresivo}
           conteoLabel="Hasta la finalización más próxima"
           opciones={dash.data.opciones}
+          scopeOptions={dash.data.alcances}
           filters={filters}
           onFilters={setFilters}
           hoy={dash.data.hoy_planta}

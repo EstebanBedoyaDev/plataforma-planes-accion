@@ -14,7 +14,9 @@ from datetime import date, timedelta
 from .condition import ActionDates, Compliance, Condition, Status, compute_compliance, compute_condition, sum_compliance
 
 PRIORITY_ORDER = ("alta", "media", "baja")
-GROUPINGS = ("priority", "category", "district", "farm")
+GROUPINGS = ("priority", "category", "district", "farm", "area")
+OPTIONAL_GROUPINGS = ("category", "district", "farm", "area")  # sin grupo "sin dato" (fase 8b)
+BY_PROGRESS = ("district", "farm")  # ordenados por % de avance, como el tablero de Excel del cliente
 MAX_WEEKS = 104  # la curva semanal muestra como máximo dos años de semanas, siempre con la semana de hoy
 
 
@@ -29,6 +31,8 @@ class Row:
     category: str | None = None
     district: str | None = None
     farm: str | None = None
+    area: str | None = None
+    department_id: int | None = None
 
     @property
     def status(self) -> Status:
@@ -40,7 +44,7 @@ class Row:
 
 @dataclass(frozen=True)
 class Group:
-    value: str | None  # None = sin dato
+    value: str | None  # None = sin dato (solo prioridad; los agrupadores opcionales lo omiten)
     total: int
     completadas: int
 
@@ -78,19 +82,31 @@ class Summary:
 
 @dataclass(frozen=True)
 class Filters:
-    """Filtros del tablero. Se aplican sobre lo que el actor ya puede ver: nunca amplían la visibilidad."""
+    """Filtros del tablero. Se aplican sobre lo que el actor ya puede ver: nunca amplían la visibilidad.
+
+    `scopes` (tablero de departamento o planta): unión de `(departamento, None)` = todo el departamento y
+    `(departamento, área)` = esa área dentro de ese departamento. None = sin filtro de área."""
 
     district: str | None = None
     farm: str | None = None
     category: str | None = None
+    area: str | None = None
     priority: str | None = None
+    status: str | None = None
     condition: str | None = None
+    scopes: frozenset[tuple[int, str | None]] | None = None
 
     def match(self, r: Row, today: date) -> bool:
-        for field in ("district", "farm", "category", "priority"):
+        for field in ("district", "farm", "category", "area", "priority"):
             wanted = getattr(self, field)
             if wanted is not None and getattr(r, field) != wanted:
                 return False
+        if self.status is not None and r.status.value != self.status:
+            return False
+        if self.scopes is not None and not any(
+            dept == r.department_id and (area is None or area == r.area) for dept, area in self.scopes
+        ):
+            return False
         return self.condition is None or r.condition(today).value == self.condition
 
 
@@ -103,17 +119,23 @@ def compliance_of(rows: Iterable[Row], today: date) -> Compliance:
 
 
 def groups_of(rows: Sequence[Row], field: str) -> list[Group]:
-    """Cantidad y completadas por valor (sin canceladas). Prioridad en su orden; el resto, más acciones primero."""
+    """Cantidad y completadas por valor (sin canceladas). Prioridad en su orden; distrito y finca por % de avance
+    (empate: más acciones, luego nombre); categoría y área, más acciones primero. Los agrupadores opcionales omiten
+    las acciones sin dato: un departamento que no usa el campo no aparece (fase 8b)."""
     totals: Counter[str | None] = Counter()
     done: Counter[str | None] = Counter()
     for r in rows:
         if r.status == Status.CANCELADA:
             continue
         key = getattr(r, field)
+        if key is None and field in OPTIONAL_GROUPINGS:
+            continue
         totals[key] += 1
         done[key] += r.status == Status.COMPLETADA
     if field == "priority":
         keys: list[str | None] = [k for k in PRIORITY_ORDER if k in totals]
+    elif field in BY_PROGRESS:
+        keys = sorted(totals, key=lambda k: (-done[k] / totals[k], -totals[k], k or ""))
     else:
         keys = sorted(totals, key=lambda k: (k is None, -totals[k], k or ""))
     return [Group(k, totals[k], done[k]) for k in keys]

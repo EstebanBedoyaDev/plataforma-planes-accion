@@ -3,7 +3,7 @@
 import { useQuery } from '@tanstack/react-query'
 
 import { api } from './api'
-import { CONDITION_COLOR, CONDITION_LABEL, formatDate, labelOf, PRIORITY_LABEL } from './labels'
+import { ACTION_STATUS_LABEL, CONDITION_COLOR, CONDITION_LABEL, formatDate, labelOf, PRIORITY_LABEL } from './labels'
 import type { DepartmentRef, Indicators, Person } from './plans'
 
 export interface Countdown {
@@ -22,7 +22,7 @@ export interface Countdown {
 }
 
 export interface Group {
-  /** null = sin dato. */
+  /** null = sin dato (solo prioridad: distrito, finca, categoría y área nunca lo traen). */
   valor: string | null
   total: number
   completadas: number
@@ -45,6 +45,7 @@ export interface DashboardSummary {
   por_categoria: Group[]
   por_distrito: Group[]
   por_finca: Group[]
+  por_area: Group[]
   serie_semanal: Week[]
 }
 
@@ -52,6 +53,7 @@ export interface FilterOptions {
   distritos: string[]
   fincas: string[]
   categorias: string[]
+  areas: string[]
 }
 
 export interface PlanDashboard {
@@ -74,8 +76,15 @@ export interface ListedAction {
   condicion: string
 }
 
+export interface ScopeOption {
+  departamento: DepartmentRef
+  areas: string[]
+}
+
 export interface ScopeDashboard {
   hoy_planta: string
+  /** Sin departamento: la planta (quien ve todo) o los departamentos del usuario. */
+  alcance: 'planta' | 'departamentos' | 'departamento'
   departamento: DepartmentRef | null
   conteo_regresivo: Countdown | null
   resumen: DashboardSummary
@@ -86,6 +95,8 @@ export interface ScopeDashboard {
     conteo_regresivo: Countdown | null
   }[]
   opciones: FilterOptions
+  /** Filtro "Área": cada departamento visible con sus áreas (no cambia con los filtros). */
+  alcances: ScopeOption[]
   acciones: ListedAction[]
   acciones_total: number
 }
@@ -94,35 +105,50 @@ export interface DashboardFilters {
   distrito?: string
   finca?: string
   categoria?: string
+  /** Tablero del plan: un área del plan. */
+  area?: string
   prioridad?: string
+  estado?: string
   condicion?: string
+  /** Tablero de planta/departamentos: "id" (departamento entero) o "id:área"; unión, solo reduce. */
+  areas?: string[]
 }
 
-export const FILTER_KEYS = ['distrito', 'finca', 'categoria', 'prioridad', 'condicion'] as const
+/** Filtros de un solo valor (el de áreas del alcance es una lista aparte). */
+export const FILTER_KEYS = ['distrito', 'finca', 'categoria', 'area', 'prioridad', 'estado', 'condicion'] as const
 export type FilterKey = (typeof FILTER_KEYS)[number]
 
 export const FILTER_LABEL: Record<FilterKey, string> = {
   distrito: 'Distrito',
   finca: 'Finca',
   categoria: 'Categoría',
+  area: 'Área',
   prioridad: 'Prioridad',
+  estado: 'Estado',
   condicion: 'Condición',
 }
 
-/** Consulta de los filtros (solo los que tienen valor, en orden fijo). */
+/** Consulta de los filtros (solo los que tienen valor, en orden fijo; `areas` se repite). */
 export function filtersQuery(f: DashboardFilters, extra: Record<string, string> = {}): string {
   const qs = new URLSearchParams(extra)
   for (const k of FILTER_KEYS) {
     const v = f[k]
     if (v) qs.set(k, v)
   }
+  for (const token of f.areas ?? []) qs.append('areas', token)
   const s = qs.toString()
   return s ? `?${s}` : ''
+}
+
+/** Hay algún filtro activo. */
+export function hasFilters(f: DashboardFilters): boolean {
+  return FILTER_KEYS.some((k) => f[k]) || (f.areas?.length ?? 0) > 0
 }
 
 /** Valor visible de un filtro activo (etiquetas para códigos). */
 export function filterValueLabel(key: FilterKey, value: string): string {
   if (key === 'prioridad') return labelOf(PRIORITY_LABEL, value)
+  if (key === 'estado') return labelOf(ACTION_STATUS_LABEL, value)
   if (key === 'condicion') return labelOf(CONDITION_LABEL, value)
   return value
 }
@@ -131,52 +157,96 @@ export const NO_DATA = 'Sin dato'
 
 /** Si una acción del plan (ya cargada) entra en el grupo elegido: la lista bajo el tablero del plan. */
 export function matchesFilters(
-  a: { distrito: string | null; finca: string | null; categoria: string | null; prioridad: string; condicion: string },
+  a: {
+    distrito: string | null
+    finca: string | null
+    categoria: string | null
+    area: string | null
+    prioridad: string
+    estado: string
+    condicion: string
+  },
   f: DashboardFilters,
 ): boolean {
   return FILTER_KEYS.every((k) => !f[k] || a[k] === f[k])
 }
 
-/**
- * Orden de los segmentos de la dona: vecinos de tono distinto (rojo, azul, naranja, verde, gris, amarillo, verde
- * azulado). El color de cada condición es el mismo de su etiqueta (`CONDITION_COLOR`), nunca uno propio del gráfico,
- * y nunca va solo: cada segmento tiene etiqueta, número, % y tabla equivalente.
- */
-export const CONDITION_ORDER = [
-  'vencida',
-  'en_revision',
-  'por_vencer',
-  'al_dia',
-  'cancelada',
-  'cumplida_tarde',
-  'cumplida',
-]
-
-/** Tono de Mantine de los gráficos para un color de `CONDITION_COLOR` (el texto de las etiquetas usa el mismo). */
+/** Tono de Mantine de las tarjetas para un color de `CONDITION_COLOR` (el texto de las etiquetas usa el mismo). */
 export const CHART_SHADE = 6
 
-export interface Slice {
+/** Orden de las tarjetas por condición (pedido por el cliente). Canceladas solo si hay. */
+export const CONDITION_ORDER = ['vencida', 'por_vencer', 'al_dia', 'en_revision', 'cumplida', 'cumplida_tarde']
+
+export interface ConditionCard {
   condicion: string
-  name: string
+  label: string
   value: number
-  /** Color de Mantine (p. ej. "red.6"), el de la etiqueta de la condición. */
+  /** Sobre el total sin canceladas (0..1); null para canceladas (fuera del total) o sin acciones. */
+  pct: number | null
+  /** Color de Mantine (p. ej. "red.6"), el de la etiqueta de la condición: nunca va solo (texto y número). */
   color: string
-  /** Variable CSS del mismo color, para la muestra de la leyenda. */
-  cssVar: string
 }
 
-/** Segmentos con valor > 0, en orden fijo (el color sigue a la condición, nunca a su posición). */
-export function conditionSlices(porCondicion: Record<string, number>): Slice[] {
-  return CONDITION_ORDER.filter((c) => (porCondicion[c] ?? 0) > 0).map((c) => {
-    const base = CONDITION_COLOR[c] ?? 'gray'
-    return {
-      condicion: c,
-      name: labelOf(CONDITION_LABEL, c),
-      value: porCondicion[c],
-      color: `${base}.${CHART_SHADE}`,
-      cssVar: `var(--mantine-color-${base}-${CHART_SHADE})`,
-    }
-  })
+/** Una tarjeta por condición, en orden fijo (también en 0); canceladas al final y solo si hay. */
+export function conditionCards(porCondicion: Record<string, number>): ConditionCard[] {
+  const n = (c: string) => porCondicion[c] ?? 0
+  const total = CONDITION_ORDER.reduce((acc, c) => acc + n(c), 0)
+  const keys = n('cancelada') > 0 ? [...CONDITION_ORDER, 'cancelada'] : CONDITION_ORDER
+  return keys.map((c) => ({
+    condicion: c,
+    label: labelOf(CONDITION_LABEL, c),
+    value: n(c),
+    pct: c === 'cancelada' || !total ? null : n(c) / total,
+    color: `${CONDITION_COLOR[c] ?? 'gray'}.${CHART_SHADE}`,
+  }))
+}
+
+export interface StatusCard {
+  /** null = Total (quita el filtro de estado). */
+  estado: string | null
+  label: string
+  value: number
+  /** Sobre el total sin canceladas (0..1); null en Total o sin acciones. */
+  pct: number | null
+}
+
+/**
+ * Fila "Por estado": Total (sin canceladas), Sin empezar y En progreso. En revisión y completadas no van aquí: ya
+ * están en la fila de condición (ningún número repetido en pantalla).
+ */
+export function statusCards(porEstado: Record<string, number>, total: number): StatusCard[] {
+  const card = (estado: string, label: string): StatusCard => {
+    const value = porEstado[estado] ?? 0
+    return { estado, label, value, pct: total ? value / total : null }
+  }
+  return [
+    { estado: null, label: 'Total', value: total, pct: null },
+    card('pendiente', 'Sin empezar'),
+    card('en_progreso', 'En progreso'),
+  ]
+}
+
+export interface ProgressRow {
+  valor: string
+  /** 0..1 (completadas / total sin canceladas). */
+  avance: number
+  completadas: number
+  total: number
+}
+
+/** Barras de % de avance de distrito y finca, en el orden de la API (de mayor a menor avance). */
+export function progressRows(groups: Group[]): ProgressRow[] {
+  return groups
+    .filter((g): g is Group & { valor: string } => g.valor !== null && g.total > 0)
+    .map((g) => ({ valor: g.valor, avance: g.completadas / g.total, completadas: g.completadas, total: g.total }))
+}
+
+/** Opciones del filtro "Área": cada departamento visible y, debajo, sus áreas ("Infraestructura · Ingeniería"). */
+export function areaOptions(alcances: ScopeOption[]): { value: string; label: string }[] {
+  return alcances.flatMap(({ departamento: d, areas }) => [
+    { value: String(d.id), label: d.nombre },
+    ...areas.map((a) => ({ value: `${d.id}:${a}`, label: `${d.nombre} · ${a}` })),
+  ])
 }
 
 export interface BarRow {
@@ -247,4 +317,32 @@ export function useScopeDashboard(departmentId: number | null, filters: Dashboar
     placeholderData: (prev) => prev,
     enabled,
   })
+}
+
+/** Ancho que necesita la etiqueta "100 %" de una barra (px, con margen). */
+export const PCT_LABEL_PX = 44
+
+/**
+ * Dónde va el % de una barra de avance de `width` px: dentro del relleno si cabe; si no, en la parte vacía, justo
+ * después del relleno; si tampoco cabe (barra muy angosta o aún sin medir), junto al conteo.
+ */
+export function pctLabelPlacement(avance: number, width: number): 'inside' | 'outside' | 'aside' {
+  const filled = avance * width
+  if (filled >= PCT_LABEL_PX) return 'inside'
+  if (width - filled >= PCT_LABEL_PX) return 'outside'
+  return 'aside'
+}
+
+const SCOPE_TITLE: Record<string, string> = { planta: 'Toda la planta', departamentos: 'Mis departamentos' }
+
+/** Título del tablero de /indicadores: el departamento si el alcance tiene uno solo. */
+export function scopeTitle(d: Pick<ScopeDashboard, 'alcance' | 'departamento' | 'alcances'>): string {
+  if (d.departamento) return d.departamento.nombre
+  if (d.alcance === 'departamentos' && d.alcances.length === 1) return d.alcances[0].departamento.nombre
+  return SCOPE_TITLE[d.alcance] ?? ''
+}
+
+/** El filtro "Área" no aporta nada con un solo departamento sin áreas. */
+export function showAreaFilter(alcances: ScopeOption[]): boolean {
+  return alcances.length > 1 || alcances.some((a) => a.areas.length > 0)
 }

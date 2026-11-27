@@ -1,11 +1,12 @@
 # Reglas de negocio
 
-Estado: **v0.9** (v0.2: decisiones de la reunión con el cliente; v0.3: decisiones de diseño que cierran los
+Estado: **v0.10** (v0.2: decisiones de la reunión con el cliente; v0.3: decisiones de diseño que cierran los
 pendientes de v0.2; ambas registradas el 2026-10-15; v0.4: el cliente decide quién crea acciones y el nombre
 visible "Aprobador", 2026-11-10; v0.5: umbral de "por vencer" e indicadores, 2026-11-11; v0.6: evidencias y archivo original, 2026-11-15; v0.7: gerencia abre las evidencias, conservación y tipos confirmados por el
 cliente, y vistas de solo lectura de la fase 6 (§10), 2026-11-16; v0.8: avisos por correo y en la app (§5), 2026-11-19; v0.9: el jefe puede ser responsable de sus acciones, campos
 distrito/finca/categoría, fecha de finalización del plan, tableros y formato de Infraestructura del importador,
-2026-11-24/25). El proyecto se organiza
+2026-11-24/25; v0.10: ajustes del tablero pedidos por el cliente — tarjetas por estado y condición, área y filtro
+"Área", desgloses solo con datos, 2026-11-26). El proyecto se organiza
 en **9 fases** (fase 9 = exportar, despliegue, datos reales y piloto) (fase N = antiguo sprint N−1; las referencias "S1"… de este documento son históricas). Los puntos marcados ❓ siguen abiertos; los marcados
 **PENDIENTE** los debe decidir el cliente: no se implementa una solución propia (como mucho, la propuesta por
 defecto o el valor provisional que se indique). La numeración de secciones se conserva porque el código cita `§8`.
@@ -31,6 +32,9 @@ Opcionales: `finding_type` (NC mayor, NC menor, observación, NC interna, mejora
 quitan los espacios sobrantes; vacío = sin dato). Vienen del formato de Infraestructura (§9) y alimentan los
 tableros (§4). El formulario sugiere los valores ya usados en el departamento (`GET /plans/{id}/sugerencias`, para
 quien crea o edita acciones del plan) y se editan como el resto de campos (con diff en `audit_log`).
+**Área (fase 8b, 2026-11-26):** `area`, con las mismas reglas (opcional, máx. 100, espacios sobrantes fuera,
+sugerencias). La llena el perfil `infraestructura` del importador con su columna "Responsable" (§9) y alimenta el
+filtro "Área" de los tableros (§4.1).
 
 ### 1.1 Plazo
 - El plazo es **variable por acción** (normalmente de 1 a 3 meses); no hay un plazo fijo por departamento ni por
@@ -275,14 +279,33 @@ solo para mostrar.
 Solo lectura, calculados en el servidor en cada respuesta con "hoy" de la planta (`app/domain/dashboard.py`,
 `app/services/dashboards.py`); nada se guarda y no dejan `audit_log`.
 - **Por plan** (`GET /api/v1/plans/{id}/tablero`, quien ve el plan): totales por estado y por condición, indicadores
-  (cumplimiento a la fecha, avance), conteo regresivo, desgloses por prioridad, categoría, distrito y finca (cantidad,
-  completadas y % de avance; canceladas fuera) y la **curva semanal** acumulada de cumplidas frente a planeadas.
-- **Por departamento y de planta** (`GET /api/v1/tablero[?departamento_id=]`): lo mismo con las acciones de los
-  planes **activos**, más una fila por departamento. Sin departamento = planta, solo para quien ve todos los
-  departamentos (coordinador de planta y gerencia; si no, 403); un departamento que el actor no ve, 404. Incluye la
-  lista de acciones del grupo filtrado (máx. 50, por fecha límite) para la lista al hacer clic en un gráfico.
-- **Filtros:** distrito, finca, categoría, prioridad y condición; se aplican después de la visibilidad (nunca la
-  amplían). Las opciones de cada filtro salen de lo que el actor ve, antes de filtrar.
+  (cumplimiento a la fecha, avance), conteo regresivo, desgloses por prioridad, categoría, distrito, finca y área
+  (cantidad, completadas y % de avance; canceladas fuera) y la **curva semanal** acumulada de cumplidas frente a
+  planeadas.
+- **Por departamento y de planta** (`GET /api/v1/tablero[?departamento_id=][&areas=…]`): lo mismo con las acciones
+  de los planes **activos**, más una fila por departamento. **Cambio de la fase 8b (2026-11-26):** sin
+  `departamento_id` el alcance es **todo lo que el actor ve**: la planta para quien ve todos los departamentos
+  (coordinador de planta y gerencia, `alcance: "planta"`); para los demás, la suma de sus departamentos activos
+  (`alcance: "departamentos"`, nunca se rotula "planta"); sin ningún departamento visible (admin sin membresías),
+  403. El total de planta de `/indicadores` (§4) no cambia. Con `departamento_id`, ese departamento (404 si no lo
+  ve). Incluye la lista de acciones del grupo filtrado (máx. 50, por fecha límite) para la lista al hacer clic.
+- **Filtros:** distrito, finca, categoría, área (en el plan), prioridad, **estado** y condición; se aplican después
+  de la visibilidad (nunca la amplían). Las opciones de cada filtro salen de lo que el actor ve, antes de filtrar.
+- **Filtro "Área" (fase 8b) de planta y departamentos:** selección múltiple que lista **cada departamento visible**
+  y, dentro de él, sus áreas (de sus planes activos), p. ej. "Infraestructura · Ingeniería". Cada opción es un
+  departamento entero (`areas=5`) o un área de un departamento (`areas=5:Ingeniería`); varias se suman (unión). Sin
+  selección = todo lo visible: el tablero abre siempre con la información completa y el filtro solo reduce. Pedir
+  un departamento que el actor no ve, aunque sea dentro del filtro, es 404; un área que no existe no trae nada.
+  Con el filtro, la tabla por departamento, el conteo regresivo y el eje de la curva semanal se limitan a los
+  departamentos elegidos (días de aviso del departamento si es uno solo; si no, 15). Los departamentos inactivos no
+  aparecen nunca. En la web reemplaza al antiguo selector "Tablero de".
+- **Desgloses solo donde aplica (fase 8b):** distrito, finca, categoría y área **omiten las acciones sin dato** (nunca
+  una barra "Sin dato" por un departamento que no usa el campo) y la web solo muestra el gráfico si hay algún grupo.
+  Distrito y finca se ordenan por **% de avance** (completadas / total sin canceladas) de mayor a menor (empate: más
+  acciones, luego nombre), con el % en la barra (fuera del relleno si no cabe) y el conteo al lado; los nombres
+  largos hacen salto de línea, nunca se cortan. Categoría y área, por cantidad. El título del tablero de Indicadores
+  es el nombre del departamento si el alcance tiene uno solo, y el filtro "Área" se oculta si ese único
+  departamento no tiene áreas.
 - **Conteo regresivo:** días hasta la fecha de finalización del plan (§2.3); si el plan no la tiene, hasta la fecha
   límite más lejana de sus acciones abiertas. En departamento y planta, la fecha de finalización **más próxima** de
   los planes activos que **aún no pasó** (si todas pasaron, la más reciente: muestra los días de atraso). Es
@@ -292,8 +315,13 @@ Solo lectura, calculados en el servidor en cada respuesta con "hoy" de la planta
   del inicio del plan a la meta (ambos incluidos), X = días desde el inicio hasta hoy contando el inicio como día 1
   (0 antes de empezar; nunca más que Y), con una barra de X / Y. Lo calcula el servidor con "hoy" inyectado
   (`dashboard.countdown`); sin inicio válido (posterior a la meta) no se muestra.
-- **Colores:** la dona por condición usa los mismos colores que las etiquetas de condición (`CONDITION_COLOR`), y
-  cada segmento lleva etiqueta, número y % visibles.
+- **Tarjetas (fase 8b, en lugar de la dona):** dos filas con título. **"Por estado":** Total (sin canceladas), Sin
+  empezar (`pendiente`) y En progreso; clic = filtro por estado (en Total, lo quita). **"Por condición":** vencidas,
+  por vencer, al día, en revisión, cumplidas y cumplidas tarde (también en 0), más canceladas solo si hay; cada una
+  con número, % sobre el total sin canceladas (canceladas: "fuera del total", sin %) y el color de su etiqueta de
+  condición (`CONDITION_COLOR`, nunca como única señal); clic = filtro por condición. En revisión y completadas no van
+  en la fila de estado para que ningún número se repita en pantalla. Aparte: cumplimiento a la fecha, avance y el
+  conteo regresivo. En el teléfono, dos tarjetas por fila.
 - **Curva semanal** (semanas ISO, lunes a domingo, desde el inicio del plan hasta la fecha meta; máx. 104 semanas,
   siempre con la de hoy): **planeadas** acumuladas por `original_due_date` (línea base fija: una reprogramación se
   ve como atraso, decidido 2026-11-25) y **cumplidas** acumuladas por `completed_at` (las completadas importadas sin
@@ -490,7 +518,10 @@ pantalla `/importar`).
   sus campos (§1; más de 100 caracteres → sin ese dato, con advertencia); Prioridad → alta/media/baja (vacía o
   desconocida → media, con advertencia sin el valor). Presupuesto, Días restantes, Avance real (fórmula del estado),
   Avance esperado e Icono **no se importan**. "Responsable" trae **áreas**, no personas: se resuelven con los alias del
-  departamento como cualquier nombre. Estados como en los demás perfiles ("Atrasado" no se guarda: la condición se
+  departamento como cualquier nombre y, desde la fase 8b, además se guardan en `area` de cada acción (más de 100
+  caracteres → sin área, con advertencia sin el valor). Los demás perfiles no tocan `area`. Si un archivo trajera
+  en esa columna el nombre de una persona, quedaría como área visible para quien ve el departamento: revisarlo en el
+  piloto con los Excel reales (fase 9). Estados como en los demás perfiles ("Atrasado" no se guarda: la condición se
   calcula).
 - **Fechas por prioridad (decidido por el cliente, 2026-11-25; solo perfil `infraestructura`):** las filas **sin
   fecha límite no se omiten**. En la vista previa, quien importa ve cuántas faltan y fija los días por prioridad

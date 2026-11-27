@@ -63,9 +63,38 @@ def test_groups_by_priority_in_order_without_cancelled():
     assert [(g.value, g.total, g.completadas, g.avance) for g in got] == [("alta", 2, 1, 0.5), ("baja", 1, 0, 0.0)]
 
 
-def test_groups_by_category_most_first_and_missing_last():
+def test_groups_by_category_most_first_without_missing():
+    """Fase 8b: sin grupo "sin dato" (un departamento que no usa el campo no aparece como barra)."""
     rows = [row(category="Techos"), row(category=None), row(category="Letrinas"), row(category="Letrinas")]
-    assert [(g.value, g.total) for g in d.groups_of(rows, "category")] == [("Letrinas", 2), ("Techos", 1), (None, 1)]
+    assert [(g.value, g.total) for g in d.groups_of(rows, "category")] == [("Letrinas", 2), ("Techos", 1)]
+
+
+@pytest.mark.parametrize("field", ["category", "district", "farm", "area"])
+def test_groups_without_any_value_are_empty(field):
+    assert d.groups_of([row(), row(Status.COMPLETADA)], field) == []
+
+
+@pytest.mark.parametrize("field", ["district", "farm"])
+def test_groups_by_place_sorted_by_progress(field):
+    """Distrito y finca: % de avance de mayor a menor; empate: más acciones primero, luego nombre."""
+    rows = [
+        row(**{field: "A"}),
+        row(Status.COMPLETADA, **{field: "A"}),  # A: 1/2
+        row(Status.COMPLETADA, **{field: "B"}),  # B: 1/1
+        row(Status.CANCELADA, **{field: "B"}),  # cancelada: fuera del avance y del total
+        row(**{field: "C"}),  # C: 0/1
+        row(**{field: "D"}),
+        row(**{field: "D"}),  # D: 0/2 (empata con C en 0 %, tiene más acciones)
+        row(Status.COMPLETADA, **{field: "E"}),
+        row(**{field: "E"}),  # E: 1/2 (empata con A, por nombre)
+    ]
+    got = [(g.value, g.completadas, g.total) for g in d.groups_of(rows, field)]
+    assert got == [("B", 1, 1), ("A", 1, 2), ("E", 1, 2), ("D", 0, 2), ("C", 0, 1)]
+
+
+def test_groups_by_area_most_first():
+    rows = [row(area="Ingeniería"), row(area="Contraloría"), row(area="Contraloría"), row(area=None)]
+    assert [(g.value, g.total) for g in d.groups_of(rows, "area")] == [("Contraloría", 2), ("Ingeniería", 1)]
 
 
 # ---------- filtros ----------
@@ -80,6 +109,45 @@ def test_filters_by_fields_and_condition():
     f = d.Filters(district="Norte", condition="vencida")
     assert [r for r in rows if f.match(r, AS_OF)] == [rows[0]]
     assert all(d.Filters().match(r, AS_OF) for r in rows)
+
+
+def test_filter_by_status_combined_with_condition():
+    rows = [
+        row(Status.EN_PROGRESO, due=date(2026, 10, 1)),  # vencida, en progreso
+        row(Status.PENDIENTE, due=date(2026, 10, 1)),  # vencida, sin empezar
+        row(Status.EN_PROGRESO),
+    ]
+    assert [r for r in rows if d.Filters(status="en_progreso").match(r, AS_OF)] == [rows[0], rows[2]]
+    f = d.Filters(status="en_progreso", condition="vencida")
+    assert [r for r in rows if f.match(r, AS_OF)] == [rows[0]]
+
+
+def test_filter_by_area_exact_and_rows_without_area_never_match():
+    rows = [row(area="Ingeniería"), row(area="Contraloría"), row(area=None)]
+    assert [r for r in rows if d.Filters(area="Ingeniería").match(r, AS_OF)] == [rows[0]]
+    assert [r for r in rows if d.Filters(area="Otra").match(r, AS_OF)] == []
+
+
+def test_scopes_are_a_union_of_departments_and_areas():
+    rows = [
+        row(department_id=1, area="Ingeniería"),
+        row(department_id=1, area="Contraloría"),
+        row(department_id=1, area=None),
+        row(department_id=2),
+        row(department_id=3, area="Ingeniería"),
+    ]
+
+    def shown(*scopes):
+        f = d.Filters(scopes=frozenset(scopes))
+        return [i for i, r in enumerate(rows) if f.match(r, AS_OF)]
+
+    assert shown((2, None)) == [3]
+    assert shown((1, "Ingeniería")) == [0]  # el área es dentro de su departamento (no la del 3)
+    assert shown((1, "Ingeniería"), (2, None)) == [0, 3]
+    assert shown((1, None), (1, "Ingeniería")) == [0, 1, 2]  # el departamento entero ya incluye su área
+    assert shown((1, "No existe")) == []
+    assert shown((9, None)) == []  # nunca amplía: solo filtra filas ya visibles
+    assert [i for i, r in enumerate(rows) if d.Filters(scopes=None).match(r, AS_OF)] == [0, 1, 2, 3, 4]
 
 
 # ---------- curva semanal ----------
@@ -123,7 +191,7 @@ def test_summarize_counts_and_compliance_with_each_threshold():
     assert s.by_status == {"pendiente": 2, "completada": 1, "cancelada": 1}
     assert s.by_condition == {"por_vencer": 1, "al_dia": 1, "cumplida": 1, "cancelada": 1}
     assert (s.compliance.total, s.compliance.por_vencer, s.compliance.cumplimiento_a_la_fecha) == (3, 1, 1.0)
-    assert set(s.groups) == {"priority", "category", "district", "farm"}
+    assert set(s.groups) == {"priority", "category", "district", "farm", "area"}
 
 
 def test_weekly_series_window_always_keeps_this_week():

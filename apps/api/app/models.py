@@ -208,6 +208,7 @@ class Action(TimestampMixin, Base):
     district: Mapped[str | None] = mapped_column(String(100))
     farm: Mapped[str | None] = mapped_column(String(100))
     category: Mapped[str | None] = mapped_column(String(100))
+    area: Mapped[str | None] = mapped_column(String(100))  # fase 8b: filtro "Área" (Infraestructura: su "Responsable")
     start_date: Mapped[date | None] = mapped_column(Date)
     due_date: Mapped[date] = mapped_column(Date)
     original_due_date: Mapped[date] = mapped_column(Date)  # para medir reprogramaciones

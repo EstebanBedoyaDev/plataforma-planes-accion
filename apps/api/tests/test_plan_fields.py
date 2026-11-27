@@ -154,14 +154,51 @@ def test_suggestions_of_the_department(db, org, login_as):
     plan = _plan(db, org)
     other = _plan(db, org, title="Otro plan")
     rh = _plan(db, org, department_id=org["rh"].id)
-    _action(db, org, plan, district="Norte", farm="Finca Uno", category="Techos")
-    _action(db, org, other, district="Sur", category="Techos")
-    _action(db, org, rh, district="Oculto")
+    _action(db, org, plan, district="Norte", farm="Finca Uno", category="Techos", area="Ingeniería")
+    _action(db, org, other, district="Sur", category="Techos", area="Contraloría")
+    _action(db, org, rh, district="Oculto", area="Oculta")
     for who in ("coord", "jefe"):
         r = login_as(org[who]).get(f"/api/v1/plans/{plan.id}/sugerencias")
         assert r.status_code == 200, r.text
-        assert r.json() == {"distritos": ["Norte", "Sur"], "fincas": ["Finca Uno"], "categorias": ["Techos"]}
+        assert r.json() == {
+            "distritos": ["Norte", "Sur"],
+            "fincas": ["Finca Uno"],
+            "categorias": ["Techos"],
+            "areas": ["Contraloría", "Ingeniería"],
+        }
     assert login_as(org["consulta"]).get(f"/api/v1/plans/{plan.id}/sugerencias").status_code == 403
     assert login_as(org["jefe_rh"]).get(f"/api/v1/plans/{plan.id}/sugerencias").status_code == 404
     assert login_as(org["gerencia"]).get(f"/api/v1/plans/{plan.id}/sugerencias").status_code == 403
     assert login_as(org["admin"]).get(f"/api/v1/plans/{plan.id}/sugerencias").status_code == 404
+
+
+# ---------- área (fase 8b) ----------
+
+
+def test_area_is_cleaned_like_the_other_groupings_and_audited(db, org):
+    plan = _plan(db, org)
+    a = _action(db, org, plan, area="  Obra   civil ")
+    assert a.area == "Obra civil"
+    [log] = _audit(db, "action", "create")
+    assert log.diff["area"] == [None, "Obra civil"]
+    actions_svc.update(db, org["coord"], a.id, {"area": "   "})
+    [log] = _audit(db, "action", "update")
+    assert log.diff == {"area": ["Obra civil", None]}
+    with pytest.raises(Invalid, match="El área admite como máximo 100"):
+        _action(db, org, plan, area="x" * 101)
+
+
+def test_api_area_in_and_out(db, org, login_as):
+    plan = _plan(db, org)
+    c = login_as(org["coord"])
+    r = c.post(f"/api/v1/plans/{plan.id}/actions", json={"accion": "X", "fecha_limite": "2026-12-01", "area": "Ing"})
+    assert r.status_code == 201, r.text
+    assert r.json()["area"] == "Ing"
+    r = c.patch(f"/api/v1/actions/{r.json()['id']}", json={"area": None})
+    assert r.status_code == 200, r.text
+    assert r.json()["area"] is None
+    r = c.post(
+        f"/api/v1/plans/{plan.id}/actions", json={"accion": "X", "fecha_limite": "2026-12-01", "area": "x" * 101}
+    )
+    assert r.status_code == 422
+    assert r.json()["errores"][0]["campo"] == "area"

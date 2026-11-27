@@ -230,6 +230,7 @@ INFRA_PLACES = (
 )
 INFRA_CATEGORIES = ("Techos", "Letrinas", "Comedores", "Bodegas", "Caminos")
 INFRA_PRIORITIES = ("alta", "media", "baja")
+INFRA_AREAS = ("Obra civil (prueba)", "Mantenimiento (prueba)")  # fase 8b: filtro "Área" del tablero
 
 
 def _fake_evidence(db: Session, action: Action, uploader: User) -> None:
@@ -371,6 +372,7 @@ def _infra_plan(db: Session, titular: User, dept: Department, people: dict[str, 
             district=district,
             farm=farms[(i // 3) % 2],
             category=category,
+            area=INFRA_AREAS[i % len(INFRA_AREAS)],
             start_date=today - timedelta(days=30),
             due_date=today + timedelta(days=-20 + i * 4),  # de vencidas a algunas después del fin del plan
             responsible_id=responsible.id,
@@ -387,6 +389,7 @@ def _infra_plan(db: Session, titular: User, dept: Department, people: dict[str, 
         district=INFRA_PLACES[0][0],
         farm=INFRA_PLACES[0][1][0],
         category="Techos",
+        area=INFRA_AREAS[0],
         due_date=today + timedelta(days=45),
         responsible_id=jefe.id,
     )

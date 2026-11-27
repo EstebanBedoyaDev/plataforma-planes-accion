@@ -34,6 +34,7 @@ API_FIELDS = {
     "distrito": "district",
     "finca": "farm",
     "categoria": "category",
+    "area": "area",
     "fecha_inicio": "start_date",
     "fecha_limite": "due_date",
     "responsable_id": "responsible_id",
@@ -46,6 +47,7 @@ NULLABLE = {
     "distrito",
     "finca",
     "categoria",
+    "area",
     "fecha_inicio",
     "responsable_id",
 }
@@ -131,6 +133,7 @@ class ActionOut(BaseModel):
     distrito: str | None
     finca: str | None
     categoria: str | None
+    area: str | None
     responsable: PersonOut | None
     fecha_inicio: date | None
     fecha_limite: date
@@ -166,6 +169,7 @@ class ActionOut(BaseModel):
             distrito=a.district,
             finca=a.farm,
             categoria=a.category,
+            area=a.area,
             responsable=PersonOut(id=a.responsible.id, nombre=a.responsible.full_name) if a.responsible else None,
             fecha_inicio=a.start_date,
             fecha_limite=a.due_date,
@@ -233,6 +237,7 @@ class ActionIn(BaseModel):
     distrito: str | None = Field(None, max_length=100)  # el servicio además colapsa espacios
     finca: str | None = Field(None, max_length=100)
     categoria: str | None = Field(None, max_length=100)
+    area: str | None = Field(None, max_length=100)
     responsable_id: int | None = None
     fecha_inicio: date | None = None
     fecha_limite: date | None = None
@@ -256,6 +261,7 @@ class ActionPatch(BaseModel):
     distrito: str | None = Field(None, max_length=100)  # el servicio además colapsa espacios
     finca: str | None = Field(None, max_length=100)
     categoria: str | None = Field(None, max_length=100)
+    area: str | None = Field(None, max_length=100)
     responsable_id: int | None = None
     fecha_inicio: date | None = None
     fecha_limite: date | None = None
@@ -329,6 +335,7 @@ def create_action(
         district=body.distrito,
         farm=body.finca,
         category=body.categoria,
+        area=body.area,
         start_date=body.fecha_inicio,
         responsible_id=body.responsable_id,
     )

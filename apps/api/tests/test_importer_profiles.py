@@ -278,6 +278,27 @@ def test_infra_mapping_and_ignored_columns():
     assert (a.seq, a.district, a.farm, a.category, a.priority) == (1, "Distrito Norte", "Finca Uno", "TECHOS", "alta")
     assert (a.action_text, a.finding, a.expected_evidence) == ("Cambiar láminas del galpón", None, None)
     assert a.responsible_raw == "Área Ficticia"
+    assert a.area == "Área Ficticia"  # fase 8b: "Responsable" trae áreas; también se guarda como área
+
+
+def test_infra_area_cleaned_and_too_long_is_dropped_with_warning_without_value():
+    rows = [
+        (1, "D", "F", "C", "Algo", "  Obra   civil ", "Alta", None, None, "Sin Empezar"),
+        (2, "D", "F", "C", "Otra", "Ä" * 101, "Alta", None, None, "Sin Empezar"),
+        (3, "D", "F", "C", "Más", None, "Alta", None, None, "Sin Empezar"),
+    ]
+    p = parse(infra_xlsx(rows))
+    assert [a.area for a in p.actions] == ["Obra civil", None, None]
+    assert p.actions[1].responsible_raw == "Ä" * 101  # el alias se sigue resolviendo como hoy
+    assert any("área" in w for w in p.warnings)
+    assert not any("ÄÄ" in w for w in p.warnings)
+
+
+def test_other_profiles_never_set_area():
+    (a,) = parse(template_xlsx([TEMPLATE_ROW])).actions
+    assert a.responsible_raw == "Ana" and a.area is None
+    p = parse(historic_xlsx([_row(1, "Inspección", resp="Área X")]))
+    assert p.actions and all(a.responsible_raw == "Área X" and a.area is None for a in p.actions)
 
 
 def test_infra_statuses_and_priorities():

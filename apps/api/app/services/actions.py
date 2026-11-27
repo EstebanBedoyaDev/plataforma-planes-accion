@@ -59,14 +59,15 @@ FIELDS = (
     "district",
     "farm",
     "category",
+    "area",
     "start_date",
     "due_date",
     "responsible_id",
 )
 FINDING_TYPES = ("nc_mayor", "nc_menor", "observacion", "nc_interna", "mejora")
 PRIORITIES = ("alta", "media", "baja")
-GROUPING_MAX = 100  # distrito, finca y categoría (String(100))
-GROUPING_LABELS = {"district": "El distrito", "farm": "La finca", "category": "La categoría"}
+GROUPING_MAX = 100  # distrito, finca, categoría y área (String(100))
+GROUPING_LABELS = {"district": "El distrito", "farm": "La finca", "category": "La categoría", "area": "El área"}
 NOT_FOUND = "Acción no encontrada"
 # Reactivar y reabrir: vuelven a abrir la acción, con su responsable revalidado
 REVIVE = {(Status.CANCELADA, Status.PENDIENTE), (Status.COMPLETADA, Status.EN_PROGRESO)}
@@ -305,6 +306,7 @@ def create(
     district: str | None = None,
     farm: str | None = None,
     category: str | None = None,
+    area: str | None = None,
 ) -> Action:
     """`due_date` o `months` (atajo +1/+2/+3), exactamente uno. Con commit.
 
@@ -338,6 +340,7 @@ def create(
             "district": district,
             "farm": farm,
             "category": category,
+            "area": area,
             "start_date": start_date,
             "due_date": due_date,
             "responsible_id": responsible_id,

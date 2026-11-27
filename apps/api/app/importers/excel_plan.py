@@ -107,7 +107,7 @@ INFRA_COLUMNS = {
 PRIORITIES = ("alta", "media", "baja")
 DEFAULT_PRIORITY_DAYS = {"alta": 30, "media": 60, "baja": 90}  # decisión del cliente, 2026-11-25 (editables)
 MAX_PRIORITY_DAYS = 365
-MAX_GROUPING_LEN = 100  # actions.district / farm / category
+MAX_GROUPING_LEN = 100  # actions.district / farm / category / area
 GROUPING_LABELS = {"district": "distrito", "farm": "finca", "category": "categoría"}
 
 # Detección de perfil de los históricos: proporción de filas tipo hallazgo en la columna A.
@@ -185,6 +185,7 @@ class ActionDraft:
     district: str | None = None
     farm: str | None = None
     category: str | None = None
+    area: str | None = None  # fase 8b: solo Infraestructura, el valor de su columna "Responsable"
     needs_due: bool = False  # Infraestructura sin fecha límite: la fija `apply_priority_dates`
 
 
@@ -360,8 +361,9 @@ def _load_sheets(data: bytes) -> tuple[str, _Grid, _Grid, int, HeaderKind]:
     )
 
 
-def _infra_fields(draft: ActionDraft, x: dict[str, Any], warnings: list[str]) -> None:
-    """Prioridad y agrupadores de una fila de Infraestructura. Las advertencias nunca repiten el valor de la celda."""
+def _infra_fields(draft: ActionDraft, x: dict[str, Any], responsible: str | None, warnings: list[str]) -> None:
+    """Prioridad, agrupadores y área de una fila de Infraestructura. "Responsable" trae áreas: además de resolverse
+    por alias, se guarda como área (fase 8b). Las advertencias nunca repiten el valor de la celda."""
     prio = _norm(x.get("priority"))
     if prio in PRIORITIES:
         draft.priority = prio
@@ -373,6 +375,10 @@ def _infra_fields(draft: ActionDraft, x: dict[str, Any], warnings: list[str]) ->
             warnings.append(f"Fila {draft.row}: el {label} es demasiado largo; se importa sin ese dato.")
             v = None
         setattr(draft, key, v)
+    if responsible and len(responsible) > MAX_GROUPING_LEN:
+        warnings.append(f"Fila {draft.row}: el área (columna Responsable) es demasiado larga; se importa sin área.")
+        responsible = None
+    draft.area = responsible
 
 
 def _set_condition(draft: ActionDraft, as_of: date, warn_days: int) -> None:
@@ -639,7 +645,7 @@ def parse_workbook(
             needs_due=due is None,
         )
         if is_infra:
-            _infra_fields(draft, x, warnings)
+            _infra_fields(draft, x, _clean(value(r, cols["responsible"])), warnings)
         _set_condition(draft, as_of, warn_days)
         actions.append(draft)
 

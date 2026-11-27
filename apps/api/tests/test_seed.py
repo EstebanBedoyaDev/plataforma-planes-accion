@@ -331,6 +331,9 @@ def test_infra_like_plan_has_grouping_fields_for_the_charts(seeded):
         acts = plan.actions
         assert len(acts) == 40
         assert all(a.district and a.farm and a.category for a in acts)
+        assert {a.area for a in acts} == set(seed.INFRA_AREAS) and len(seed.INFRA_AREAS) == 2  # filtro "Área" (8b)
+        # en el resto de la planta nadie usa áreas (los gráficos y el filtro solo salen donde hay datos)
+        assert db.scalar(select(func.count()).select_from(Action).where(Action.area.is_not(None))) == 40
         assert {a.priority for a in acts} == {"alta", "media", "baja"}
         assert len({a.category for a in acts}) >= 4 and len({a.district for a in acts}) >= 3
         assert {Status.PENDIENTE, Status.EN_PROGRESO, Status.COMPLETADA} <= {a.status for a in acts}
