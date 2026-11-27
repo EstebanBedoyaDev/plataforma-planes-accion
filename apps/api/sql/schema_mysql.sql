@@ -193,6 +193,7 @@ CREATE TABLE actions (
 	district VARCHAR(100), 
 	farm VARCHAR(100), 
 	category VARCHAR(100), 
+	area VARCHAR(100), 
 	start_date DATE, 
 	due_date DATE NOT NULL, 
 	original_due_date DATE NOT NULL, 

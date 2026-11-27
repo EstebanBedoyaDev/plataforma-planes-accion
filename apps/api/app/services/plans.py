@@ -148,11 +148,11 @@ def possible_responsibles(db: Session, actor: User, plan_id: int) -> list[User]:
     return responsible_candidates(db, plan.department_id, exclude_user_id=exclude)
 
 
-GROUPING_FIELDS = ("district", "farm", "category")
+GROUPING_FIELDS = ("district", "farm", "category", "area")
 
 
 def suggestions(db: Session, actor: User, plan_id: int) -> dict[str, list[str]]:
-    """Valores distintos de distrito, finca y categoría ya usados en el departamento del plan (todas sus acciones),
+    """Valores distintos de distrito, finca, categoría y área ya usados en el departamento del plan (todas sus acciones),
     para el formulario. Solo para quien crea o edita acciones en ese plan; un plan no visible responde 404."""
     plan = get(db, actor, plan_id)
     a = actor_of(actor)
