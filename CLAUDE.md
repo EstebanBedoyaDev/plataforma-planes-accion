@@ -88,7 +88,11 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
   `app/services/dashboards.py`, `app/routers/dashboards.py`: `GET /plans/{id}/tablero`, `GET /tablero`; web
   `components/Dashboard.tsx`, `PlanDashboard.tsx`, `ScopeDashboard.tsx` con carga diferida, `src/dashboard.ts`,
   `@mantine/charts` 9.7.2 + `recharts` 3.10.1, versiones exactas) y tope de 20 acciones por lista en los correos
-  (`mail_templates.MAX_LISTED`). `sql/schema_mysql.sql` es solo referencia.
+  (`mail_templates.MAX_LISTED`). Fase 8b: `actions.area` (Infraestructura la llena con su "Responsable"), filtros
+  `estado`/`area` y `Filters.scopes` (`GET /tablero?areas=5&areas=5:Área`, unión, solo reduce); `GET /tablero` sin
+  `departamento_id` = todo lo visible (`alcance`), sin selector en la web; tarjetas "Por estado"/"Por condición"
+  (`statusCards`, `conditionCards`) en lugar de la dona; distrito/finca/categoría/área sin grupo "sin dato" y
+  distrito/finca por % de avance (`progressRows`). `sql/schema_mysql.sql` es solo referencia.
 - El rol `coordinador_planta` se muestra al usuario como **"Aprobador"** (`labels.ts` y mensajes de la API); el
   código, la API y la BD conservan `coordinador_planta`. Crear acciones: `can_create_action` (coordinador de planta
   o jefe del departamento del plan); editarlas sigue en `can_edit_action`; planes e importación, `can_manage_plans`.
