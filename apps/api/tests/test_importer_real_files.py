@@ -119,6 +119,8 @@ def test_infra_structure_without_real_values():
         Status.EN_PROGRESO: 3,  # "En Proceso" y "Atrasado" (condición, no estado)
     }
     assert all(a.district and a.farm and a.category and a.responsible_raw for a in p.actions)
+    assert all(a.area == a.responsible_raw for a in p.actions)  # fase 8b: "Responsable" trae áreas
+    assert len({a.area for a in p.actions}) == 2  # archivo corregido (sin la variante mal escrita)
     assert len(p.unresolved_responsibles) == 2  # áreas, no personas: se resuelven con alias
     seqs, warnings = assign_sequence([a.seq for a in p.actions])
     assert len(set(seqs)) == 166 and len(warnings) == 1  # una fila sin N°: a continuación del mayor

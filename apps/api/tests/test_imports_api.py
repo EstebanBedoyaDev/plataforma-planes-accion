@@ -571,6 +571,7 @@ def test_preview_infra_shows_rows_without_date(org, coord):
         "TECHOS",
         True,
     )
+    assert row["area"] == row["responsable"] == "Área Ficticia"
     assert row["fecha_limite"] is None and row["condicion"] is None
 
 
@@ -632,6 +633,7 @@ def test_confirm_infra_applies_priority_dates_capped_at_plan_end(db, org, coord)
     assert _audit(db, "plan", "import")[0].diff["end_date"] == [None, "2026-12-01"]
     first = _audit(db, "action", "import")[0].diff
     assert first["priority"] == [None, "alta"] and first["district"] == [None, "Distrito Norte"]
+    assert acts[0].area == "Área Ficticia" and first["area"] == [None, "Área Ficticia"]  # fase 8b
 
 
 def test_confirm_historic_without_rows_missing_date_needs_no_days(db, org, coord):

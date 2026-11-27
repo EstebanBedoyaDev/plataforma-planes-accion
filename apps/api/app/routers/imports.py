@@ -50,6 +50,7 @@ class PreviewRowOut(BaseModel):
     distrito: str | None
     finca: str | None
     categoria: str | None
+    area: str | None  # Infraestructura: su columna "Responsable" (áreas)
     fecha_inicio: date | None
     fecha_limite: date | None
     sin_fecha: bool  # Infraestructura: la fecha límite se fija al confirmar según la prioridad
@@ -72,6 +73,7 @@ class PreviewRowOut(BaseModel):
             distrito=a.district,
             finca=a.farm,
             categoria=a.category,
+            area=a.area,
             fecha_inicio=a.start_date,
             fecha_limite=a.due_date,
             sin_fecha=a.needs_due,

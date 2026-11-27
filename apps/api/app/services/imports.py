@@ -320,6 +320,7 @@ def _confirm(
             "district": draft.district,
             "farm": draft.farm,
             "category": draft.category,
+            "area": draft.area,
             "start_date": draft.start_date,
             "due_date": draft.due_date,
             "original_due_date": draft.due_date,
