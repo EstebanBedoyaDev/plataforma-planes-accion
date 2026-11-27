@@ -296,8 +296,9 @@ Solo lectura, calculados en el servidor en cada respuesta con "hoy" de la planta
   departamento entero (`areas=5`) o un área de un departamento (`areas=5:Ingeniería`); varias se suman (unión). Sin
   selección = todo lo visible: el tablero abre siempre con la información completa y el filtro solo reduce. Pedir
   un departamento que el actor no ve, aunque sea dentro del filtro, es 404; un área que no existe no trae nada.
-  Con el filtro, la tabla por departamento y el conteo regresivo se limitan a los departamentos elegidos (días de
-  aviso del departamento si es uno solo; si no, 15). En la web reemplaza al antiguo selector "Tablero de".
+  Con el filtro, la tabla por departamento, el conteo regresivo y el eje de la curva semanal se limitan a los
+  departamentos elegidos (días de aviso del departamento si es uno solo; si no, 15). Los departamentos inactivos no
+  aparecen nunca. En la web reemplaza al antiguo selector "Tablero de".
 - **Desgloses solo donde aplica (fase 8b):** distrito, finca, categoría y área **omiten las acciones sin dato** (nunca
   una barra "Sin dato" por un departamento que no usa el campo) y la web solo muestra el gráfico si hay algún grupo.
   Distrito y finca se ordenan por **% de avance** (completadas / total sin canceladas) de mayor a menor (empate: más
@@ -515,7 +516,9 @@ pantalla `/importar`).
   desconocida → media, con advertencia sin el valor). Presupuesto, Días restantes, Avance real (fórmula del estado),
   Avance esperado e Icono **no se importan**. "Responsable" trae **áreas**, no personas: se resuelven con los alias del
   departamento como cualquier nombre y, desde la fase 8b, además se guardan en `area` de cada acción (más de 100
-  caracteres → sin área, con advertencia sin el valor). Los demás perfiles no tocan `area`. Estados como en los demás perfiles ("Atrasado" no se guarda: la condición se
+  caracteres → sin área, con advertencia sin el valor). Los demás perfiles no tocan `area`. Si un archivo trajera
+  en esa columna el nombre de una persona, quedaría como área visible para quien ve el departamento: revisarlo en el
+  piloto con los Excel reales (fase 9). Estados como en los demás perfiles ("Atrasado" no se guarda: la condición se
   calcula).
 - **Fechas por prioridad (decidido por el cliente, 2026-11-25; solo perfil `infraestructura`):** las filas **sin
   fecha límite no se omiten**. En la vista previa, quien importa ve cuántas faltan y fija los días por prioridad

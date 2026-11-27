@@ -309,3 +309,29 @@ def test_department_dashboard_for_admin_only_with_membership(db, org, login_as):
     support = f.user(db, "admin", {org["sso"]: "consulta"})
     assert login_as(support).get(f"/api/v1/tablero?departamento_id={org['sso'].id}").status_code == 200
     assert login_as(org["admin"]).get(f"/api/v1/tablero?departamento_id={org['sso'].id}").status_code == 404
+
+
+def test_scope_ignores_inactive_departments(db, org, login_as):
+    old = f.dept(db, "OLD", active=False)
+    plan = f.plan(db, old, end_date=date(2026, 12, 31))
+    _act(db, plan, due=date(2026, 11, 1), area="Oculta")
+    only_old = f.user(db, memberships={old: "consulta"})
+    assert login_as(only_old).get("/api/v1/tablero").status_code == 403
+    both = f.user(db, memberships={old: "consulta", org["sso"]: "consulta"})
+    body = login_as(both).get("/api/v1/tablero").json()
+    assert [x["departamento"]["codigo"] for x in body["alcances"]] == ["SSO"]
+    assert [x["departamento"]["codigo"] for x in body["departamentos"]] == ["SSO"]
+    assert login_as(org["coord"]).get(f"/api/v1/tablero?areas={old.id}").status_code == 404
+
+
+def test_admin_with_membership_sees_only_their_department(db, org, login_as):
+    support = f.user(db, "admin", {org["sso"]: "consulta"})
+    body = login_as(support).get("/api/v1/tablero").json()
+    assert body["alcance"] == "departamentos"
+    assert [x["departamento"]["codigo"] for x in body["alcances"]] == ["SSO"]
+
+
+def test_weekly_series_bounds_follow_the_area_filter(db, org, login_as):
+    """Con el filtro, el eje de semanas va del inicio a la meta de los planes de los departamentos elegidos."""
+    weeks = login_as(org["coord"]).get(f"/api/v1/tablero?areas={org['sso'].id}").json()["resumen"]["serie_semanal"]
+    assert weeks[-1]["semana"] == "2026-10-19"  # meta de SSO (20/10), no la de RH (31/12)

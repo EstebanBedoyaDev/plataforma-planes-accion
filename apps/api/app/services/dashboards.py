@@ -202,15 +202,18 @@ def for_scope(
         for _, r in pairs:
             if r.area and r.department_id is not None:
                 areas[r.department_id].add(r.area)
-    first_start = min((pl.start_date for pl in plans), default=None)
-    last_target = max((c.target for c in plan_targets.values() if c is not None), default=None)
-    start, end = _series_bounds(all_rows, first_start, last_target, today)
+    # Eje de la curva: solo los planes de los departamentos elegidos (el filtro "Área" nunca amplía)
+    chosen_plans = [pl for pl in plans if pl.department_id in chosen]
+    first_start = min((pl.start_date for pl in chosen_plans), default=None)
+    last_target = max((c.target for pl in chosen_plans if (c := plan_targets[pl.id]) is not None), default=None)
+    chosen_rows = [r for pl in chosen_plans for _, r in plan_rows[pl.id]]
+    start, end = _series_bounds(chosen_rows, first_start, last_target, today)
     listed = sorted(shown, key=lambda x: (x[0].due_date, x[0].plan_id, x[0].seq))
     return ScopeDashboard(
         department=dept,
         scope=scope,
         summary=dash.summarize([r for _, r in shown], today=today, series_start=start, series_end=end),
-        countdown=_nearest([plan_targets[pl.id] for pl in plans if pl.department_id in chosen], today, warn),
+        countdown=_nearest([plan_targets[pl.id] for pl in chosen_plans], today, warn),
         rows=dept_rows,
         options=_options(all_rows),
         scope_options=[ScopeOption(d, sorted(areas[d.id])) for d in depts],
