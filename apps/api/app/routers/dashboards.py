@@ -1,10 +1,11 @@
 """Tableros (fase 8, reglas-negocio §4). Router delgado: visibilidad y agregados en app/services/dashboards.py."""
 
+from dataclasses import replace
 from datetime import date
-from typing import Literal
+from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel
+from pydantic import AfterValidator, BaseModel, StringConstraints
 from sqlalchemy.orm import Session
 
 from app.db import get_db
@@ -14,22 +15,52 @@ from app.models import User
 from app.routers.actions import DepartmentRefOut, PersonOut
 from app.routers.indicators import IndicatorsOut
 from app.services import dashboards as service
+from app.validation_errors import ReglaInvalida
 
 router = APIRouter(tags=["tableros"])
 
 PriorityQ = Literal["alta", "media", "baja"]
 ConditionQ = Literal["al_dia", "por_vencer", "vencida", "en_revision", "cumplida", "cumplida_tarde", "cancelada"]
+StatusQ = Literal["pendiente", "en_progreso", "en_revision", "completada", "cancelada"]
+MAX_SCOPES = 200
+BAD_SCOPE = "Cada área debe ser el id del departamento o 'id:área'"
+
+
+def _scope(token: str) -> tuple[int, str | None]:
+    """ "5" = todo el departamento 5; "5:Ingeniería" = esa área del departamento 5. El error nunca repite el valor."""
+    dept, sep, area = token.partition(":")
+    if not dept.isdigit() or int(dept) <= 0:
+        raise ReglaInvalida(BAD_SCOPE)
+    if not sep:
+        return int(dept), None
+    area = " ".join(area.split())  # misma limpieza que el campo de la acción
+    if not area or len(area) > 100:
+        raise ReglaInvalida(BAD_SCOPE)
+    return int(dept), area
+
+
+ScopeToken = Annotated[str, StringConstraints(max_length=120), AfterValidator(_scope)]
 
 
 def filters_dep(
     distrito: str | None = Query(None, max_length=100),  # un Query por parámetro: compartirlo cruza los alias
     finca: str | None = Query(None, max_length=100),
     categoria: str | None = Query(None, max_length=100),
+    area: str | None = Query(None, max_length=100),
     prioridad: PriorityQ | None = None,
+    estado: StatusQ | None = None,
     condicion: ConditionQ | None = None,
 ) -> dash.Filters:
     """Filtros del tablero: se aplican sobre lo que el actor ya ve (nunca amplían la visibilidad)."""
-    return dash.Filters(district=distrito, farm=finca, category=categoria, priority=prioridad, condition=condicion)
+    return dash.Filters(
+        district=distrito,
+        farm=finca,
+        category=categoria,
+        area=area,
+        priority=prioridad,
+        status=estado,
+        condition=condicion,
+    )
 
 
 class CountdownOut(BaseModel):
@@ -73,6 +104,7 @@ class OptionsOut(BaseModel):
     distritos: list[str]
     fincas: list[str]
     categorias: list[str]
+    areas: list[str]
 
 
 class SummaryOut(BaseModel):
@@ -83,6 +115,7 @@ class SummaryOut(BaseModel):
     por_categoria: list[GroupOut]
     por_distrito: list[GroupOut]
     por_finca: list[GroupOut]
+    por_area: list[GroupOut]  # sin grupo "sin dato"; vacío si nadie usa el área
     serie_semanal: list[WeekOut]
 
     @classmethod
@@ -101,12 +134,13 @@ class SummaryOut(BaseModel):
             por_categoria=groups("category"),
             por_distrito=groups("district"),
             por_finca=groups("farm"),
+            por_area=groups("area"),
             serie_semanal=[WeekOut(semana=w.start, planeadas=w.planeadas, cumplidas=w.cumplidas) for w in s.weekly],
         )
 
 
 def _options(o: dict[str, list[str]]) -> OptionsOut:
-    return OptionsOut(distritos=o["district"], fincas=o["farm"], categorias=o["category"])
+    return OptionsOut(distritos=o["district"], fincas=o["farm"], categorias=o["category"], areas=o["area"])
 
 
 class PlanDashboardOut(BaseModel):
@@ -155,13 +189,20 @@ class ListedActionOut(BaseModel):
     condicion: str
 
 
+class ScopeOptionOut(BaseModel):
+    departamento: DepartmentRefOut
+    areas: list[str]
+
+
 class ScopeDashboardOut(BaseModel):
     hoy_planta: date
-    departamento: DepartmentRefOut | None  # null = tablero de planta
+    alcance: Literal["planta", "departamentos", "departamento"]  # sin departamento_id: planta o los del actor
+    departamento: DepartmentRefOut | None  # null = planta o los departamentos del actor
     conteo_regresivo: CountdownOut | None  # fecha de finalización más próxima de los planes activos
     resumen: SummaryOut
     departamentos: list[DepartmentRowOut]
     opciones: OptionsOut
+    alcances: list[ScopeOptionOut]  # filtro "Área": cada departamento visible y sus áreas (no cambia con filtros)
     acciones: list[ListedActionOut]  # del grupo filtrado, como máximo 50 (por fecha límite)
     acciones_total: int
 
@@ -169,15 +210,23 @@ class ScopeDashboardOut(BaseModel):
 @router.get("/api/v1/tablero")
 def scope_dashboard(
     departamento_id: int | None = None,
+    areas: Annotated[list[ScopeToken], Query(max_length=MAX_SCOPES)] = [],  # noqa: B006 (FastAPI lo copia)
     filters: dash.Filters = Depends(filters_dep),
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
     today: date = Depends(plant_today_dep),
 ) -> ScopeDashboardOut:
-    """Sin `departamento_id`: planta (solo quien ve todos los departamentos). Con él: ese departamento."""
+    """Sin `departamento_id`: todo lo que el actor ve (la planta para quien ve todos los departamentos; si no, sus
+    departamentos). Con él: ese departamento. `areas` (repetible): "id" o "id:área"; unión, solo reduce."""
+    if areas:
+        filters = replace(filters, scopes=frozenset(cast(list[tuple[int, str | None]], areas)))
     d = service.for_scope(db, user, department_id=departamento_id, today=today, filters=filters)
     return ScopeDashboardOut(
         hoy_planta=today,
+        alcance=d.scope,  # type: ignore[arg-type]
+        alcances=[
+            ScopeOptionOut(departamento=DepartmentRefOut.of(o.department), areas=o.areas) for o in d.scope_options
+        ],
         departamento=DepartmentRefOut.of(d.department) if d.department else None,
         conteo_regresivo=CountdownOut.of(d.countdown),
         resumen=SummaryOut.of(d.summary),

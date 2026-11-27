@@ -169,9 +169,7 @@ class SuggestionsOut(BaseModel):
 def suggestions(plan_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)) -> SuggestionsOut:
     """Valores ya usados en el departamento del plan, para el formulario de acciones."""
     s = service.suggestions(db, user, plan_id)
-    return SuggestionsOut(
-        distritos=s["district"], fincas=s["farm"], categorias=s["category"], areas=s["area"]
-    )
+    return SuggestionsOut(distritos=s["district"], fincas=s["farm"], categorias=s["category"], areas=s["area"])
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)

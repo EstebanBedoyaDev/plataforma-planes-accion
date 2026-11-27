@@ -197,6 +197,8 @@ def test_api_area_in_and_out(db, org, login_as):
     r = c.patch(f"/api/v1/actions/{r.json()['id']}", json={"area": None})
     assert r.status_code == 200, r.text
     assert r.json()["area"] is None
-    r = c.post(f"/api/v1/plans/{plan.id}/actions", json={"accion": "X", "fecha_limite": "2026-12-01", "area": "x" * 101})
+    r = c.post(
+        f"/api/v1/plans/{plan.id}/actions", json={"accion": "X", "fecha_limite": "2026-12-01", "area": "x" * 101}
+    )
     assert r.status_code == 422
     assert r.json()["errores"][0]["campo"] == "area"
