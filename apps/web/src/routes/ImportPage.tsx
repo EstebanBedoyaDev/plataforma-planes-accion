@@ -327,7 +327,7 @@ function PreviewStep({
               )}
               <Table.Th>Acción</Table.Th>
               {!infra && <Table.Th>Evidencia</Table.Th>}
-              <Table.Th>Responsable</Table.Th>
+              <Table.Th>{infra ? 'Responsable (área)' : 'Responsable'}</Table.Th>
               <Table.Th>Fecha límite</Table.Th>
               <Table.Th>Estado</Table.Th>
               <Table.Th>Condición</Table.Th>

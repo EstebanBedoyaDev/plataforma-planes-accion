@@ -3,7 +3,7 @@
 import { Alert, Loader, Stack, Text, Title } from '@mantine/core'
 import { useState } from 'react'
 
-import { type DashboardFilters, matchesFilters, usePlanDashboard } from '../dashboard'
+import { type DashboardFilters, hasFilters, matchesFilters, usePlanDashboard } from '../dashboard'
 import { byUrgency } from '../labels'
 import type { Action, PlanDetail } from '../plans'
 import { ActionCard, ActionTable } from './ActionViews'
@@ -16,7 +16,7 @@ export default function PlanDashboard({ plan, onOpen }: { plan: PlanDetail; onOp
   if (dash.isPending) return <Loader aria-label="Cargando el tablero" />
   if (dash.isError) return <ErrorAlert error={dash.error} />
   const d = dash.data
-  const filtered = Object.values(filters).some(Boolean)
+  const filtered = hasFilters(filters)
   const shown = plan.acciones.filter((a) => matchesFilters(a, filters)).sort(byUrgency)
   return (
     <DashboardView

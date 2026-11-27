@@ -29,6 +29,7 @@ interface FormState {
   distrito: string
   finca: string
   categoria: string
+  area: string
   fecha_inicio: string
   responsable_id: string
   fecha_limite: string
@@ -45,6 +46,7 @@ function initial(a: Action | null): FormState {
     distrito: a?.distrito ?? '',
     finca: a?.finca ?? '',
     categoria: a?.categoria ?? '',
+    area: a?.area ?? '',
     fecha_inicio: a?.fecha_inicio ?? '',
     responsable_id: a?.responsable ? String(a.responsable.id) : '',
     fecha_limite: a?.fecha_limite ?? '',
@@ -62,6 +64,7 @@ function toInput(f: FormState): ActionInput {
     distrito: f.distrito.trim() || null,
     finca: f.finca.trim() || null,
     categoria: f.categoria.trim() || null,
+    area: f.area.trim() || null,
     fecha_inicio: f.fecha_inicio || null,
     responsable_id: f.responsable_id ? Number(f.responsable_id) : null,
     fecha_limite: f.fecha_limite,
@@ -200,7 +203,15 @@ export function ActionForm({
             onChange={(v) => set({ prioridad: v ?? 'media' })}
           />
         </SimpleGrid>
-        <SimpleGrid cols={{ base: 1, xs: 3 }}>
+        <SimpleGrid cols={{ base: 1, xs: 2, sm: 4 }}>
+          <Autocomplete
+            label="Área"
+            maxLength={100}
+            data={suggestions.data?.areas ?? []}
+            value={form.area}
+            error={errors.area}
+            onChange={(v) => set({ area: v })}
+          />
           <Autocomplete
             label="Distrito"
             maxLength={100}

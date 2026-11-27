@@ -16,6 +16,8 @@ export interface PreviewRow {
   distrito: string | null
   finca: string | null
   categoria: string | null
+  /** Infraestructura: el valor de su columna "Responsable" (áreas). */
+  area: string | null
   fecha_inicio: string | null
   fecha_limite: string | null
   /** Infraestructura: sin fecha límite en el Excel; se fija al confirmar según la prioridad. */

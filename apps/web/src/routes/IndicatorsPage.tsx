@@ -12,8 +12,8 @@ import { useIndicators } from '../plans'
 const ScopeDashboard = lazy(() => import('../components/ScopeDashboard'))
 
 /**
- * Tablero de la planta o de un departamento (planes activos), con la tabla por departamento. Qué alcances se ofrecen
- * lo dice la API: el total de planta solo llega a quien ve todos los departamentos.
+ * Tablero de todo lo que el usuario ve (planes activos), con la tabla por departamento y el filtro "Área". El alcance
+ * lo decide la API: la planta solo llega a quien ve todos los departamentos; los demás ven sus departamentos.
  */
 export function IndicatorsPage() {
   const me = useOutletContext<Me>()
@@ -41,7 +41,6 @@ export function IndicatorsPage() {
       {query.data && query.data.departamentos.length > 0 && (
         <Suspense fallback={<Loader aria-label="Cargando el tablero" />}>
           <ScopeDashboard
-            plant={query.data.planta !== null}
             departments={query.data.departamentos.map((d) => ({ ...d.departamento, dias_aviso: d.dias_aviso }))}
           />
         </Suspense>

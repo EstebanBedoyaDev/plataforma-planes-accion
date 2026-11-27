@@ -1,9 +1,9 @@
-// Tablero visual (fase 8, reglas-negocio §4.1). Solo muestra lo que calcula la API. Accesible: el color nunca es la
-// única señal (cada gráfico tiene valores y etiquetas visibles y una tabla equivalente) y todo filtro que se puede
-// aplicar con un clic en un gráfico también se aplica con un botón de su tabla o leyenda.
+// Tablero visual (fase 8 y 8b, reglas-negocio §4.1). Solo muestra lo que calcula la API. Accesible: el color nunca
+// es la única señal (cada tarjeta y barra tiene etiqueta, número y % visibles; las barras apiladas, una tabla
+// equivalente) y todo filtro que se aplica con un clic también se aplica con un botón o con la barra de filtros.
 import '@mantine/charts/styles.css'
 
-import { BarChart, DonutChart, LineChart } from '@mantine/charts'
+import { BarChart, LineChart } from '@mantine/charts'
 import {
   Accordion,
   Badge,
@@ -12,8 +12,8 @@ import {
   CloseButton,
   Grid,
   Group,
+  MultiSelect,
   Progress,
-  SegmentedControl,
   Select,
   SimpleGrid,
   Stack,
@@ -22,11 +22,12 @@ import {
   Title,
   UnstyledButton,
 } from '@mantine/core'
-import { type ReactNode, useState } from 'react'
+import type { ReactNode } from 'react'
 
 import {
+  areaOptions,
   type BarRow,
-  conditionSlices,
+  conditionCards,
   type Countdown,
   countdownText,
   type DashboardFilters,
@@ -39,9 +40,21 @@ import {
   filterValueLabel,
   type Group as GroupData,
   groupBars,
+  hasFilters,
+  progressRows,
+  type ScopeOption,
+  statusCards,
   weeklyPoints,
 } from '../dashboard'
-import { CONDITION_LABEL, CONDITION_URGENCY, formatDate, formatPct, labelOf, PRIORITY_LABEL } from '../labels'
+import {
+  ACTION_STATUS_LABEL,
+  CONDITION_LABEL,
+  CONDITION_URGENCY,
+  formatDate,
+  formatPct,
+  labelOf,
+  PRIORITY_LABEL,
+} from '../labels'
 import { NO_BASE } from './IndicatorCards'
 
 const DONE = '#1e5b45' // verde principal: completadas
@@ -49,6 +62,7 @@ const PENDING = '#adb5bd' // neutro: lo que falta (con etiqueta y tabla, nunca s
 const PLANNED = '#1c7ed6'
 
 const PRIORITY_OPTIONS = Object.entries(PRIORITY_LABEL).map(([value, label]) => ({ value, label }))
+const STATUS_OPTIONS = Object.entries(ACTION_STATUS_LABEL).map(([value, label]) => ({ value, label }))
 const CONDITION_OPTIONS = Object.keys(CONDITION_URGENCY)
   .sort((a, b) => CONDITION_URGENCY[a] - CONDITION_URGENCY[b])
   .map((c) => ({ value: c, label: CONDITION_LABEL[c] }))
@@ -58,24 +72,47 @@ const CONDITION_OPTIONS = Object.keys(CONDITION_URGENCY)
 function FilterBar({
   filters,
   options,
+  scopeOptions,
   onChange,
 }: {
   filters: DashboardFilters
   options: FilterOptions
+  scopeOptions?: ScopeOption[]
   onChange: (f: DashboardFilters) => void
 }) {
   const set = (k: FilterKey, v: string | null) => onChange({ ...filters, [k]: v ?? undefined })
+  const values = (xs: string[]) => xs.map((v) => ({ value: v, label: v }))
   const selects: { key: FilterKey; data: { value: string; label: string }[] }[] = [
-    { key: 'distrito', data: options.distritos.map((v) => ({ value: v, label: v })) },
-    { key: 'finca', data: options.fincas.map((v) => ({ value: v, label: v })) },
-    { key: 'categoria', data: options.categorias.map((v) => ({ value: v, label: v })) },
+    // En planta/departamentos el área va en el filtro múltiple de abajo (con su departamento)
+    ...(scopeOptions ? [] : [{ key: 'area' as const, data: values(options.areas) }]),
+    { key: 'distrito', data: values(options.distritos) },
+    { key: 'finca', data: values(options.fincas) },
+    { key: 'categoria', data: values(options.categorias) },
     { key: 'prioridad', data: PRIORITY_OPTIONS },
+    { key: 'estado', data: STATUS_OPTIONS },
     { key: 'condicion', data: CONDITION_OPTIONS },
   ]
+  const areaData = scopeOptions ? areaOptions(scopeOptions) : []
+  const areaLabel = new Map(areaData.map((o) => [o.value, o.label]))
+  const areas = filters.areas ?? []
   const active = FILTER_KEYS.filter((k) => filters[k])
   return (
     <Stack gap="xs">
-      <SimpleGrid cols={{ base: 2, sm: 3, md: 5 }} spacing="xs">
+      {scopeOptions && (
+        <MultiSelect
+          label="Área"
+          description="Departamentos y, dentro de cada uno, sus áreas. Sin selección: todo lo que puedes ver."
+          placeholder={areas.length ? undefined : 'Todo lo que puedes ver'}
+          data={areaData}
+          value={areas}
+          onChange={(v) => onChange({ ...filters, areas: v.length ? v : undefined })}
+          searchable
+          clearable
+          hidePickedOptions
+          maw={640}
+        />
+      )}
+      <SimpleGrid cols={{ base: 2, sm: 3, md: 4, lg: 7 }} spacing="xs">
         {selects
           .filter((s) => s.data.length > 0 || filters[s.key])
           .map((s) => (
@@ -92,11 +129,30 @@ function FilterBar({
             />
           ))}
       </SimpleGrid>
-      {active.length > 0 && (
+      {hasFilters(filters) && (
         <Group gap="xs" aria-live="polite">
           <Text size="xs" c="dimmed">
             Filtrado por:
           </Text>
+          {areas.map((token) => (
+            <Badge
+              key={`area-${token}`}
+              variant="light"
+              tt="none"
+              rightSection={
+                <CloseButton
+                  size="xs"
+                  aria-label={`Quitar área ${areaLabel.get(token) ?? token}`}
+                  onClick={() => {
+                    const rest = areas.filter((t) => t !== token)
+                    onChange({ ...filters, areas: rest.length ? rest : undefined })
+                  }}
+                />
+              }
+            >
+              Área: {areaLabel.get(token) ?? token}
+            </Badge>
+          ))}
           {active.map((k) => (
             <Badge
               key={k}
@@ -207,15 +263,8 @@ function CountdownCard({ c, label }: { c: Countdown | null; label: string }) {
 
 function Kpis({ s }: { s: DashboardSummary }) {
   const ind = s.indicadores
-  const n = (k: string) => s.por_estado[k] ?? 0
   return (
-    <SimpleGrid cols={{ base: 2, xs: 4 }} spacing="xs">
-      <Kpi label="Total" value={ind.total} hint="Sin canceladas" />
-      <Kpi label="Completadas" value={n('completada')} />
-      <Kpi label="En revisión" value={n('en_revision')} />
-      <Kpi label="En progreso" value={n('en_progreso')} />
-      <Kpi label="Sin empezar" value={n('pendiente')} />
-      <Kpi label="Vencidas" value={ind.vencidas} tone={ind.vencidas ? 'red.8' : undefined} />
+    <SimpleGrid cols={{ base: 2 }} spacing="xs">
       <Kpi
         label="Cumplimiento a la fecha"
         value={ind.cumplimiento_a_la_fecha === null ? '—' : formatPct(ind.cumplimiento_a_la_fecha)}
@@ -226,10 +275,120 @@ function Kpis({ s }: { s: DashboardSummary }) {
       <Kpi
         label="Avance"
         value={ind.avance_plan === null ? '—' : formatPct(ind.avance_plan)}
-        hint={`${ind.completadas} de ${ind.total} completadas`}
+        hint={`Sobre ${ind.total} ${ind.total === 1 ? 'acción' : 'acciones'}, sin canceladas`}
       />
     </SimpleGrid>
   )
+}
+
+/** Tarjeta grande que filtra al hacer clic (otra vez, quita el filtro). El color acompaña: nunca va solo. */
+function PickCard({
+  label,
+  value,
+  hint,
+  color,
+  active,
+  onClick,
+}: {
+  label: string
+  value: number
+  hint?: string
+  color?: string
+  active: boolean
+  onClick: () => void
+}) {
+  const accent = color ? `var(--mantine-color-${color.replace('.', '-')})` : 'var(--mantine-color-gray-4)'
+  return (
+    <UnstyledButton
+      onClick={onClick}
+      disabled={!value && !active}
+      aria-pressed={active}
+      aria-label={`${label}: ${value}${hint ? ` (${hint})` : ''}. ${active ? 'Quitar filtro' : 'Ver esas acciones'}`}
+      style={{ opacity: !value && !active ? 0.6 : 1, cursor: !value && !active ? 'default' : 'pointer' }}
+    >
+      <Card
+        withBorder
+        padding="sm"
+        radius="md"
+        h="100%"
+        style={{
+          borderLeft: `6px solid ${accent}`,
+          outline: active ? `2px solid ${accent}` : undefined,
+          background: active ? 'var(--mantine-color-gray-0)' : undefined,
+        }}
+      >
+        <Text size="xs" fw={600} tt="uppercase" lts={0.3}>
+          {label}
+        </Text>
+        <Text fw={800} fz={32} lh={1.15}>
+          {value}
+        </Text>
+        <Text size="xs" c="dimmed">
+          {hint ?? '\u00a0'}
+        </Text>
+      </Card>
+    </UnstyledButton>
+  )
+}
+
+function CardRow({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <Stack gap={6} component="section" aria-label={title}>
+      <Title order={3} size="h6" c="dimmed" tt="uppercase" lts={0.3}>
+        {title}
+      </Title>
+      {children}
+    </Stack>
+  )
+}
+
+function StatusCards({ s, filters, onFilters }: CardProps) {
+  const cards = statusCards(s.por_estado, s.indicadores.total)
+  return (
+    <SimpleGrid cols={{ base: 2, sm: 3 }} spacing="xs">
+      {cards.map((c) => (
+        <PickCard
+          key={c.estado ?? 'total'}
+          label={c.label}
+          value={c.value}
+          hint={c.estado === null ? 'Sin canceladas' : c.pct === null ? undefined : `${formatPct(c.pct)} del total`}
+          active={c.estado !== null && filters.estado === c.estado}
+          onClick={() =>
+            onFilters({ ...filters, estado: c.estado === null || filters.estado === c.estado ? undefined : c.estado })
+          }
+        />
+      ))}
+    </SimpleGrid>
+  )
+}
+
+function ConditionCards({ s, filters, onFilters }: CardProps) {
+  const cards = conditionCards(s.por_condicion)
+  return (
+    <SimpleGrid cols={{ base: 2, sm: 3, lg: cards.length }} spacing="xs">
+      {cards.map((c) => (
+        <PickCard
+          key={c.condicion}
+          label={c.label}
+          value={c.value}
+          color={c.color}
+          hint={
+            c.condicion === 'cancelada' ? 'Fuera del total' : c.pct === null ? undefined : `${formatPct(c.pct)} del total`
+          }
+          active={filters.condicion === c.condicion}
+          onClick={() =>
+            onFilters({ ...filters, condicion: filters.condicion === c.condicion ? undefined : c.condicion })
+          }
+        />
+      ))}
+    </SimpleGrid>
+  )
+}
+
+interface CardProps {
+  s: DashboardSummary
+  filters: DashboardFilters
+  onFilters: (f: DashboardFilters) => void
 }
 
 // ---------- gráficos ----------
@@ -267,55 +426,6 @@ function DataTable({ label, children }: { label: string; children: ReactNode }) 
   )
 }
 
-function ConditionDonut({ s, onPick }: { s: DashboardSummary; onPick: (condicion: string) => void }) {
-  const slices = conditionSlices(s.por_condicion)
-  const total = slices.reduce((acc, x) => acc + x.value, 0)
-  if (!total) return <Text c="dimmed">Sin acciones.</Text>
-  return (
-    <Group align="center" gap="lg" wrap="wrap" justify="center">
-      <DonutChart
-        data={slices}
-        size={170}
-        thickness={26}
-        paddingAngle={2}
-        strokeWidth={2}
-        chartLabel={`${total} acciones`}
-        tooltipDataSource="segment"
-        aria-label="Acciones por condición"
-        cellProps={(cell) => ({
-          style: { cursor: 'pointer' },
-          onClick: () => {
-            const hit = slices.find((x) => x.name === cell.name)
-            if (hit) onPick(hit.condicion)
-          },
-        })}
-      />
-      {/* Leyenda con número y % visibles: también es la tabla equivalente y el filtro por teclado */}
-      <Stack gap={4} miw={180} role="list" aria-label="Condiciones">
-        {slices.map((x) => (
-          <UnstyledButton key={x.condicion} role="listitem" onClick={() => onPick(x.condicion)}>
-            <Group gap="xs" wrap="nowrap">
-              <span
-                aria-hidden
-                style={{ width: 12, height: 12, borderRadius: 3, background: x.cssVar, display: 'inline-block' }}
-              />
-              <Text size="sm" style={{ flex: 1 }}>
-                {x.name}
-              </Text>
-              <Text size="sm" fw={600}>
-                {x.value}
-              </Text>
-              <Text size="xs" c="dimmed" w={40} ta="right">
-                {Math.round((x.value / total) * 100)} %
-              </Text>
-            </Group>
-          </UnstyledButton>
-        ))}
-      </Stack>
-    </Group>
-  )
-}
-
 function PriorityProgress({ groups, onPick }: { groups: GroupData[]; onPick: (v: string) => void }) {
   if (!groups.length) return <Text c="dimmed">Sin acciones.</Text>
   return (
@@ -336,6 +446,39 @@ function PriorityProgress({ groups, onPick }: { groups: GroupData[]; onPick: (v:
             color="verde.7"
             aria-label={`Prioridad ${labelOf(PRIORITY_LABEL, g.valor ?? '')}: ${g.avance === null ? 'sin base' : formatPct(g.avance)} de avance`}
           />
+        </UnstyledButton>
+      ))}
+    </Stack>
+  )
+}
+
+/** Distrito y finca: % de avance por grupo (de mayor a menor, como el tablero de Excel del cliente), con el % dentro
+ * de la barra y el conteo al lado. Sin tope de grupos: la lista crece con la cantidad (barras horizontales). */
+function PlaceProgress({ groups, label, onPick }: { groups: GroupData[]; label: string; onPick: (v: string) => void }) {
+  const rows = progressRows(groups)
+  return (
+    <Stack gap={6} role="list" aria-label={`Avance por ${label}`}>
+      {rows.map((r) => (
+        <UnstyledButton
+          key={r.valor}
+          role="listitem"
+          onClick={() => onPick(r.valor)}
+          aria-label={`${r.valor}: ${formatPct(r.avance)} de avance, ${r.completadas} de ${r.total} completadas`}
+        >
+          <Group gap="xs" wrap="nowrap">
+            <Text size="sm" w={{ base: 110, sm: 160 }} truncate="end" title={r.valor}>
+              {r.valor}
+            </Text>
+            <Progress.Root size={22} style={{ flex: 1 }} radius="sm">
+              <Progress.Section value={r.avance * 100} color="verde.7">
+                {r.avance >= 0.25 && <Progress.Label>{formatPct(r.avance)}</Progress.Label>}
+              </Progress.Section>
+            </Progress.Root>
+            <Text size="xs" w={92} ta="right" style={{ whiteSpace: 'nowrap' }}>
+              {r.avance < 0.25 && <b>{formatPct(r.avance)} · </b>}
+              {r.completadas} de {r.total}
+            </Text>
+          </Group>
         </UnstyledButton>
       ))}
     </Stack>
@@ -478,6 +621,7 @@ export function DashboardView({
   conteo,
   conteoLabel,
   opciones,
+  scopeOptions,
   filters,
   onFilters,
   hoy,
@@ -487,56 +631,67 @@ export function DashboardView({
   conteo: Countdown | null
   conteoLabel: string
   opciones: FilterOptions
+  /** Tablero de planta/departamentos: filtro múltiple "Área" (departamentos y sus áreas). */
+  scopeOptions?: ScopeOption[]
   filters: DashboardFilters
   onFilters: (f: DashboardFilters) => void
   hoy: string
   /** Lista de acciones del grupo elegido (la pone quien usa el tablero). */
   children?: ReactNode
 }) {
-  const [place, setPlace] = useState<'distrito' | 'finca'>('distrito')
   const pick = (k: FilterKey) => (v: string | null) => {
     if (v) onFilters({ ...filters, [k]: v })
   }
+  // Distrito, finca y categoría solo si las acciones filtradas los usan (nunca barras "Sin dato")
+  const charts: ReactNode[] = [
+    <ChartCard
+      key="prioridad"
+      title="Avance por prioridad"
+      subtitle="Completadas sobre el total de cada prioridad (sin canceladas)"
+    >
+      <PriorityProgress groups={resumen.por_prioridad} onPick={(v) => pick('prioridad')(v)} />
+    </ChartCard>,
+  ]
+  if (resumen.por_distrito.length > 0)
+    charts.push(
+      <ChartCard key="distrito" title="Avance por distrito" subtitle="Completadas sobre el total (sin canceladas)">
+        <PlaceProgress groups={resumen.por_distrito} label="distrito" onPick={pick('distrito')} />
+      </ChartCard>,
+    )
+  if (resumen.por_finca.length > 0)
+    charts.push(
+      <ChartCard key="finca" title="Avance por finca" subtitle="Completadas sobre el total (sin canceladas)">
+        <PlaceProgress groups={resumen.por_finca} label="finca" onPick={pick('finca')} />
+      </ChartCard>,
+    )
+  if (resumen.por_categoria.length > 0)
+    charts.push(
+      <ChartCard key="categoria" title="Por categoría" subtitle="Completadas y sin completar">
+        <GroupBars groups={resumen.por_categoria} onPick={pick('categoria')} />
+      </ChartCard>,
+    )
   return (
     <Stack gap="md">
-      <FilterBar filters={filters} options={opciones} onChange={onFilters} />
+      <FilterBar filters={filters} options={opciones} scopeOptions={scopeOptions} onChange={onFilters} />
       <Grid gap="xs">
-        <Grid.Col span={{ base: 12, md: 3 }}>
+        <Grid.Col span={{ base: 12, md: 4 }}>
           <CountdownCard c={conteo} label={conteoLabel} />
         </Grid.Col>
-        <Grid.Col span={{ base: 12, md: 9 }}>
+        <Grid.Col span={{ base: 12, md: 8 }}>
           <Kpis s={resumen} />
         </Grid.Col>
       </Grid>
+      <CardRow title="Por estado">
+        <StatusCards s={resumen} filters={filters} onFilters={onFilters} />
+      </CardRow>
+      <CardRow title="Por condición">
+        <ConditionCards s={resumen} filters={filters} onFilters={onFilters} />
+      </CardRow>
       <Text size="xs" c="dimmed">
-        Calculado al {formatDate(hoy)} (hoy en la planta). Clic en un gráfico o en su tabla para ver esas acciones.
+        Calculado al {formatDate(hoy)} (hoy en la planta). Clic en una tarjeta, barra o tabla para ver esas acciones.
       </Text>
       <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
-        <ChartCard title="Acciones por condición">
-          <ConditionDonut s={resumen} onPick={pick('condicion')} />
-        </ChartCard>
-        <ChartCard title="Avance por prioridad" subtitle="Completadas sobre el total de cada prioridad (sin canceladas)">
-          <PriorityProgress groups={resumen.por_prioridad} onPick={(v) => pick('prioridad')(v)} />
-        </ChartCard>
-        <ChartCard title="Por categoría" subtitle="Completadas y sin completar">
-          <GroupBars groups={resumen.por_categoria} onPick={pick('categoria')} />
-        </ChartCard>
-        <ChartCard title={place === 'distrito' ? 'Por distrito' : 'Por finca'} subtitle="Completadas y sin completar">
-          <SegmentedControl
-            size="xs"
-            aria-label="Agrupar por"
-            data={[
-              { value: 'distrito', label: 'Distrito' },
-              { value: 'finca', label: 'Finca' },
-            ]}
-            value={place}
-            onChange={(v) => setPlace(v === 'finca' ? 'finca' : 'distrito')}
-          />
-          <GroupBars
-            groups={place === 'distrito' ? resumen.por_distrito : resumen.por_finca}
-            onPick={pick(place)}
-          />
-        </ChartCard>
+        {charts}
       </SimpleGrid>
       <ChartCard
         title="Cumplidas frente a planeadas, por semana"

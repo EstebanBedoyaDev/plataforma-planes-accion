@@ -91,6 +91,7 @@ export interface Action {
   distrito: string | null
   finca: string | null
   categoria: string | null
+  area: string | null
   responsable: Person | null
   fecha_inicio: string | null
   fecha_limite: string
@@ -157,6 +158,7 @@ export interface ActionInput {
   distrito: string | null
   finca: string | null
   categoria: string | null
+  area: string | null
   fecha_inicio: string | null
   responsable_id: number | null
   fecha_limite: string
@@ -210,6 +212,7 @@ export interface Suggestions {
   distritos: string[]
   fincas: string[]
   categorias: string[]
+  areas: string[]
 }
 
 /** Valores ya usados en el departamento del plan (sugerencias del formulario de acciones). */
