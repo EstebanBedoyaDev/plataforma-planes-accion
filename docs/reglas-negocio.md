@@ -302,7 +302,10 @@ Solo lectura, calculados en el servidor en cada respuesta con "hoy" de la planta
 - **Desgloses solo donde aplica (fase 8b):** distrito, finca, categoría y área **omiten las acciones sin dato** (nunca
   una barra "Sin dato" por un departamento que no usa el campo) y la web solo muestra el gráfico si hay algún grupo.
   Distrito y finca se ordenan por **% de avance** (completadas / total sin canceladas) de mayor a menor (empate: más
-  acciones, luego nombre), con el % en la barra y el conteo al lado; categoría y área, por cantidad.
+  acciones, luego nombre), con el % en la barra (fuera del relleno si no cabe) y el conteo al lado; los nombres
+  largos hacen salto de línea, nunca se cortan. Categoría y área, por cantidad. El título del tablero de Indicadores
+  es el nombre del departamento si el alcance tiene uno solo, y el filtro "Área" se oculta si ese único
+  departamento no tiene áreas.
 - **Conteo regresivo:** días hasta la fecha de finalización del plan (§2.3); si el plan no la tiene, hasta la fecha
   límite más lejana de sus acciones abiertas. En departamento y planta, la fecha de finalización **más próxima** de
   los planes activos que **aún no pasó** (si todas pasaron, la más reciente: muestra los días de atraso). Es

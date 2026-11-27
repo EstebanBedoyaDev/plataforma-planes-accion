@@ -10,7 +10,10 @@ import {
   groupBars,
   hasFilters,
   matchesFilters,
+  pctLabelPlacement,
   progressRows,
+  scopeTitle,
+  showAreaFilter,
   statusCards,
   weeklyPoints,
 } from './dashboard'
@@ -146,5 +149,34 @@ describe('tablero', () => {
     expect(dayOfPlanText(cd())).toBe('Día 41 de 50')
     expect(dayOfPlanText(cd({ dia: 0 }))).toBe('Aún no empieza · 50 días en total')
     expect(dayOfPlanText(cd({ dia: null, total_dias: null, inicio: null }))).toBeNull()
+  })
+
+  it('el % de la barra va dentro si cabe; si no, a su lado; si tampoco, junto al conteo', () => {
+    expect(pctLabelPlacement(0.5, 200)).toBe('inside') // 100 px de relleno
+    expect(pctLabelPlacement(0.1, 200)).toBe('outside') // 20 px: no cabe dentro, sí en el resto
+    expect(pctLabelPlacement(0, 200)).toBe('outside')
+    expect(pctLabelPlacement(0.5, 60)).toBe('aside') // 30 px a cada lado: no cabe en ninguno
+    expect(pctLabelPlacement(1, 60)).toBe('inside')
+    expect(pctLabelPlacement(0.4, 0)).toBe('aside') // aún sin medir
+  })
+
+  it('título del alcance: el departamento si solo hay uno', () => {
+    const dep = (id: number, nombre: string) => ({ departamento: { id, codigo: `D${id}`, nombre }, areas: [] })
+    const base = { departamento: null, alcances: [dep(1, 'Uno'), dep(2, 'Dos')] }
+    expect(scopeTitle({ ...base, alcance: 'planta' })).toBe('Toda la planta')
+    expect(scopeTitle({ ...base, alcance: 'departamentos' })).toBe('Mis departamentos')
+    expect(scopeTitle({ ...base, alcance: 'departamentos', alcances: [dep(2, 'Dos')] })).toBe('Dos')
+    expect(scopeTitle({ ...base, alcance: 'planta', alcances: [dep(2, 'Dos')] })).toBe('Toda la planta')
+    expect(
+      scopeTitle({ alcance: 'departamento', departamento: { id: 3, codigo: 'D3', nombre: 'Tres' }, alcances: [] }),
+    ).toBe('Tres')
+  })
+
+  it('el filtro Área se oculta con un solo departamento sin áreas', () => {
+    const d = { id: 1, codigo: 'RH', nombre: 'RH' }
+    expect(showAreaFilter([{ departamento: d, areas: [] }])).toBe(false)
+    expect(showAreaFilter([{ departamento: d, areas: ['Ing'] }])).toBe(true)
+    expect(showAreaFilter([{ departamento: d, areas: [] }, { departamento: { ...d, id: 2 }, areas: [] }])).toBe(true)
+    expect(showAreaFilter([])).toBe(false)
   })
 })

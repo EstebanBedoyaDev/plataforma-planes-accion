@@ -318,3 +318,31 @@ export function useScopeDashboard(departmentId: number | null, filters: Dashboar
     enabled,
   })
 }
+
+/** Ancho que necesita la etiqueta "100 %" de una barra (px, con margen). */
+export const PCT_LABEL_PX = 44
+
+/**
+ * Dónde va el % de una barra de avance de `width` px: dentro del relleno si cabe; si no, en la parte vacía, justo
+ * después del relleno; si tampoco cabe (barra muy angosta o aún sin medir), junto al conteo.
+ */
+export function pctLabelPlacement(avance: number, width: number): 'inside' | 'outside' | 'aside' {
+  const filled = avance * width
+  if (filled >= PCT_LABEL_PX) return 'inside'
+  if (width - filled >= PCT_LABEL_PX) return 'outside'
+  return 'aside'
+}
+
+const SCOPE_TITLE: Record<string, string> = { planta: 'Toda la planta', departamentos: 'Mis departamentos' }
+
+/** Título del tablero de /indicadores: el departamento si el alcance tiene uno solo. */
+export function scopeTitle(d: Pick<ScopeDashboard, 'alcance' | 'departamento' | 'alcances'>): string {
+  if (d.departamento) return d.departamento.nombre
+  if (d.alcance === 'departamentos' && d.alcances.length === 1) return d.alcances[0].departamento.nombre
+  return SCOPE_TITLE[d.alcance] ?? ''
+}
+
+/** El filtro "Área" no aporta nada con un solo departamento sin áreas. */
+export function showAreaFilter(alcances: ScopeOption[]): boolean {
+  return alcances.length > 1 || alcances.some((a) => a.areas.length > 0)
+}

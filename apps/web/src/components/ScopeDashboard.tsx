@@ -4,7 +4,7 @@ import { Anchor, Card, Loader, Stack, Table, Text, Title } from '@mantine/core'
 import { useState } from 'react'
 import { Link } from 'react-router'
 
-import { countdownText, type DashboardFilters, hasFilters, useScopeDashboard } from '../dashboard'
+import { countdownText, type DashboardFilters, hasFilters, scopeTitle, useScopeDashboard } from '../dashboard'
 import { formatDate, formatPct } from '../labels'
 import type { DepartmentRef } from '../plans'
 import { ConditionBadge } from './ConditionBadge'
@@ -12,7 +12,6 @@ import { ErrorAlert } from './ConflictDetails'
 import { NO_BASE } from './IndicatorCards'
 import { DashboardView } from './Dashboard'
 
-const SCOPE_TITLE: Record<string, string> = { planta: 'Toda la planta', departamentos: 'Mis departamentos' }
 
 /** Única vista por departamento de /indicadores (antes había además una tarjeta por departamento). */
 export default function ScopeDashboard({ departments }: { departments: (DepartmentRef & { dias_aviso: number })[] }) {
@@ -26,7 +25,7 @@ export default function ScopeDashboard({ departments }: { departments: (Departme
     <Stack gap="md">
       {dash.data && (
         <Title order={2} size="h4">
-          {dash.data.departamento?.nombre ?? SCOPE_TITLE[dash.data.alcance]}
+          {scopeTitle(dash.data)}
         </Title>
       )}
       {dash.isPending && <Loader aria-label="Cargando el tablero" />}

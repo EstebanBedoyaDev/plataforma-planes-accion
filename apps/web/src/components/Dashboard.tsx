@@ -22,6 +22,7 @@ import {
   Title,
   UnstyledButton,
 } from '@mantine/core'
+import { useElementSize } from '@mantine/hooks'
 import type { ReactNode } from 'react'
 
 import {
@@ -41,8 +42,11 @@ import {
   type Group as GroupData,
   groupBars,
   hasFilters,
+  pctLabelPlacement,
+  type ProgressRow,
   progressRows,
   type ScopeOption,
+  showAreaFilter,
   statusCards,
   weeklyPoints,
 } from '../dashboard'
@@ -98,7 +102,7 @@ function FilterBar({
   const active = FILTER_KEYS.filter((k) => filters[k])
   return (
     <Stack gap="xs">
-      {scopeOptions && (
+      {scopeOptions && showAreaFilter(scopeOptions) && (
         <MultiSelect
           label="Área"
           description="Departamentos y, dentro de cada uno, sus áreas. Sin selección: todo lo que puedes ver."
@@ -452,8 +456,8 @@ function PriorityProgress({ groups, onPick }: { groups: GroupData[]; onPick: (v:
   )
 }
 
-/** Distrito y finca: % de avance por grupo (de mayor a menor, como el tablero de Excel del cliente), con el % dentro
- * de la barra y el conteo al lado. Sin tope de grupos: la lista crece con la cantidad (barras horizontales). */
+/** Distrito y finca: % de avance por grupo (de mayor a menor, como el tablero de Excel del cliente), con el % en la
+ * barra (fuera del relleno si no cabe) y el conteo al lado. Sin tope: la lista crece con la cantidad. */
 function PlaceProgress({ groups, label, onPick }: { groups: GroupData[]; label: string; onPick: (v: string) => void }) {
   const rows = progressRows(groups)
   return (
@@ -465,23 +469,62 @@ function PlaceProgress({ groups, label, onPick }: { groups: GroupData[]; label: 
           onClick={() => onPick(r.valor)}
           aria-label={`${r.valor}: ${formatPct(r.avance)} de avance, ${r.completadas} de ${r.total} completadas`}
         >
-          <Group gap="xs" wrap="nowrap">
-            <Text size="sm" w={{ base: 110, sm: 160 }} truncate="end" title={r.valor}>
-              {r.valor}
-            </Text>
-            <Progress.Root size={22} style={{ flex: 1 }} radius="sm">
-              <Progress.Section value={r.avance * 100} color="verde.7">
-                {r.avance >= 0.25 && <Progress.Label>{formatPct(r.avance)}</Progress.Label>}
-              </Progress.Section>
-            </Progress.Root>
-            <Text size="xs" w={92} ta="right" style={{ whiteSpace: 'nowrap' }}>
-              {r.avance < 0.25 && <b>{formatPct(r.avance)} · </b>}
-              {r.completadas} de {r.total}
-            </Text>
-          </Group>
+          <PlaceBar row={r} />
         </UnstyledButton>
       ))}
     </Stack>
+  )
+}
+
+/** Una fila: el nombre hace salto de línea (nunca se corta) y el % va dentro de la barra solo si cabe. */
+function PlaceBar({ row: r }: { row: ProgressRow }) {
+  const { ref, width } = useElementSize()
+  const placement = pctLabelPlacement(r.avance, width)
+  const pct = formatPct(r.avance)
+  return (
+    <Group gap="xs" wrap="nowrap" align="center">
+      <Text size="sm" w={{ base: 96, sm: 160 }} style={{ flexShrink: 0, overflowWrap: 'anywhere' }} lh={1.25}>
+        {r.valor}
+      </Text>
+      <div
+        ref={ref}
+        aria-hidden
+        style={{
+          position: 'relative',
+          flex: 1,
+          minWidth: 0,
+          height: 22,
+          borderRadius: 'var(--mantine-radius-sm)',
+          background: 'var(--mantine-color-gray-2)',
+          overflow: 'hidden',
+        }}
+      >
+        <div style={{ width: `${r.avance * 100}%`, height: '100%', background: 'var(--mantine-color-verde-7)' }} />
+        {placement !== 'aside' && (
+          <Text
+            span
+            size="xs"
+            fw={700}
+            c={placement === 'inside' ? 'white' : 'dark'}
+            style={{
+              position: 'absolute',
+              top: '50%',
+              transform: 'translateY(-50%)',
+              whiteSpace: 'nowrap',
+              ...(placement === 'inside'
+                ? { right: `calc(${(1 - r.avance) * 100}% + 6px)` }
+                : { left: `calc(${r.avance * 100}% + 6px)` }),
+            }}
+          >
+            {pct}
+          </Text>
+        )}
+      </div>
+      <Text size="xs" w={{ base: 64, sm: 92 }} ta="right" style={{ flexShrink: 0 }}>
+        {placement === 'aside' && <b>{pct} · </b>}
+        {r.completadas} de {r.total}
+      </Text>
+    </Group>
   )
 }
 
