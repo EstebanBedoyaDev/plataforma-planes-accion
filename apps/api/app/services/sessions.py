@@ -47,16 +47,26 @@ def revoke_session(db: Session, session: UserSession, now: datetime | None = Non
 
 
 def revoke_all_sessions(
-    db: Session, user_id: int, *, actor_id: int | None, motivo: str, now: datetime | None = None
+    db: Session,
+    user_id: int,
+    *,
+    actor_id: int | None,
+    motivo: str,
+    now: datetime | None = None,
+    except_session_id: str | None = None,
 ) -> int:
     """Revoca todas las sesiones vigentes del usuario y lo audita. Sin commit: va en la transacción del cambio
-    que la provoca (desactivación, cambio de contraseña). Devuelve cuántas revocó."""
+    que la provoca (desactivación, cambio de contraseña). Devuelve cuántas revocó.
+
+    `except_session_id`: la sesión que se conserva (cambiar la propia contraseña desde este dispositivo)."""
     now = now or utcnow()
-    active = db.scalars(
-        select(UserSession)
-        .where(UserSession.user_id == user_id, UserSession.revoked_at.is_(None), UserSession.expires_at > now)
-        .with_for_update()  # lectura con bloqueo: ve las sesiones confirmadas aunque la instantánea sea anterior
-    ).all()
+    query = select(UserSession).where(
+        UserSession.user_id == user_id, UserSession.revoked_at.is_(None), UserSession.expires_at > now
+    )
+    if except_session_id is not None:
+        query = query.where(UserSession.id != except_session_id)
+    # Lectura con bloqueo: ve las sesiones confirmadas aunque la instantánea sea anterior
+    active = db.scalars(query.with_for_update()).all()
     for session in active:
         session.revoked_at = now
     audit.record(

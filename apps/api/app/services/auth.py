@@ -25,6 +25,8 @@ from app.config import get_settings, utcnow
 from app.models import LoginAttempt, LoginLock, User, UserSession
 from app.security import burn_password_check, hash_password, verify_password
 from app.services import audit
+from app.services.errors import Invalid
+from app.services.invitations import validate_password
 from app.services.sessions import revoke_all_sessions, start_session
 
 MYSQL_LOCK_ERRORS = {1205, 1213}  # lock wait timeout, deadlock
@@ -207,6 +209,74 @@ def authenticate(
     )
     db.commit()
     raise InvalidCredentials
+
+
+WRONG_CURRENT_PASSWORD = "La contraseña actual no es correcta"
+SAME_PASSWORD = "La nueva contraseña debe ser distinta de la actual"
+
+
+def change_own_password(
+    db: Session,
+    *,
+    user_id: int,
+    email: str,
+    session_id: str,
+    current: str,
+    new: str,
+    ip: str,
+    now: datetime | None = None,
+) -> None:
+    """«Cambiar mi contraseña» (reglas-negocio §8). Con commit.
+
+    La contraseña actual se comprueba con el mismo cerrojo y conteo que el login: un fallo es un intento `fallido`
+    de ese correo + IP y al quinto responde 429. Así una sesión robada no sirve para adivinar la contraseña. Se
+    conserva la sesión desde la que se cambia y se revocan las demás. `email` llega como texto: se lee antes del
+    rollback que deja la transacción limpia para que el cerrojo sea lo primero (como en `authenticate`).
+    """
+    validate_password(new)
+    db.rollback()  # current_user ya leyó; no hay nada escrito. El cerrojo debe abrir la transacción
+    now = now or utcnow()
+    _acquire_lock(db, email, ip, now)
+    reason = _lock_reason(db, email, ip, now)
+    if reason is not None:
+        attempt = _record_attempt(db, email, ip, "bloqueado", now)
+        audit.record(
+            db,
+            entity="login_attempt",
+            entity_id=attempt.id,
+            event="login_blocked",
+            user_id=user_id,
+            diff={"motivo": reason},
+        )
+        db.commit()
+        raise TooManyAttempts
+
+    user = db.scalar(select(User).where(User.id == user_id).with_for_update().execution_options(populate_existing=True))
+    if user is None or user.password_hash is None or not verify_password(current, user.password_hash):
+        attempt = _record_attempt(db, email, ip, "fallido", now)
+        audit.record(
+            db,
+            entity="login_attempt",
+            entity_id=attempt.id,
+            event="login_failed",
+            user_id=user_id,
+            diff={"motivo": "contrasena_actual"},
+        )
+        db.commit()
+        raise Invalid(WRONG_CURRENT_PASSWORD)
+    if new == current:
+        db.rollback()
+        raise Invalid(SAME_PASSWORD)
+
+    _record_attempt(db, email, ip, "ok", now)  # como un login correcto: reinicia el conteo de ese correo + IP
+    user.password_hash = hash_password(new)
+    audit.record(
+        db, entity="user", entity_id=user.id, event="password_change", user_id=user.id, diff={"origen": "propio"}
+    )
+    revoke_all_sessions(
+        db, user.id, actor_id=user.id, motivo="cambio_contrasena_propio", now=now, except_session_id=session_id
+    )
+    db.commit()
 
 
 class EmailAlreadyExists(Exception):

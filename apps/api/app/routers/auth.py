@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from app.client_ip import resolve_client_ip
@@ -106,6 +106,38 @@ def logout(
     if session is not None:
         revoke_session(db, session)
     clear_session_cookie(response)
+
+
+class ChangePasswordIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    actual: str = Field(min_length=1, max_length=1024)
+    nueva: str = Field(min_length=1, max_length=4096)  # el servicio da el mensaje de longitud (mín. 12, máx. 1024)
+
+
+@router.post("/contrasena", status_code=status.HTTP_204_NO_CONTENT)
+def change_password(
+    body: ChangePasswordIn,
+    request: Request,
+    user: User = Depends(current_user),
+    session: UserSession | None = Depends(optional_session),
+    db: Session = Depends(get_db),
+) -> None:
+    """«Cambiar mi contraseña»: pide la actual (mismo cerrojo y conteo que el login), conserva esta sesión y cierra
+    las demás."""
+    assert session is not None  # current_user ya exigió una sesión válida (misma dependencia, en caché)
+    try:
+        auth_service.change_own_password(
+            db,
+            user_id=user.id,
+            email=user.email,
+            session_id=session.id,
+            current=body.actual,
+            new=body.nueva,
+            ip=_client_ip(request),
+        )
+    except auth_service.TooManyAttempts as e:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, TOO_MANY_ATTEMPTS) from e
 
 
 @router.get("/me")
