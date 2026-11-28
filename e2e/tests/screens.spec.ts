@@ -1,0 +1,83 @@
+/** Capturas de página completa de las pantallas principales (escritorio y 390 px) en e2e/capturas/, que CI sube
+ * como artefacto; a 390 px, inicio, plan, tablero e indicadores no se desplazan de lado. */
+import path from 'node:path'
+
+import type { Page } from '@playwright/test'
+
+import { SHOTS_DIR } from '../env.ts'
+import { expect, planId, test } from '../fixtures.ts'
+import { PLANS } from '../helpers/users.ts'
+
+const VIEWPORTS = [
+  { name: 'escritorio', width: 1280, height: 900 },
+  { name: '390', width: 390, height: 844 },
+] as const
+
+interface Screen {
+  name: string
+  path: (inf: number) => string
+  ready: (page: Page) => Promise<void>
+  noSideScroll?: boolean
+}
+
+const heading = (page: Page) => expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+const SCREENS: Screen[] = [
+  { name: 'inicio', path: () => '/', ready: heading, noSideScroll: true },
+  { name: 'planes', path: () => '/planes', ready: heading },
+  {
+    name: 'plan',
+    path: (inf) => `/planes/${inf}`,
+    ready: (page) => expect(page.getByText(/Mejora ficticia/).filter({ visible: true }).first()).toBeVisible(),
+    noSideScroll: true,
+  },
+  {
+    name: 'cronograma',
+    path: (inf) => `/planes/${inf}?vista=cronograma`,
+    ready: (page) => expect(page.locator('[data-gantt-row]').first()).toBeVisible(),
+  },
+  {
+    name: 'tablero',
+    path: (inf) => `/planes/${inf}?vista=tablero`,
+    ready: (page) => expect(page.getByRole('heading', { name: 'Por condición' })).toBeVisible(),
+    noSideScroll: true,
+  },
+  {
+    name: 'indicadores',
+    path: () => '/indicadores',
+    ready: (page) => expect(page.getByRole('heading', { name: 'Por condición' })).toBeVisible(),
+    noSideScroll: true,
+  },
+  { name: 'calendario', path: () => '/calendario', ready: (page) => expect(page.locator('.fc')).toBeVisible() },
+  { name: 'importar', path: () => '/importar', ready: heading },
+]
+
+async function sideScroll(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const doc = document.documentElement
+    return Math.max(doc.scrollWidth - doc.clientWidth, document.body.scrollWidth - document.body.clientWidth)
+  })
+}
+
+for (const vp of VIEWPORTS) {
+  test(`pantallas principales a ${vp.name}`, async ({ apiAs, pageAs, page: anon }) => {
+    const inf = await planId(await apiAs('aprobador'), PLANS.inf)
+
+    await anon.setViewportSize(vp)
+    await anon.goto('/login')
+    await expect(anon.getByRole('button', { name: 'Ingresar' })).toBeVisible()
+    await anon.screenshot({ path: path.join(SHOTS_DIR, vp.name, 'login.png'), fullPage: true })
+
+    const page = await pageAs('aprobador', { viewport: vp })
+    for (const screen of SCREENS) {
+      await test.step(screen.name, async () => {
+        await page.goto(screen.path(inf))
+        await screen.ready(page)
+        await page.waitForLoadState('networkidle')
+        await page.screenshot({ path: path.join(SHOTS_DIR, vp.name, `${screen.name}.png`), fullPage: true })
+        if (vp.width === 390 && screen.noSideScroll) {
+          expect(await sideScroll(page), `${screen.name} se desplaza de lado a 390 px`).toBeLessThanOrEqual(0)
+        }
+      })
+    }
+  })
+}
