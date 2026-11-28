@@ -1,0 +1,23 @@
+# Entorno de las pruebas e2e (make e2e): aislado del de desarrollo. BD planes_e2e en memoria (tmpfs) y Mailpit
+# propio; se crea limpio en cada corrida y se borra al terminar. Solo datos ficticios del seed.
+name: planes-e2e
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: planes_e2e
+      MYSQL_USER: planes
+      MYSQL_PASSWORD: planes_e2e
+      MYSQL_ROOT_PASSWORD: root_e2e
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_0900_ai_ci --default-time-zone=+00:00
+    ports: ["127.0.0.1:3307:3306"]
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uplanes", "-pplanes_e2e"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+  mailpit:
+    image: axllent/mailpit:v1.21
+    ports: ["127.0.0.1:8026:8025", "127.0.0.1:1026:1025"]
