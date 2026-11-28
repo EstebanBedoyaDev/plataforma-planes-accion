@@ -313,7 +313,7 @@ infra/compose.sh exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -ur
 🖥️ Servidor
 ```bash
 infra/backup.sh                     # respaldo ahora (además del diario)
-infra/restore.sh --prueba           # restaura el último en una BD temporal, compara conteos y archivos, y la borra
+infra/restore.sh --prueba           # restaura el último en una BD temporal, compara conteos, comprueba que cada fila tenga su archivo, y la borra
 ```
 Debe terminar con "Prueba de restauración OK". Anota la fecha en el registro de respaldos (sección 6).
 
@@ -435,7 +435,12 @@ echo "$(date +%F) <carpeta>" >> ~/planes-respaldos/REGISTRO.txt          # fecha
 - **Real** (reemplaza la BD y los archivos): `infra/restore.sh --real /var/backups/planes/<carpeta>`.
   - Pide escribir `RESTAURAR`.
   - Toma antes un respaldo del estado actual.
+  - Aplica las migraciones de la versión en marcha (un respaldo `antes-de-<commit>` tiene el esquema anterior).
+  - Si el respaldo es de una versión **más nueva** que la que corre (p. ej. después de un rollback), se detiene con
+    la API parada: despliega esa versión y repite.
   - Al final levanta todo y corre el humo.
+- **Coherencia del respaldo:** primero se copian los archivos y luego la BD. Así toda fila tiene su archivo y
+  `--prueba` lo comprueba; los archivos sin fila (subidos mientras se respaldaba) solo se informan.
 - **Desde una copia del PC** (p. ej. en una VM nueva):
   1. Sigue las secciones 2–4 hasta el paso 4.4 (migraciones).
   2. 💻 `scp -r ~/planes-respaldos/<carpeta> ubuntu@<IP>:/var/backups/planes/`

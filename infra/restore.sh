@@ -42,10 +42,18 @@ if [ "$mode" = "--prueba" ]; then
 	done
 	[ "$(count "$test_db" users)" -gt 0 ] || die "el respaldo no tiene usuarios"
 
-	expected="$(echo "SELECT (SELECT COUNT(*) FROM evidences) + (SELECT COUNT(*) FROM import_batches WHERE storage_key IS NOT NULL);" | mysql_root "$test_db")"
-	files="$(tar -tzf "$dir/storage.tar.gz" | grep -cvE '/$' || true)"
-	log "Archivos en el respaldo: $files (filas que los referencian: $expected)"
-	[ "$files" = "$expected" ] || die "los archivos del respaldo no coinciden con la BD restaurada"
+	# Cada archivo referenciado por la BD restaurada debe estar en el tar. Los archivos sin fila (subidos mientras se
+	# tomaba el respaldo, o restos de un borrado fallido) solo se informan.
+	keys="$(mktemp)"
+	files="$(mktemp)"
+	echo "SELECT storage_key FROM evidences UNION ALL SELECT storage_key FROM import_batches WHERE storage_key IS NOT NULL;" |
+		mysql_root "$test_db" | sort -u >"$keys"
+	tar -tzf "$dir/storage.tar.gz" | grep -vE '/$' | sed 's#^\./##' | sort -u >"$files"
+	missing="$(comm -23 "$keys" "$files" | wc -l)"
+	orphans="$(comm -13 "$keys" "$files" | wc -l)"
+	log "Archivos referenciados: $(wc -l <"$keys"); en el respaldo: $(wc -l <"$files"); sin archivo: $missing; sin fila: $orphans"
+	rm -f "$keys" "$files"
+	[ "$missing" -eq 0 ] || die "faltan $missing archivo(s) referenciados por la BD en el respaldo"
 	log "Prueba de restauración OK (la BD temporal $test_db se borra al salir)"
 	exit 0
 fi
@@ -61,6 +69,12 @@ echo "DROP DATABASE IF EXISTS $live_db; CREATE DATABASE $live_db CHARACTER SET u
 gunzip -c "$dir/db.sql.gz" | mysql_root "$live_db"
 log "BD restaurada; reponiendo archivos"
 compose run --rm --no-deps -T api sh -c 'find /data/storage -mindepth 1 -delete && tar -C /data/storage -xzf -' <"$dir/storage.tar.gz"
+# El volcado puede ser de un esquema anterior (p. ej. el respaldo "antes-de-<commit>" de deploy.sh): se lleva al de la
+# imagen en marcha. Si es MÁS nuevo que la imagen (restaurar tras un rollback), Alembic no conoce su revisión y se
+# detiene aquí, con la API y Caddy parados.
+log "Migraciones (alembic upgrade head) sobre la BD restaurada"
+compose run --rm --no-deps -T api alembic upgrade head ||
+	die "la BD restaurada es de una versión más nueva que la imagen en marcha: despliega esa versión y repite (la API y Caddy siguen parados)"
 compose up -d --wait
 run_smoke
 log "Restauración terminada desde $dir"

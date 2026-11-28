@@ -13,15 +13,18 @@ dir="$BACKUP_ROOT/$(date -u +%Y-%m-%d_%H%M%SZ)${1:+_$1}"
 mkdir -p "$dir"
 chmod 700 "$BACKUP_ROOT" "$dir"
 
+# Primero los archivos y después la BD. Los archivos casi nunca se borran (solo al retirar una evidencia pendiente),
+# así que toda fila del volcado tiene su archivo en el tar; lo subido entre los dos pasos queda como archivo sin
+# fila (inofensivo). En el orden inverso, una evidencia subida entre medias quedaría con fila y sin archivo.
+log "Archivos (evidencias y originales del importador)"
+compose exec -T api tar -C /data/storage --exclude=./.tmp -cf - . | gzip -6 >"$dir/storage.tar.gz"
+
 # La contraseña se toma del entorno del contenedor de MySQL (MYSQL_PWD): nunca pasa por la línea de comando del host
 log "Volcado de la BD"
 # shellcheck disable=SC2016  # comillas simples a propósito: se expande dentro del contenedor, no en el host
 compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump -uroot --single-transaction \
 	--routines --triggers --events --set-gtid-purged=OFF --no-tablespaces "$MYSQL_DATABASE"' |
 	gzip -6 >"$dir/db.sql.gz"
-
-log "Archivos (evidencias y originales del importador)"
-compose exec -T api tar -C /data/storage --exclude=./.tmp -cf - . | gzip -6 >"$dir/storage.tar.gz"
 
 (cd "$dir" && sha256sum db.sql.gz storage.tar.gz >SHA256SUMS)
 chmod 600 "$dir"/*
