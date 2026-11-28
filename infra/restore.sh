@@ -13,7 +13,8 @@ dir="${2:-}"
 [ "$mode" = "--prueba" ] || [ "$mode" = "--real" ] || die "uso: $0 --prueba [carpeta] | --real <carpeta>"
 if [ -z "$dir" ]; then
 	[ "$mode" = "--prueba" ] || die "--real exige la carpeta del respaldo"
-	dir="$(find "$BACKUP_ROOT" -mindepth 1 -maxdepth 1 -type d | sort | tail -n1)"
+	dir="$(latest_backup)"
+	[ -n "$dir" ] || die "no hay respaldos en $BACKUP_ROOT (crea uno con infra/backup.sh)"
 fi
 [ -d "$dir" ] || die "no existe el respaldo $dir"
 (cd "$dir" && sha256sum --quiet -c SHA256SUMS) || die "el respaldo $dir está dañado (SHA256SUMS no coincide)"
@@ -45,15 +46,15 @@ if [ "$mode" = "--prueba" ]; then
 	# Cada archivo referenciado por la BD restaurada debe estar en el tar. Los archivos sin fila (subidos mientras se
 	# tomaba el respaldo, o restos de un borrado fallido) solo se informan.
 	keys="$(mktemp)"
-	files="$(mktemp)"
 	echo "SELECT storage_key FROM evidences UNION ALL SELECT storage_key FROM import_batches WHERE storage_key IS NOT NULL;" |
-		mysql_root "$test_db" | sort -u >"$keys"
-	tar -tzf "$dir/storage.tar.gz" | grep -vE '/$' | sed 's#^\./##' | sort -u >"$files"
-	missing="$(comm -23 "$keys" "$files" | wc -l)"
-	orphans="$(comm -13 "$keys" "$files" | wc -l)"
-	log "Archivos referenciados: $(wc -l <"$keys"); en el respaldo: $(wc -l <"$files"); sin archivo: $missing; sin fila: $orphans"
-	rm -f "$keys" "$files"
-	[ "$missing" -eq 0 ] || die "faltan $missing archivo(s) referenciados por la BD en el respaldo"
+		mysql_root "$test_db" >"$keys"
+	result="$(storage_check "$keys" "$dir/storage.tar.gz")"
+	rm -f "$keys"
+	log "Archivos: $result"
+	case "$result" in
+	*" sin_archivo=0 "*) ;;
+	*) die "faltan archivos referenciados por la BD en el respaldo ($result)" ;;
+	esac
 	log "Prueba de restauración OK (la BD temporal $test_db se borra al salir)"
 	exit 0
 fi

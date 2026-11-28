@@ -9,9 +9,6 @@ umask 077
 [ -f "$ENV_FILE" ] || die "falta $ENV_FILE: cp $INFRA_DIR/.env.prod.example $ENV_FILE"
 chmod 600 "$ENV_FILE"
 
-# Aleatorio alfanumérico (sin caracteres que haya que escapar en una URL)
-rand() { openssl rand -base64 96 | tr -dc 'A-Za-z0-9' | head -c "$1"; }
-
 # Escribe KEY=valor solo si la línea existe vacía. El valor viaja por el entorno de awk, no por sus argumentos.
 set_if_empty() {
 	local key="$1" value="$2" tmp
@@ -27,9 +24,9 @@ set_if_empty() {
 	fi
 }
 
-set_if_empty SECRET_KEY "$(rand 64)"
-set_if_empty MYSQL_PASSWORD "$(rand 32)"
-set_if_empty MYSQL_ROOT_PASSWORD "$(rand 32)"
+set_if_empty SECRET_KEY "$(random_alnum 64)"
+set_if_empty MYSQL_PASSWORD "$(random_alnum 32)"
+set_if_empty MYSQL_ROOT_PASSWORD "$(random_alnum 32)"
 
 # DATABASE_URL a partir de las credenciales de MySQL del mismo archivo (red interna, contenedor "mysql")
 if grep -qE '^DATABASE_URL=$' "$ENV_FILE"; then
