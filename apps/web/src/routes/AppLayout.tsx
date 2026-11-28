@@ -22,6 +22,7 @@ function menuFor(me: Me): MenuItem[] {
     { to: '/importar', label: 'Importar', visible: me.permisos.gestionar_planes },
     { to: '/departamentos', label: 'Departamentos', visible: me.permisos.gestionar_departamentos },
     { to: '/usuarios', label: 'Usuarios', visible: me.permisos.gestionar_usuarios },
+    { to: '/mi-cuenta', label: 'Mi cuenta', visible: true },
   ].filter((item) => item.visible)
 }
 

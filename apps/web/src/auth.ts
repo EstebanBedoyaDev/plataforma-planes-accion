@@ -59,6 +59,14 @@ export function useLogin() {
   })
 }
 
+/** «Cambiar mi contraseña»: la API conserva esta sesión y cierra las demás. */
+export function useChangePassword() {
+  return useMutation({
+    mutationFn: (body: { actual: string; nueva: string }) =>
+      api<void>('/api/v1/auth/contrasena', { method: 'POST', body: JSON.stringify(body) }),
+  })
+}
+
 export function useLogout() {
   const qc = useQueryClient()
   return useMutation({
