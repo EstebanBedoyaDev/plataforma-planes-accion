@@ -1,0 +1,12 @@
+# /etc/cron.d/planes — tareas de producción (instalar con: sudo install -m 644 infra/cron.d/planes /etc/cron.d/planes)
+# OJO: la VM está en UTC. Las horas de este archivo son UTC; la planta (America/Guatemala) es UTC-6 sin horario de
+# verano: 02:30 en la planta = 08:30 UTC. Corren como el usuario "ubuntu" (grupo docker), con el repo en /opt/planes.
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# Avisos cada 15 minutos (el job calcula "hoy" y ALERTS_TIME con PLANT_TZ; sus logs: solo ids y conteos).
+# Código 1 = el servidor SMTP detuvo el envío (autenticación o cuota): revisar alertas.log.
+*/15 * * * * ubuntu /opt/planes/infra/compose.sh exec -T api python -m app.cli.alerts >> /var/log/planes/alertas.log 2>&1
+
+# Respaldo diario a las 08:30 UTC = 02:30 en la planta. Retención 14 días en /var/backups/planes.
+30 8 * * * ubuntu /opt/planes/infra/backup.sh >> /var/log/planes/respaldos.log 2>&1

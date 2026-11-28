@@ -1,0 +1,8 @@
+# Contexto de infra/web.Dockerfile (raíz del repo): solo la web y la configuración de Caddy. Nunca .env ni datos.
+*
+!apps/web/
+!infra/caddy/
+apps/web/node_modules/
+apps/web/dist/
+**/.env
+**/.env.*

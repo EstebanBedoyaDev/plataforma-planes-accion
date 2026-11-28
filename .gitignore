@@ -10,8 +10,10 @@ storage/
 # Excel reales del cliente: NO versionar (datos personales). Anonimizar antes de compartir.
 apps/api/tests/fixtures/real/
 !.env.example
+!infra/.env.prod.example
 # Pruebas e2e: resultados, trazas, capturas y archivos temporales (se suben como artefactos en CI)
 e2e/.tmp/
 e2e/test-results/
 e2e/playwright-report/
 e2e/capturas/
+infra/.env.prod

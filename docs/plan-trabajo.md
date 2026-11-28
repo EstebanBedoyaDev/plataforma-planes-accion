@@ -23,7 +23,7 @@ cierra con el tag `fase-N`.
 | 6 | Gantt del plan y calendario | comparación lado a lado con el Excel |
 | 7 | Alertas por correo (Gmail, cuenta dedicada) (job diario) + notificaciones en la app | correr el job 2 veces no duplica correos |
 | 8 | Tablero visual (plan, departamento, planta), formato de Infraestructura en el importador (fechas por prioridad), campos distrito/finca/categoría, fecha de finalización del plan, el jefe puede ser responsable de sus acciones | Infraestructura (~165 acciones) importado sin rechazos; tableros usables a 390 px |
-| 9 | Exportar a Excel/PDF, despliegue (hosting a decidir; `docs/despliegue.md` pendiente), backups, carga de datos reales, piloto con RH y SSO | restauración de backup probada |
+| 9 | Exportar a Excel/PDF, despliegue (Oracle Cloud Always Free + DuckDNS + Caddy, `docs/despliegue.md`), backups, carga de datos reales, piloto con RH y SSO | restauración de backup probada |
 
 Ya hecho (antes de la fase 1): análisis de los Excel, reglas de negocio, modelo de datos, importador con 39 tests.
 
@@ -209,20 +209,26 @@ rechaza:
   - Hecho: **pruebas de punta a punta automáticas** (`make e2e`, job `E2E` en cada PR, ver `docs/desarrollo.md`):
     login por rol, planes, evidencias, avisos y correos, importador, tableros, calendario, cronograma y 390 px, con
     capturas como artefacto. Seed con una consulta activa (`consulta.rh@example.com`).
-  - Pendiente del despliegue: cabeceras de seguridad en el proxy (HSTS, `X-Content-Type-Options`,
-    `X-Frame-Options` o CSP `frame-ancestors`, `Referrer-Policy`) y correr `make smoke URL=https://…` tras cada
-    despliegue. Exportar a Excel y PDF e imprimir. Hosting a decidir en esta fase; falta escribir `docs/despliegue.md`. Carga de usuarios, departamentos y jefes reales (ver "Datos para el despliegue").
+  - Hecho (**fase 9a**, paquete de despliegue): VM Oracle Always Free A1 (arm64, Ubuntu 24.04) con Docker Compose
+    (MySQL, API y Caddy con HTTPS automático en un subdominio de DuckDNS), cabeceras de seguridad y CSP (las mismas
+    con las que corre el e2e), log de acceso sin query string ni cabeceras y con la IP recortada, tope del cuerpo en
+    el proxy (subidas 11 MiB, resto 1 MiB), `TRUSTED_PROXIES` solo con la IP fija de Caddy, sin `/docs` en
+    producción, avisos y respaldos por cron del host (VM en UTC: respaldo 08:30 UTC = 02:30 planta), respaldo y
+    restauración con prueba en BD temporal, `deploy.sh` con respaldo previo, migraciones explícitas y humo, rollback
+    sin reconstruir. Guía paso a paso en `docs/despliegue.md`. CI: job "Despliegue (compose + imágenes)".
+  - Pendiente del despliegue (lo hace el líder del proyecto en el servidor): crear la VM y el subdominio, la cuenta
+    de Gmail dedicada, el primer despliegue, las pruebas de restauración y de reinicio, y la **copia semanal de los
+    respaldos al PC** (obligatoria: hoy los respaldos solo están en la misma VM). `LOGIN_TRUSTED_NETWORKS` cuando se
+    conozca la IP pública de la planta. Exportar a Excel y PDF e imprimir. Carga de usuarios, departamentos y jefes
+    reales (ver "Datos para el despliegue").
   - Pendientes de la fase 7 (avisos):
-    - **crontab** del job cada 15 minutos, como el usuario del servicio y con el `.env` de producción:
-      `*/15 * * * * cd /ruta/apps/api && python -m app.cli.alerts >> /var/log/planes/alertas.log 2>&1`
-      (código de salida 1 si el servidor SMTP detuvo el envío: autenticación o cuota).
+    - ~~crontab del job cada 15 minutos~~: hecho en la fase 9a (`infra/cron.d/planes`).
     - **Cuenta de Gmail dedicada** con verificación en dos pasos y **contraseña de aplicación** (`SMTP_PASSWORD`;
       Gmail la revoca si cambia la contraseña de la cuenta). Probar con `make mail-test TO=…` antes de activar el cron.
     - **Enviar la invitación de usuario por correo** (hoy el enlace se copia a mano, §8).
     - Purgar avisos antiguos de `notifications` (junto con la purga de `login_attempts` y sesiones, §8).
-  - Pendientes de la fase 5: incluir `STORAGE_DIR` en los respaldos (junto con la BD: un respaldo de solo una de
-    las dos deja filas sin archivo o archivos sin fila) y fijar en el proxy el tope de cuerpo (al menos
-    `EVIDENCE_MAX_MB` + 0,5 MB en las subidas; 1 MB en el resto), además del de la aplicación.
+  - ~~Pendientes de la fase 5~~ (hechos en la fase 9a): `STORAGE_DIR` en los respaldos junto con la BD y el tope de
+    cuerpo en el proxy (subidas 11 MiB, resto 1 MiB).
   - `STORAGE_DIR` debe pertenecer al usuario del servicio de la API: la app le aplica `chmod 0700` en cada acceso y,
     si la carpeta no es suya, las descargas responden 500 (y las subidas, 503 "No se pudo guardar el archivo").
   - **El almacenamiento solo crece** (evidencias y originales no se borran nunca, decisión del 2026-11-16):

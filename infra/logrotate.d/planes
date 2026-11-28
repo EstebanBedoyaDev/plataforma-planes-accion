@@ -1,0 +1,12 @@
+# /etc/logrotate.d/planes (instalar con: sudo install -m 644 infra/logrotate.d/planes /etc/logrotate.d/planes)
+/var/log/planes/*.log {
+	su ubuntu ubuntu
+	weekly
+	rotate 8
+	compress
+	delaycompress
+	missingok
+	notifempty
+	copytruncate
+	create 0640 ubuntu ubuntu
+}
