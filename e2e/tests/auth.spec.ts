@@ -1,0 +1,35 @@
+/** Login con cada rol: el menú muestra solo lo suyo (sale de `permisos` de /auth/me, calculados con
+ * permissions.py). Credenciales inválidas: rechazo sin entrar. */
+import { expect, login, test } from '../fixtures.ts'
+import type { Role } from '../helpers/users.ts'
+
+const READER = ['Inicio', 'Planes', 'Calendario', 'Indicadores']
+const MENUS: [Role, string, string[]][] = [
+  ['aprobador', 'Aprobador', [...READER, 'Importar', 'Usuarios']],
+  ['gerencia', 'Gerencia', READER],
+  ['jefe', 'Jefe de departamento', READER],
+  ['responsable', 'Responsable', READER],
+  ['consulta', 'Consulta', READER],
+  ['admin', 'Administrador', ['Inicio', 'Departamentos', 'Usuarios']],
+]
+
+for (const [role, label, items] of MENUS) {
+  test(`login de ${label}: el menú muestra solo lo suyo`, async ({ page }) => {
+    await login(page, role)
+    const menu = page.getByRole('navigation', { name: 'Menú principal' })
+    await expect(menu.getByRole('link')).toHaveText(items)
+    await page.getByRole('button', { name: 'Salir' }).click()
+    await expect(page).toHaveURL(/\/login/)
+  })
+}
+
+test('credenciales inválidas: se rechazan y no entra', async ({ page }) => {
+  await page.goto('/login')
+  await page.getByLabel('Correo').fill('no.existe@example.com')
+  await page.getByLabel('Contraseña').first().fill('contraseña-que-no-es-0000')
+  await page.getByRole('button', { name: 'Ingresar' }).click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(page).toHaveURL(/\/login/)
+  await page.goto('/')
+  await expect(page).toHaveURL(/\/login/)
+})

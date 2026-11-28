@@ -26,6 +26,10 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
 - Tests marcados `mysql` (`tests/integration/`, fixtures en su `conftest.py`) usan `TEST_DATABASE_URL`
   (`planes_test`); se saltan sin MySQL, en CI son obligatorios (`REQUIRE_MYSQL=1`)
 - `make schema`: regenera `apps/api/sql/schema_mysql.sql` desde los modelos
+- `make e2e-install` (una vez) · `make e2e [ARGS="-g …"]`: suite Playwright de `e2e/` contra un entorno propio y
+  limpio (`infra/docker-compose.e2e.yml`: MySQL `planes_e2e` en memoria, Mailpit en 1026/8026, API 8100, `vite
+  preview` 4173; secretos generados al vuelo; no toca la BD de desarrollo). Falla con errores de consola o 5xx;
+  capturas en `e2e/capturas/`. CI: job `E2E` · `make smoke URL=https://…`: humo sin credenciales de un despliegue
 - `make alerts`: job de avisos a mano (en producción, cron cada 15 min: `python -m app.cli.alerts`). Solo en desarrollo:
   `make alerts ARGS="--fecha 2026-11-23 --ignorar-hora"`; `ARGS="--simular"` cuenta sin escribir ni enviar. Correos en
   Mailpit (http://localhost:8025) · `make mail-test TO=persona@example.com [EXTERNO=1]`: un correo de prueba SMTP
@@ -92,7 +96,9 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
   `estado`/`area` y `Filters.scopes` (`GET /tablero?areas=5&areas=5:Área`, unión, solo reduce); `GET /tablero` sin
   `departamento_id` = todo lo visible (`alcance`), sin selector en la web; tarjetas "Por estado"/"Por condición"
   (`statusCards`, `conditionCards`) en lugar de la dona; distrito/finca/categoría/área sin grupo "sin dato" y
-  distrito/finca por % de avance (`progressRows`). `sql/schema_mysql.sql` es solo referencia.
+  distrito/finca por % de avance (`progressRows`). Fase 9: pruebas de punta a punta (`e2e/`, `@playwright/test`
+  versión exacta; escenarios en `e2e/tests/`, fixtures con la guardia de consola/5xx en `e2e/fixtures.ts`, entorno
+  en `e2e/env.ts`) y humo de producción (`e2e/smoke/`). `sql/schema_mysql.sql` es solo referencia.
 - El rol `coordinador_planta` se muestra al usuario como **"Aprobador"** (`labels.ts` y mensajes de la API); el
   código, la API y la BD conservan `coordinador_planta`. Crear acciones: `can_create_action` (coordinador de planta
   o jefe del departamento del plan); editarlas sigue en `can_edit_action`; planes e importación, `can_manage_plans`.

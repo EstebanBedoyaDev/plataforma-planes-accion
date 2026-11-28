@@ -1,7 +1,8 @@
 API=apps/api
 WEB=apps/web
 COMPOSE=docker compose -f infra/docker-compose.yml
-.PHONY: test lint import-check up down schema migrate revision db-shell api web create-admin seed template alerts mail-test
+PYTHON ?= python
+.PHONY: test lint import-check up down schema migrate revision db-shell api web create-admin seed template alerts mail-test e2e e2e-install smoke
 test:
 	cd $(API) && python -m pytest -q
 lint:
@@ -46,3 +47,16 @@ alerts:
 mail-test:
 	@test -n "$(TO)" || (echo 'Uso: make mail-test TO=persona@example.com [EXTERNO=1]' && exit 1)
 	@cd $(API) && python -m app.cli.mail_test --para "$(TO)" $(if $(EXTERNO),--servidor-externo,)
+
+# Pruebas de punta a punta (Playwright, carpeta e2e/). Entorno propio y limpio: MySQL planes_e2e en memoria y Mailpit
+# en 127.0.0.1:3307/8026 (infra/docker-compose.e2e.yml); no toca la BD ni la bandeja de desarrollo. Secretos de un solo
+# uso generados al vuelo. Opciones de Playwright: make e2e ARGS="--headed" · ARGS="-g notificaciones"
+e2e-install:
+	cd e2e && npm ci && npx playwright install chromium
+e2e:
+	PYTHON=$(PYTHON) bash e2e/scripts/run.sh $(ARGS)
+
+# Humo de un despliegue, sin credenciales: HTTPS válido, cabeceras de seguridad, entrada, 401 y healthcheck
+smoke:
+	@case "$(URL)" in https://*) ;; *) echo 'Uso: make smoke URL=https://… (solo HTTPS)'; exit 1;; esac
+	cd e2e && SMOKE_URL="$(URL)" npx playwright test -c playwright.smoke.config.ts

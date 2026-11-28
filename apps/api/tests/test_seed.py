@@ -129,6 +129,15 @@ def test_users_roles_and_passwords(seeded):
             assert roles.count("responsable") >= 2, dept.code
 
 
+def test_active_consulta_user_for_e2e(seeded):
+    """Fase 9: un usuario de consulta activo (las pruebas e2e entran con los seis roles)."""
+    _, factory = seeded
+    with factory() as db:
+        user = db.scalar(select(User).where(User.email == seed.CONSULTA[0]))
+        assert user is not None and user.active and verify_password(PASSWORD, user.password_hash)
+        assert [(m.department.code, m.role) for m in user.memberships] == [("RH", "consulta")]
+
+
 def test_actions_cover_every_status_and_one_overdue(seeded):
     _, factory = seeded
     with factory() as db:

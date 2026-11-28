@@ -200,7 +200,13 @@ rechaza:
   - Seed: fecha de finalización en sus planes y un plan ficticio estilo Infraestructura (40 acciones).
   - Pendiente: la prueba con los Excel reales en la app la hace el líder del proyecto en local; revisar a 390 px en
     teléfonos reales.
-- **Fase 9 — exportar, despliegue y datos reales** (antes fase 8). Exportar a Excel y PDF e imprimir. Hosting a decidir en esta fase; falta escribir `docs/despliegue.md`. Carga de usuarios, departamentos y jefes reales (ver "Datos para el despliegue").
+- **Fase 9 — exportar, despliegue y datos reales** (antes fase 8).
+  - Hecho: **pruebas de punta a punta automáticas** (`make e2e`, job `E2E` en cada PR, ver `docs/desarrollo.md`):
+    login por rol, planes, evidencias, avisos y correos, importador, tableros, calendario, cronograma y 390 px, con
+    capturas como artefacto. Seed con una consulta activa (`consulta.rh@example.com`).
+  - Pendiente del despliegue: cabeceras de seguridad en el proxy (HSTS, `X-Content-Type-Options`,
+    `X-Frame-Options` o CSP `frame-ancestors`, `Referrer-Policy`) y correr `make smoke URL=https://…` tras cada
+    despliegue. Exportar a Excel y PDF e imprimir. Hosting a decidir en esta fase; falta escribir `docs/despliegue.md`. Carga de usuarios, departamentos y jefes reales (ver "Datos para el despliegue").
   - Pendientes de la fase 7 (avisos):
     - **crontab** del job cada 15 minutos, como el usuario del servicio y con el `.env` de producción:
       `*/15 * * * * cd /ruta/apps/api && python -m app.cli.alerts >> /var/log/planes/alertas.log 2>&1`

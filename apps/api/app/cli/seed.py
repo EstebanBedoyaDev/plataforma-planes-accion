@@ -41,6 +41,8 @@ GLOBAL_USERS = (
     ("gerencia@example.com", "Gerencia (prueba)", "gerencia"),
 )
 PENDING = ("pendiente.cal@example.com", "Consulta Calidad (invitación pendiente)", "CAL", "consulta")
+# Consulta activa (fase 9): las pruebas e2e entran con cada rol.
+CONSULTA = ("consulta.rh@example.com", "Consulta RH (prueba)", "RH", "consulta")
 
 
 def _dept_users(code: str) -> list[tuple[str, str, str]]:
@@ -53,7 +55,7 @@ def _dept_users(code: str) -> list[tuple[str, str, str]]:
 
 
 def seed_emails() -> list[str]:
-    emails = [ADMIN[0], *(u[0] for u in GLOBAL_USERS), PENDING[0]]
+    emails = [ADMIN[0], *(u[0] for u in GLOBAL_USERS), CONSULTA[0], PENDING[0]]
     for code, _ in DEPARTMENTS:
         emails += [u[0] for u in _dept_users(code)]
     return emails
@@ -295,6 +297,9 @@ def run(db: Session, password: str, today: date) -> dict[str, int]:
             for email, name, role in _dept_users(code)
         ]
         responsibles[code] = {"r1": created[1], "r2": created[2], "suplente": suplente}
+
+    email, name, code, role = CONSULTA
+    _create_user(db, admin, password, email, name, "usuario", {depts[code].id: role})
 
     email, name, code, role = PENDING
     users.create_user(db, admin, email=email, full_name=name, global_role="usuario", memberships={depts[code].id: role})
