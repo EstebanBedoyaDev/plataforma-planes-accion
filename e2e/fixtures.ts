@@ -34,14 +34,19 @@ function watch(context: BrowserContext, problems: string[]): void {
   })
 }
 
-/** Entra por el formulario de login y espera el menú. */
-export async function login(page: Page, role: Role): Promise<void> {
+/** Entra por el formulario de login con un correo y una contraseña, y espera el menú. */
+export async function loginWith(page: Page, email: string, password: string): Promise<void> {
   await page.goto('/login')
-  await page.getByLabel('Correo').fill(USERS[role].email)
-  await page.getByLabel('Contraseña', { exact: false }).first().fill(seedPassword())
+  await page.getByLabel('Correo').fill(email)
+  await page.getByLabel('Contraseña', { exact: false }).first().fill(password)
   await page.getByRole('button', { name: 'Ingresar' }).click()
   await expect(page).not.toHaveURL(/\/login/)
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+}
+
+/** Entra con un usuario del seed. */
+export async function login(page: Page, role: Role): Promise<void> {
+  await loginWith(page, USERS[role].email, seedPassword())
 }
 
 export async function apiSession(role: Role): Promise<APIRequestContext> {
