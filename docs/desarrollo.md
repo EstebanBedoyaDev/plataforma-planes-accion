@@ -37,8 +37,8 @@ plataforma con condición automática, evidencias con aprobación, alertas y con
 
 ## Datos de prueba (`make seed`)
 - Solo desarrollo: se niega con `ENV=production`. Crea departamentos RH, SSO y CAL, un admin, dos coordinadores
-  de planta (titular y suplente), gerencia, un jefe y dos responsables por departamento y un usuario con la
-  invitación pendiente (todos `@example.com`), y planes con acciones en todos los estados y condiciones respecto a
+  de planta (titular y suplente), gerencia, un jefe y dos responsables por departamento, una consulta activa de RH (las pruebas e2e entran
+  con cada rol) y un usuario con la invitación pendiente (todos `@example.com`), y planes con acciones en todos los estados y condiciones respecto a
   hoy en la planta: vencida, por vencer, al día, en revisión, cumplida, cumplida tarde y cancelada, más una sin
   fecha de inicio (hito en el cronograma) y una reprogramada con motivo (fase 6). Todo pasa por los servicios y queda
   en `audit_log`; las evidencias son archivos ficticios (PDF o PNG generados en código) guardados en `STORAGE_DIR`.
@@ -56,6 +56,25 @@ plataforma con condición automática, evidencias con aprobación, alertas y con
   (y `wsl --shutdown`), o `netsh interface portproxy add v4tov4 listenport=5173 connectport=5173
   connectaddress=<IP-de-WSL>` como administrador. En ambos casos abre el puerto 5173 en el firewall de Windows.
 - Con el repo en `/mnt/c/...` Vite usa polling para detectar cambios (inotify no funciona en discos de Windows).
+
+## Pruebas de punta a punta (`make e2e`)
+- Suite de Playwright en `e2e/` (Chromium): login con cada rol, planes y acciones, flujo de evidencias, campana y
+  correos del job de avisos, importador, tableros, calendario, cronograma y pantallas a 390 px. Cada escenario falla
+  si hay errores en la consola del navegador o respuestas 5xx, y guarda capturas de página completa en
+  `e2e/capturas/` (escritorio y 390 px). CI las corre en el job `E2E` de cada PR.
+- Una vez: `make e2e-install` (dependencias y Chromium). En WSL/Linux sin las librerías del sistema:
+  `cd e2e && sudo npx playwright install-deps chromium`.
+- `make e2e` (con el entorno de Python de la API activo; Docker en marcha): levanta un MySQL `planes_e2e` en
+  memoria y un Mailpit propios (`infra/docker-compose.e2e.yml`, puertos 3307, 1026 y 8026), migra, siembra los datos
+  ficticios, sirve la API en 127.0.0.1:8100 y la web construida (`vite preview`) en 127.0.0.1:4173, corre la suite y
+  borra el entorno. **No toca** la BD `planes` ni la bandeja de Mailpit de desarrollo. `SECRET_KEY` y
+  `SEED_PASSWORD` se generan al vuelo para cada corrida.
+- Opciones: `make e2e ARGS="--headed"`, `ARGS="-g notificaciones"` (un escenario), `E2E_KEEP=1 make e2e` (deja el
+  entorno arriba al terminar). Si algo falla: `cd e2e && npx playwright show-trace test-results/<prueba>/trace.zip`
+  o `npx playwright show-report`.
+- Humo de un despliegue, sin credenciales: `make smoke URL=https://planes.example.com`. Comprueba HTTPS válido,
+  cabeceras de seguridad (HSTS, `nosniff`, protección de marcos, `Referrer-Policy`; las pone el proxy), que la página
+  de entrada carga sin errores, que `/api` responde 401 sin sesión y el healthcheck de la API.
 
 ## Base de datos
 - `make migrate`: aplica migraciones (`alembic upgrade head`). `make revision MSG="..."`: autogenera una nueva
