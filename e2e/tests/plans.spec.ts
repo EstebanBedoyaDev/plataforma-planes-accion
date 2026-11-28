@@ -24,6 +24,10 @@ test('el aprobador crea un plan con fecha de finalización y una acción', async
   await page.getByRole('button', { name: 'Nueva acción' }).click()
   const form = page.getByRole('dialog', { name: 'Nueva acción' })
   await form.getByLabel(/^Acción/).fill(actionText)
+  // Nadie se asigna a sí mismo (salvo el jefe): el aprobador no aparece entre los responsables posibles
+  await form.getByLabel(/^Responsable/).click()
+  await expect(page.getByRole('option', { name: USERS.aprobador.nombre, exact: true })).toHaveCount(0)
+  await page.keyboard.press('Escape')
   await pick(form, /^Responsable/, USERS.responsableCal.nombre)
   await form.getByLabel(/^Fecha límite/).fill(addDays(today, 30))
   await form.getByRole('button', { name: 'Crear acción' }).click()
@@ -47,4 +51,10 @@ test('el jefe crea una acción en su departamento asignándose a sí mismo', asy
 
   const row = page.getByRole('row').filter({ hasText: actionText })
   await expect(row).toContainText(USERS.jefeInf.nombre)
+
+  // Solo al crear: después el jefe no edita ni reasigna la acción (editar es del aprobador)
+  await row.getByRole('button', { name: actionText }).click()
+  const detail = page.getByRole('dialog', { name: /^Acción n\.º/ })
+  await expect(detail).toContainText(actionText)
+  await expect(detail.getByRole('button', { name: 'Editar' })).toHaveCount(0)
 })

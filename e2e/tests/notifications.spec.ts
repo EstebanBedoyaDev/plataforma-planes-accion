@@ -34,7 +34,8 @@ test('campana con el aviso de asignación y un solo correo por persona, sin text
 
   for (const m of mails) {
     const full = await readMail(m.ID)
-    for (const secret of [actionText, findingText]) {
+    // Se busca el sufijo único (ASCII, E2E-…): una tilde codificada como entidad en el HTML no lo esconde
+    for (const secret of [actionText, findingText].map((t) => t.slice(t.indexOf('E2E-')))) {
       expect(full.Subject).not.toContain(secret)
       expect(full.Text).not.toContain(secret)
       expect(full.HTML).not.toContain(secret)

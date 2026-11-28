@@ -71,7 +71,9 @@ plataforma con condición automática, evidencias con aprobación, alertas y con
   `SEED_PASSWORD` se generan al vuelo para cada corrida.
 - Opciones: `make e2e ARGS="--headed"`, `ARGS="-g notificaciones"` (un escenario), `E2E_KEEP=1 make e2e` (deja el
   entorno arriba al terminar). Si algo falla: `cd e2e && npx playwright show-trace test-results/<prueba>/trace.zip`
-  o `npx playwright show-report`.
+  o `npx playwright show-report`. Las trazas guardan lo que se escribe en el navegador (también la contraseña del
+  seed de esa corrida) y las cookies: por eso `SEED_PASSWORD` y `SECRET_KEY` son de un solo uso y nunca se reutilizan
+  fuera de `make e2e`; en CI las trazas solo se suben si algo falla.
 - Humo de un despliegue, sin credenciales: `make smoke URL=https://planes.example.com`. Comprueba HTTPS válido,
   cabeceras de seguridad (HSTS, `nosniff`, protección de marcos, `Referrer-Policy`; las pone el proxy), que la página
   de entrada carga sin errores, que `/api` responde 401 sin sesión y el healthcheck de la API.
