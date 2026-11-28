@@ -44,30 +44,52 @@ def _keys(path: Path, keys: list[str]) -> Path:
 
 
 @pytest.mark.parametrize(
-    ("files", "keys", "expected"),
+    ("files", "keys", "expected", "code"),
     [
-        ([], [], "referenciados=0 en_respaldo=0 sin_archivo=0 sin_fila=0"),  # almacenamiento vacío (el bug)
-        (["a"], [], "referenciados=0 en_respaldo=1 sin_archivo=0 sin_fila=1"),
-        (["a", "b"], ["a", "b"], "referenciados=2 en_respaldo=2 sin_archivo=0 sin_fila=0"),
-        (["a"], ["a", "c"], "referenciados=2 en_respaldo=1 sin_archivo=1 sin_fila=0"),
+        ([], [], "referenciados=0 en_respaldo=0 sin_archivo=0 sin_fila=0", 0),  # almacenamiento vacío (el bug)
+        (["a"], [], "referenciados=0 en_respaldo=1 sin_archivo=0 sin_fila=1", 0),  # huérfano: solo se informa
+        (["a", "b"], ["a", "b"], "referenciados=2 en_respaldo=2 sin_archivo=0 sin_fila=0", 0),
+        (["a"], ["a", "c"], "referenciados=2 en_respaldo=1 sin_archivo=1 sin_fila=0", 1),  # falta un archivo
+        ([], [f"k{i}" for i in range(10)], "referenciados=10 en_respaldo=0 sin_archivo=10 sin_fila=0", 1),
     ],
 )
-def test_storage_check(tmp_path, files, keys, expected):
-    r = _run(f'storage_check "{_keys(tmp_path, keys)}" "{_tar(tmp_path, files)}"')
+def test_storage_check(tmp_path, files, keys, expected, code):
+    """La función decide (código de salida) y quien llama solo actúa: `if r="$(storage_check …)"`."""
+    r = _run(
+        f'if r="$(storage_check "{_keys(tmp_path, keys)}" "{_tar(tmp_path, files)}")"; then c=0; else c=$?; fi\n'
+        'echo "$r"; echo "codigo=$c"'
+    )
     assert r.returncode == 0, r.stderr
-    assert r.stdout.splitlines() == [expected, END]
+    assert r.stdout.splitlines() == [expected, f"codigo={code}", END]
+
+
+@pytest.mark.parametrize("tarball", ["no-existe.tar.gz", "corrupto.tar.gz"])
+def test_storage_check_unreadable_tar_is_an_error_not_a_pass(tmp_path, tarball):
+    (tmp_path / "corrupto.tar.gz").write_bytes(b"esto no es un tar")
+    r = _run(
+        f'if storage_check "{_keys(tmp_path, [])}" "{tmp_path / tarball}" >/dev/null 2>&1; then echo pasa; '
+        'else echo "falla=$?"; fi'
+    )
+    assert r.stdout.splitlines() == ["falla=2", END]
 
 
 def test_env_get_missing_key_is_empty_not_a_silent_exit(tmp_path):
     env = tmp_path / ".env.prod"
-    env.write_text('DOMAIN=planes-ejemplo.duckdns.org\nMAIL_FROM="Agroaceite en Acción <a@example.com>"\n')
+    env.write_text(
+        'DOMAIN=planes-ejemplo.duckdns.org\nMAIL_FROM="Agroaceite en Acción <a@example.com>"\n'
+        "DATABASE_URL=mysql+pymysql://u:p@mysql:3306/planes?charset=utf8mb4\n"
+    )
     r = _run(
         f'ENV_FILE="{env}"\n'
-        'a="$(env_get DOMAIN)"; b="$(env_get NO_EXISTE)"; c="$(env_get MAIL_FROM)"\n'
-        'echo "[$a][$b][$c]"'
+        'a="$(env_get DOMAIN)"; b="$(env_get NO_EXISTE)"; c="$(env_get MAIL_FROM)"; d="$(env_get DATABASE_URL)"\n'
+        'echo "[$a][$b][$c][$d]"'
     )
     assert r.returncode == 0, r.stderr
-    assert r.stdout.splitlines() == ["[planes-ejemplo.duckdns.org][][Agroaceite en Acción <a@example.com>]", END]
+    assert r.stdout.splitlines() == [
+        "[planes-ejemplo.duckdns.org][][Agroaceite en Acción <a@example.com>]"
+        "[mysql+pymysql://u:p@mysql:3306/planes?charset=utf8mb4]",  # el '=' de dentro se conserva
+        END,
+    ]
 
 
 def test_latest_backup_without_backup_dir(tmp_path):
@@ -87,3 +109,11 @@ def test_random_alnum(tmp_path):
     r = _run('a="$(random_alnum 64)"; b="$(random_alnum 32)"; echo "${#a} ${#b}"; [[ "$a$b" =~ ^[A-Za-z0-9]+$ ]]')
     assert r.returncode == 0, r.stderr
     assert r.stdout.splitlines() == ["64 32", END]
+
+
+def test_random_alnum_failure_stops_an_assignment():
+    """Si openssl falla, el script se detiene en la asignación (nunca un secreto vacío)."""
+    r = _run('openssl() { return 1; }\nv="$(random_alnum 64)"\necho "no-debe-llegar[$v]"')
+    assert r.returncode != 0
+    assert "no-debe-llegar" not in r.stdout and END not in r.stdout
+    assert "no se pudo generar" in r.stderr

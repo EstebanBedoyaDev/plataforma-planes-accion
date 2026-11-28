@@ -28,6 +28,7 @@ mysql_root() {
 
 count() { echo "SELECT COUNT(*) FROM $2;" | mysql_root "$1"; }
 live_db="$(env_get MYSQL_DATABASE)"
+[ -n "$live_db" ] || die "falta MYSQL_DATABASE en $ENV_FILE"
 TABLES="users plans actions evidences import_batches audit_log"
 
 if [ "$mode" = "--prueba" ]; then
@@ -48,12 +49,12 @@ if [ "$mode" = "--prueba" ]; then
 	keys="$(mktemp)"
 	echo "SELECT storage_key FROM evidences UNION ALL SELECT storage_key FROM import_batches WHERE storage_key IS NOT NULL;" |
 		mysql_root "$test_db" >"$keys"
-	result="$(storage_check "$keys" "$dir/storage.tar.gz")"
+	if result="$(storage_check "$keys" "$dir/storage.tar.gz")"; then status=0; else status=$?; fi
 	rm -f "$keys"
-	log "Archivos: $result"
-	case "$result" in
-	*" sin_archivo=0 "*) ;;
-	*) die "faltan archivos referenciados por la BD en el respaldo ($result)" ;;
+	case "$status" in
+	0) log "Archivos: $result" ;;
+	1) die "faltan archivos referenciados por la BD en el respaldo ($result)" ;;
+	*) die "no se pudo leer $dir/storage.tar.gz" ;;
 	esac
 	log "Prueba de restauración OK (la BD temporal $test_db se borra al salir)"
 	exit 0

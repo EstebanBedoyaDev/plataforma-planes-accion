@@ -12,6 +12,7 @@ chmod 600 "$ENV_FILE"
 # Escribe KEY=valor solo si la línea existe vacía. El valor viaja por el entorno de awk, no por sus argumentos.
 set_if_empty() {
 	local key="$1" value="$2" tmp
+	[ -n "$value" ] || die "$key: valor vacío, no se escribe nada"
 	if grep -qE "^$key=$" "$ENV_FILE"; then
 		tmp="$(mktemp "$INFRA_DIR/.env.prod.XXXXXX")"
 		K="$key" V="$value" awk 'BEGIN { k = ENVIRON["K"]; v = ENVIRON["V"] }
@@ -24,15 +25,22 @@ set_if_empty() {
 	fi
 }
 
-set_if_empty SECRET_KEY "$(random_alnum 64)"
-set_if_empty MYSQL_PASSWORD "$(random_alnum 32)"
-set_if_empty MYSQL_ROOT_PASSWORD "$(random_alnum 32)"
+# Asignar antes de llamar: un `$(…)` como argumento no detendría el script si random_alnum falla
+secret="$(random_alnum 64)"
+set_if_empty SECRET_KEY "$secret"
+secret="$(random_alnum 32)"
+set_if_empty MYSQL_PASSWORD "$secret"
+secret="$(random_alnum 32)"
+set_if_empty MYSQL_ROOT_PASSWORD "$secret"
+unset secret
 
 # DATABASE_URL a partir de las credenciales de MySQL del mismo archivo (red interna, contenedor "mysql")
 if grep -qE '^DATABASE_URL=$' "$ENV_FILE"; then
 	user="$(env_get MYSQL_USER)"
 	db="$(env_get MYSQL_DATABASE)"
 	pass="$(env_get MYSQL_PASSWORD)"
+	[ -n "$user" ] && [ -n "$db" ] && [ -n "$pass" ] ||
+		die "DATABASE_URL: faltan MYSQL_USER, MYSQL_DATABASE o MYSQL_PASSWORD en $ENV_FILE"
 	set_if_empty DATABASE_URL "mysql+pymysql://$user:$pass@mysql:3306/$db?charset=utf8mb4"
 	unset pass
 else
