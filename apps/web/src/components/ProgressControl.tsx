@@ -8,7 +8,7 @@ export function ProgressBar({ value }: { value: number | null }) {
   if (value === null) return <Text size="sm" c="dimmed">—</Text>
   return (
     <Group gap="xs" wrap="nowrap" miw={110}>
-      <Progress value={value} flex={1} aria-label={`Avance ${value} %`} />
+      <Progress value={value} flex={1} color="verde.7" aria-label={`Avance ${value} %`} />
       <Text size="sm">{value} %</Text>
     </Group>
   )

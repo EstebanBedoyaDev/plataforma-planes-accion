@@ -21,7 +21,7 @@ export function InvitationLink({ invitation, nombre }: { invitation: Invitation;
         />
         <CopyButton value={invitation.enlace_invitacion}>
           {({ copied, copy }) => (
-            <Button color={copied ? 'teal' : 'verde'} onClick={copy} style={{ flexShrink: 0 }}>
+            <Button color={copied ? 'teal' : undefined} onClick={copy} style={{ flexShrink: 0 }}>
               {copied ? 'Copiado' : 'Copiar'}
             </Button>
           )}

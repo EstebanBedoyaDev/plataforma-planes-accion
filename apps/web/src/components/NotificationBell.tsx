@@ -54,7 +54,7 @@ function Row({
     <UnstyledButton
       onClick={() => onOpen(item)}
       p="xs"
-      style={{ borderRadius: 4, background: item.leido ? undefined : 'var(--mantine-color-verde-0)' }}
+      style={{ borderRadius: 4, background: item.leido ? undefined : 'var(--mantine-color-azul-0)' }}
       aria-label={`${notificationTitle(item)}${item.leido ? '' : ' (no leído)'}`}
     >
       <Group justify="space-between" wrap="nowrap" gap="xs" align="flex-start">

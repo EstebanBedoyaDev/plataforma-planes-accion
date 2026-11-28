@@ -35,7 +35,7 @@
 }
 
 .row:focus-visible {
-  outline: 2px solid var(--mantine-color-verde-7);
+  outline: 2px solid var(--mantine-color-azul-7);
   outline-offset: -2px;
 }
 

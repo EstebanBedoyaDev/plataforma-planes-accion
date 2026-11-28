@@ -61,7 +61,7 @@ import {
 } from '../labels'
 import { NO_BASE } from './IndicatorCards'
 
-const DONE = '#1e5b45' // verde principal: completadas
+const DONE = '#1e5b45' // verde con significado: completadas (no es el color de marca)
 const PENDING = '#adb5bd' // neutro: lo que falta (con etiqueta y tabla, nunca solo el color)
 const PLANNED = '#1c7ed6'
 
@@ -211,13 +211,13 @@ function CountdownCard({ c, label }: { c: Countdown | null; label: string }) {
       </Card>
     )
   }
-  const color = c.urgente ? 'red.8' : 'verde.7'
+  const color = c.urgente ? 'red.8' : 'azul.7'
   return (
     <Card
       withBorder
       padding="md"
       radius="md"
-      style={{ borderColor: `var(--mantine-color-${c.urgente ? 'red-6' : 'verde-3'})`, borderWidth: 2 }}
+      style={{ borderColor: `var(--mantine-color-${c.urgente ? 'red-6' : 'azul-3'})`, borderWidth: 2 }}
     >
       <Text size="xs" c="dimmed" fw={500} tt="uppercase">
         {label}
@@ -246,7 +246,7 @@ function CountdownCard({ c, label }: { c: Countdown | null; label: string }) {
           <Progress
             value={c.transcurrido * 100}
             size="sm"
-            color={c.urgente ? 'red.7' : 'verde.7'}
+            color={c.urgente ? 'red.7' : 'azul.7'}
             aria-label={`Tiempo transcurrido del plan: ${dayOfPlanText(c)} (${formatPct(c.transcurrido)})`}
           />
           {c.inicio && (
