@@ -27,7 +27,7 @@ from app.security import burn_password_check, hash_password, verify_password
 from app.services import audit
 from app.services.errors import Invalid
 from app.services.invitations import validate_password
-from app.services.sessions import revoke_all_sessions, start_session
+from app.services.sessions import is_valid, revoke_all_sessions, start_session
 
 MYSQL_LOCK_ERRORS = {1205, 1213}  # lock wait timeout, deadlock
 # Espera máxima por el cerrojo (MySQL usa 50 s): cada petición en cola ocupa una conexión del pool, así una ráfaga
@@ -212,6 +212,12 @@ def authenticate(
 
 
 WRONG_CURRENT_PASSWORD = "La contraseña actual no es correcta"
+
+
+class SessionGone(Exception):
+    """La sesión o el usuario dejaron de valer mientras se cambiaba la contraseña: 401 sin escribir nada."""
+
+
 SAME_PASSWORD = "La nueva contraseña debe ser distinta de la actual"
 
 
@@ -251,7 +257,9 @@ def change_own_password(
         db.commit()
         raise TooManyAttempts
 
-    user = db.scalar(select(User).where(User.id == user_id).with_for_update().execution_options(populate_existing=True))
+    # Verificación y hash nuevo SIN bloquear la fila del usuario (dos argon2 lentos), como `authenticate`; el
+    # cerrojo de login_locks ya serializa los intentos de este correo + IP.
+    user = db.scalar(select(User).where(User.id == user_id).execution_options(populate_existing=True))
     if user is None or user.password_hash is None or not verify_password(current, user.password_hash):
         attempt = _record_attempt(db, email, ip, "fallido", now)
         audit.record(
@@ -267,9 +275,19 @@ def change_own_password(
     if new == current:
         db.rollback()
         raise Invalid(SAME_PASSWORD)
+    verified_hash = user.password_hash
+    new_hash = hash_password(new)
+
+    # Ahora sí, con bloqueo: si entre current_user y aquí cambió la contraseña, se desactivó o se cerró esta sesión,
+    # no se escribe nada (401). Serializa con `_still_valid` de un login en curso y con `users.reset_password`.
+    row = db.execute(select(User.password_hash, User.active).where(User.id == user_id).with_for_update()).one_or_none()
+    this_session = db.scalar(select(UserSession).where(UserSession.id == session_id).with_for_update())
+    if row is None or row.password_hash != verified_hash or not row.active or not is_valid(this_session, user_id, now):
+        db.rollback()
+        raise SessionGone
 
     _record_attempt(db, email, ip, "ok", now)  # como un login correcto: reinicia el conteo de ese correo + IP
-    user.password_hash = hash_password(new)
+    user.password_hash = new_hash
     audit.record(
         db, entity="user", entity_id=user.id, event="password_change", user_id=user.id, diff={"origen": "propio"}
     )

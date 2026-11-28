@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from app.client_ip import resolve_client_ip
 from app.config import get_settings
 from app.db import get_db
-from app.deps import current_user, optional_session
+from app.deps import SESSION_INVALID, current_user, optional_session
 from app.domain import permissions as p
 from app.domain.permissions import DeptRole, GlobalRole
 from app.models import User, UserSession
@@ -125,7 +125,8 @@ def change_password(
 ) -> None:
     """«Cambiar mi contraseña»: pide la actual (mismo cerrojo y conteo que el login), conserva esta sesión y cierra
     las demás."""
-    assert session is not None  # current_user ya exigió una sesión válida (misma dependencia, en caché)
+    if session is None:  # no pasa (current_user ya exigió una sesión válida), pero nunca un 500
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, SESSION_INVALID)
     try:
         auth_service.change_own_password(
             db,
@@ -138,6 +139,8 @@ def change_password(
         )
     except auth_service.TooManyAttempts as e:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, TOO_MANY_ATTEMPTS) from e
+    except auth_service.SessionGone as e:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, SESSION_INVALID) from e
 
 
 @router.get("/me")

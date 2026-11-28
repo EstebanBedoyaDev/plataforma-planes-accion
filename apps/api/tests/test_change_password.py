@@ -98,3 +98,76 @@ def test_invalid_new_password(db, person, login_as, nueva, detail):
 
 def test_requires_a_session(db, person):
     assert _change(TestClient(app)).status_code == 401
+
+
+# ---------- mismo contador que el login (reglas-negocio §8) ----------
+
+
+def test_failed_logins_then_failed_changes_reach_the_lock(db, person, login_as):
+    client = login_as(person)
+    for _ in range(3):
+        assert _login("no-es-la-actual-000").status_code == 401
+    for _ in range(2):
+        assert _change(client, actual="no-es-la-actual-000").status_code == 422
+    assert _change(client).status_code == 429
+    assert _login(OLD).status_code == 429  # y el login también: es el mismo contador
+
+
+def test_failed_changes_then_failed_logins_reach_the_lock(db, person, login_as):
+    client = login_as(person)
+    for _ in range(3):
+        assert _change(client, actual="no-es-la-actual-000").status_code == 422
+    for _ in range(2):
+        assert _login("no-es-la-actual-000").status_code == 401
+    assert _login(OLD).status_code == 429
+    assert _change(client).status_code == 429
+
+
+def test_a_successful_change_resets_the_counter_like_a_login(db, person, login_as):
+    client = login_as(person)
+    for _ in range(4):
+        assert _change(client, actual="no-es-la-actual-000").status_code == 422
+    assert _change(client).status_code == 204
+    for _ in range(4):
+        assert _login("no-es-la-actual-000").status_code == 401  # no 429: el cambio correcto reinició el conteo
+    assert _login(NEW).status_code == 200
+
+
+# ---------- carrera: el usuario o la sesión dejan de valer antes del cerrojo ----------
+
+
+def _service_change(db, person, session_id: str):
+    from app.services import auth as auth_service
+
+    auth_service.change_own_password(
+        db, user_id=person.id, email=person.email, session_id=session_id, current=OLD, new=NEW, ip="10.0.0.9"
+    )
+
+
+def test_deactivated_meanwhile_does_not_change_anything(db, person):
+    from app.config import utcnow
+    from app.services import auth as auth_service
+    from app.services.sessions import start_session
+
+    session = start_session(db, person, utcnow())
+    person.active = False  # users.deactivate confirmó entre current_user y el cerrojo
+    db.commit()
+    with pytest.raises(auth_service.SessionGone):
+        _service_change(db, person, session.id)
+    db.expire_all()
+    assert verify_password(OLD, db.get(User, person.id).password_hash)
+    assert not list(db.scalars(select(AuditLog).where(AuditLog.event == "password_change")))
+
+
+def test_session_revoked_meanwhile_does_not_change_anything(db, person):
+    from app.config import utcnow
+    from app.services import auth as auth_service
+    from app.services.sessions import start_session
+
+    session = start_session(db, person, utcnow())
+    session.revoked_at = utcnow()  # otro dispositivo cambió la contraseña o la sesión se cerró
+    db.commit()
+    with pytest.raises(auth_service.SessionGone):
+        _service_change(db, person, session.id)
+    db.expire_all()
+    assert verify_password(OLD, db.get(User, person.id).password_hash)

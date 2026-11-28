@@ -342,7 +342,7 @@ export function UsersPage() {
             </Text>
             <Textarea
               label="Motivo"
-              description="Queda en el historial"
+              description="Queda en el historial. No escribas datos personales (salud, licencias…)."
               required
               autosize
               minRows={2}
