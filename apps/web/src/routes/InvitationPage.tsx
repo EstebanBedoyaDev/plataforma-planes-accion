@@ -1,10 +1,11 @@
-import { Alert, Anchor, Button, Center, Paper, PasswordInput, Stack, Text, Title } from '@mantine/core'
+import { Alert, Anchor, Button, Center, Paper, PasswordInput, Stack, Text } from '@mantine/core'
 import { useMutation } from '@tanstack/react-query'
 import { type FormEvent, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 
 import { api } from '../api'
 import { fieldErrors } from '../fieldErrors'
+import { BrandTitle } from '../components/BrandTitle'
 
 const MIN_PASSWORD = 12
 
@@ -52,9 +53,7 @@ export function InvitationPage() {
       <Paper withBorder shadow="xs" p={{ base: 'lg', sm: 'xl' }} w="100%" maw={420}>
         <Stack gap="md">
           <div>
-            <Title order={1} size="h3" c="verde.7">
-              Planes de Acción
-            </Title>
+            <BrandTitle />
             <Text size="sm" c="dimmed">
               Crea tu contraseña para activar tu cuenta
             </Text>
