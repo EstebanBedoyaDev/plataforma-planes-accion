@@ -53,6 +53,11 @@ Detalle en `docs/reglas-negocio.md` §2.1 y §2.4 (v0.7).
 3. **Tipos de archivo:** fotos del teléfono, Word y Excel confirmados; el código no cambia (JPG, PNG, PDF, `.docx`,
    `.xlsx`). HEIC, `.doc`/`.xls` y Office con contraseña siguen rechazados (verificación del piloto).
 
+### Decisiones del cliente (2026-11-27) — marca
+- La app se llama **"Agroaceite en Acción"** y el diseño usa los colores del cliente: azul `#001A71` y blanco
+  (logos en `apps/web/public/`). Es solo un cambio visual: los colores con significado no cambian. El repo y el
+  código conservan sus nombres. El asunto de los correos pasa a "Agroaceite en Acción: N avisos nuevos".
+
 ### Decisiones del cliente (2026-11-24 y 2026-11-25) — fase 8
 Detalle en `docs/reglas-negocio.md` v0.9.
 1. **El jefe puede ser responsable de sus propias acciones** (al crearlas en un plan de su departamento). Para los

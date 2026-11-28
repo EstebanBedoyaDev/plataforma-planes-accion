@@ -1,8 +1,11 @@
 # apps/web
 
 Frontend de la plataforma: Vite + React 19 + TypeScript, Mantine, TanStack Query y React Router.
-Textos en español. Estilo base: fondo `#F4F5F2`, texto `#16201B`, verde principal `#1E5B45`
-(`src/theme.ts`), fuente Public Sans (`@fontsource`, sin CDN), sin degradados.
+Textos en español. Nombre visible: **Agroaceite en Acción** (`src/brand.ts`, logos `public/logo.svg` y
+`public/logo-blanco.svg`). Estilo base (marca del cliente): fondo `#F7F7F7`, texto `#1A1D29`, azul principal `#001A71`
+(escala `azul` en `src/theme.ts`), texto atenuado en gris 7 (AA), fuente Public Sans (`@fontsource`, sin CDN), sin
+degradados. El azul es solo de diseño: los colores con significado (condición, estado, revisión, avance y cumplimiento,
+series de los gráficos) no siguen a la marca; el verde de "completada/al día/avance" es la escala `verde`, fija.
 
     npm install
     npm run dev         # o `make web` desde la raíz: http://localhost:5173 y en la red local (0.0.0.0)

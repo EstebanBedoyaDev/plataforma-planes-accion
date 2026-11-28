@@ -1,5 +1,8 @@
 # Plataforma de Planes de Acción (RSPO y otros)
 
+Nombre visible para el usuario: **Agroaceite en Acción** (marca del cliente, azul `#001A71` y blanco: `apps/web/src/brand.ts`,
+`theme.ts`, `mail_templates.APP_NAME`). El repo, el código, la API y la BD conservan sus nombres.
+
 Plataforma web que reemplaza los Excel "CRONOGRAMA DE ACTIVIDADES" de cada departamento de una planta
 extractora con certificación RSPO. Cada fila de esos Excel es un **hallazgo de auditoría con su acción
 correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de tocar dominio, permisos o importador.
@@ -122,6 +125,9 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
 - Routers delgados; lógica en `app/domain/` (puro, sin BD) y `app/services/` (con BD). Los servicios lanzan
   `app/services/errors.py` (`Forbidden`, `NotFound`, `Conflict`, `Invalid`); `app/main.py` los traduce a HTTP.
   Permisos: `actor_of(user)` (`app/services/actors.py`) → funciones de `permissions.py`.
+- Marca: el azul (`azul`, color principal del tema) es solo de diseño. Los colores con significado (condición,
+  estado, prioridad, revisión, estado del plan, alertas, avance/cumplimiento y series de gráficos) son explícitos y
+  no siguen a la marca; nunca dejar que un indicador con significado herede el color principal.
 - Todo texto visible al usuario en español. Código, nombres de variables y commits en inglés o español,
   pero consistentes dentro de cada archivo.
 - Tests primero para reglas de fechas y transiciones. Usar fechas fijas (`AS_OF = date(2026, 10, 11)`).
