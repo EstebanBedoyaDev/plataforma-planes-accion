@@ -1,0 +1,15 @@
+# Cabeceras de seguridad de todas las respuestas (se importa en el Caddyfile). Fuente única: apps/web/vite.config.ts
+# las lee de aquí para `vite preview`, así la suite e2e corre con la misma CSP que producción (y falla si la viola).
+# Una cabecera por línea, con el valor entre comillas dobles.
+header {
+	# 365 días. Sin includeSubDomains ni preload: duckdns.org es un dominio compartido.
+	Strict-Transport-Security "max-age=31536000"
+	X-Content-Type-Options "nosniff"
+	X-Frame-Options "DENY"
+	Referrer-Policy "same-origin"
+	# Mantine inyecta <style> y estilos en línea: style-src necesita 'unsafe-inline'. Scripts solo propios.
+	Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+	Permissions-Policy "camera=(), microphone=(), geolocation=()"
+	-Server
+	-Via
+}
