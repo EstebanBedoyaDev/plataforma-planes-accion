@@ -11,7 +11,8 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
 - `apps/api`: Python 3.12+, FastAPI, SQLAlchemy 2.0, Alembic, MySQL 8, openpyxl, pytest.
 - `apps/web`: React + Vite + TypeScript, TanStack Query, React Router, Mantine, FullCalendar (núcleo MIT).
   Gantt propio con CSS grid (planes de ~20-25 filas). NO usar plugins premium de FullCalendar ni dhtmlx < v10.
-- `infra/`: docker-compose (mysql, mailpit). Job diario de alertas como proceso aparte (cron), no dentro de uvicorn.
+- `infra/`: docker-compose de desarrollo (mysql, mailpit) y de producción (`docker-compose.prod.yml`: mysql, api y
+  caddy; ver `docs/despliegue.md`). Job de alertas como proceso aparte (cron del host), no dentro de uvicorn.
 
 ## Comandos
 - `make test`: pytest del backend (incluye pruebas con los Excel reales si existen en `tests/fixtures/real/`)
@@ -36,6 +37,17 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
 - `make alerts`: job de avisos a mano (en producción, cron cada 15 min: `python -m app.cli.alerts`). Solo en desarrollo:
   `make alerts ARGS="--fecha 2026-11-23 --ignorar-hora"`; `ARGS="--simular"` cuenta sin escribir ni enviar. Correos en
   Mailpit (http://localhost:8025) · `make mail-test TO=persona@example.com [EXTERNO=1]`: un correo de prueba SMTP
+
+### Producción (en el servidor, desde `/opt/planes`; guía completa en `docs/despliegue.md`)
+- `infra/compose.sh <args>`: `docker compose` de producción con `infra/.env.prod` (600, solo en el servidor) y la
+  etiqueta desplegada (`/var/lib/planes/desplegado`): `ps`, `logs api`, `exec api …`
+- `infra/gen-secrets.sh`: rellena los secretos vacíos de `.env.prod` sin mostrarlos (Gmail se pega a mano)
+- `infra/deploy.sh`: pull → build (imágenes `planes-api`/`planes-web` con el commit) → respaldo → `alembic upgrade
+  head` → up → humo · `infra/rollback.sh`: imágenes del despliegue previo, sin reconstruir
+- `infra/backup.sh` (cron 08:30 UTC = 02:30 planta; 14 días en `/var/backups/planes`) · `infra/restore.sh --prueba`
+  (BD temporal, no toca producción) / `--real <carpeta>`
+- Cron del host: `infra/cron.d/planes` (avisos cada 15 min con `compose.sh exec -T api python -m app.cli.alerts`).
+  La VM está en UTC. Migraciones siempre como paso explícito; nunca seed en producción.
 
 ## Reglas de dominio que NO se negocian
 1. **Estado ≠ condición.** `actions.status` (pendiente, en_progreso, en_revision, completada, cancelada) lo cambia
@@ -101,7 +113,11 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
   (`statusCards`, `conditionCards`) en lugar de la dona; distrito/finca/categoría/área sin grupo "sin dato" y
   distrito/finca por % de avance (`progressRows`). Fase 9: pruebas de punta a punta (`e2e/`, `@playwright/test`
   versión exacta; escenarios en `e2e/tests/`, fixtures con la guardia de consola/5xx en `e2e/fixtures.ts`, entorno
-  en `e2e/env.ts`) y humo de producción (`e2e/smoke/`). `sql/schema_mysql.sql` es solo referencia.
+  en `e2e/env.ts`) y humo de producción (`e2e/smoke/`). Fase 9a: paquete de despliegue (`apps/api/Dockerfile`,
+  `infra/web.Dockerfile`, `infra/docker-compose.prod.yml`, `infra/caddy/`, scripts de `infra/`, `docs/despliegue.md`);
+  `requirements.txt` solo producción y `requirements-dev.txt` para desarrollo y CI; con `ENV=production` no hay
+  `/docs`, `/redoc` ni `/openapi.json`. Las cabeceras y la CSP viven en `infra/caddy/security-headers.caddy` y
+  `vite preview` las aplica: el e2e corre con la CSP de producción. `sql/schema_mysql.sql` es solo referencia.
 - El rol `coordinador_planta` se muestra al usuario como **"Aprobador"** (`labels.ts` y mensajes de la API); el
   código, la API y la BD conservan `coordinador_planta`. Crear acciones: `can_create_action` (coordinador de planta
   o jefe del departamento del plan); editarlas sigue en `can_edit_action`; planes e importación, `can_manage_plans`.

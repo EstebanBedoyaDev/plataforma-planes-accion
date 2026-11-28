@@ -4,7 +4,7 @@ Reemplaza los Excel de "Cronograma de actividades" por departamento (planes de a
 plataforma con condición automática, evidencias con aprobación, alertas y consolidado de planta.
 
 ## Empezar
-    cd apps/api && pip install -r requirements.txt
+    cd apps/api && pip install -r requirements-dev.txt   # producción + pruebas y lint
     cp apps/api/.env.example apps/api/.env      # ENV, DATABASE_URL, PLANT_TZ, SECRET_KEY (obligatoria)
     python -c "import secrets; print(secrets.token_urlsafe(48))"   # pega el resultado en SECRET_KEY
     make up                                     # MySQL 8.4 + Mailpit (infra/docker-compose.yml)

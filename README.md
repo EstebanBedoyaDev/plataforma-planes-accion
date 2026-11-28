@@ -76,7 +76,7 @@ docs/                 business rules, Excel analysis, work plan, dev guide (Span
 Requirements: Python 3.12+, Node 20+, Docker.
 
 ```bash
-cd apps/api && pip install -r requirements.txt && cd ../..
+cd apps/api && pip install -r requirements-dev.txt && cd ../..
 cp apps/api/.env.example apps/api/.env   # set SECRET_KEY (32+ chars), DATABASE_URL, PLANT_TZ
 make up          # MySQL + Mailpit
 make migrate     # apply Alembic migrations
