@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Agroaceite en Acción">
+  <path d="M32 3C32 3 10 28.5 10 41.5a22 22 0 0 0 44 0C54 28.5 32 3 32 3z" fill="#001A71"/>
+  <path d="M19 44c6-13 17-20 28-21-4 10-12 19-28 21z" fill="#FFFFFF"/>
+  <path d="M21.5 42.5c7-7 13-11 21-15" fill="none" stroke="#001A71" stroke-width="1.6" stroke-linecap="round"/>
+  <path d="M24 50.5l5 4.5 11-11" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

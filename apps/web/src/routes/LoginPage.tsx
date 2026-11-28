@@ -1,8 +1,9 @@
-import { Alert, Button, Center, Paper, PasswordInput, Stack, Text, TextInput, Title } from '@mantine/core'
+import { Alert, Button, Center, Paper, PasswordInput, Stack, Text, TextInput } from '@mantine/core'
 import { type FormEvent, useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router'
 
 import { useLogin, useMe } from '../auth'
+import { BrandTitle } from '../components/BrandTitle'
 
 function safeRedirect(state: unknown): string {
   const from = (state as { from?: unknown } | null)?.from
@@ -38,16 +39,14 @@ export function LoginPage() {
         <form onSubmit={onSubmit} noValidate>
           <Stack gap="md">
             <div>
-              <Title order={1} size="h3" c="verde.7">
-                Planes de Acción
-              </Title>
+              <BrandTitle />
               <Text size="sm" c="dimmed">
                 Ingresa con tu correo y contraseña
               </Text>
             </div>
 
             {notice && !login.isError && (
-              <Alert color="verde" variant="light">
+              <Alert variant="light">
                 {notice}
               </Alert>
             )}

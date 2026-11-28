@@ -110,7 +110,7 @@ export function UsersPage() {
           </Button>
         )}
         {(u.activo ? u.desactivable : u.gestionable) && (
-          <Button size="xs" variant="subtle" color={u.activo ? 'red' : 'verde'} onClick={() => setConfirming(u)}>
+          <Button size="xs" variant="subtle" color={u.activo ? 'red' : undefined} onClick={() => setConfirming(u)}>
             {u.activo ? 'Desactivar' : 'Reactivar'}
           </Button>
         )}
@@ -266,7 +266,7 @@ export function UsersPage() {
                 Cancelar
               </Button>
               <Button
-                color={confirming.activo ? 'red' : 'verde'}
+                color={confirming.activo ? 'red' : undefined}
                 loading={setActive.isPending}
                 onClick={() =>
                   setActive.mutate({ id: confirming.id, activo: !confirming.activo }, { onSuccess: closeConfirm })

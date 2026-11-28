@@ -116,7 +116,7 @@ function ProgressCell({ action }: { action: Action }) {
   const expected = formatPct(action.avance_esperado)
   return (
     <Stack gap={2} miw={140}>
-      {real !== null && <Progress value={real} aria-label={`Avance ${real} %, esperado ${expected}`} />}
+      {real !== null && <Progress value={real} color="verde.7" aria-label={`Avance ${real} %, esperado ${expected}`} />}
       <Text size="sm" style={{ whiteSpace: 'nowrap' }}>
         {real === null ? '—' : `${real} %`}{' '}
         <Text span size="xs" c="dimmed">

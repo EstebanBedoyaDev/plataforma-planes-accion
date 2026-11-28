@@ -5,12 +5,12 @@
   background: var(--mantine-color-white);
   border: 1px solid var(--mantine-color-gray-3);
   border-radius: var(--mantine-radius-md);
-  --fc-button-bg-color: var(--mantine-color-verde-7);
-  --fc-button-border-color: var(--mantine-color-verde-7);
-  --fc-button-hover-bg-color: var(--mantine-color-verde-8);
-  --fc-button-hover-border-color: var(--mantine-color-verde-8);
-  --fc-button-active-bg-color: var(--mantine-color-verde-9);
-  --fc-button-active-border-color: var(--mantine-color-verde-9);
+  --fc-button-bg-color: var(--mantine-color-azul-7);
+  --fc-button-border-color: var(--mantine-color-azul-7);
+  --fc-button-hover-bg-color: var(--mantine-color-azul-8);
+  --fc-button-hover-border-color: var(--mantine-color-azul-8);
+  --fc-button-active-bg-color: var(--mantine-color-azul-9);
+  --fc-button-active-border-color: var(--mantine-color-azul-9);
   --fc-today-bg-color: var(--mantine-color-yellow-0);
 }
 

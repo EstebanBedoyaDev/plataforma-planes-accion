@@ -22,7 +22,7 @@ DEV_STORAGE_DIR = API_DIR / "storage"
 # Solo para desarrollo: coincide con infra/docker-compose.yml. En producción DATABASE_URL es obligatorio.
 DEV_DATABASE_URL = "mysql+pymysql://planes:planes_dev@localhost:3306/planes?charset=utf8mb4"
 DEV_PUBLIC_URL = "http://localhost:5173"  # Vite (make web); en producción PUBLIC_URL es obligatorio
-DEV_MAIL_FROM = "Planes de acción <avisos@example.com>"
+DEV_MAIL_FROM = "Agroaceite en Acción <avisos@example.com>"
 # Con ENV=production estos valores de correo deben venir explícitos (variables o .env), no por defecto.
 PRODUCTION_SMTP_FIELDS = ("smtp_host", "smtp_port", "smtp_security", "mail_from")
 MIN_SECRET_KEY_LEN = 32
@@ -103,7 +103,7 @@ class Settings(BaseSettings):
     def _valid_from(cls, v: str) -> str:
         v = v.strip()
         if "@" not in v or "\r" in v or "\n" in v:
-            raise ValueError("MAIL_FROM no válido (p. ej. Planes de acción <avisos@example.com>)")
+            raise ValueError("MAIL_FROM no válido (p. ej. Agroaceite en Acción <avisos@example.com>)")
         return v
 
     @field_validator("public_url")

@@ -29,7 +29,9 @@ export function ComplianceSummary({ ind, size = 'lg' }: { ind: Indicators; size?
       <Progress
         value={value * 100}
         size="lg"
-        // Color neutro: el cliente aún no fija umbrales de semáforo para este indicador
+        // Verde con significado (cumplimiento), fijo: no sigue al color de marca. Sin semáforo: el cliente aún no fija
+        // umbrales para este indicador
+        color="verde.7"
         aria-label={`Cumplimiento a la fecha ${formatPct(value)}`}
       />
     </Stack>

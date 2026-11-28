@@ -135,7 +135,7 @@ export function DepartmentsPage() {
       <Button size="xs" variant="light" onClick={() => setEditing(d)}>
         Editar
       </Button>
-      <Button size="xs" variant="subtle" color={d.activo ? 'red' : 'verde'} onClick={() => setConfirming(d)}>
+      <Button size="xs" variant="subtle" color={d.activo ? 'red' : undefined} onClick={() => setConfirming(d)}>
         {d.activo ? 'Desactivar' : 'Reactivar'}
       </Button>
     </Group>
@@ -240,7 +240,7 @@ export function DepartmentsPage() {
                 Cancelar
               </Button>
               <Button
-                color={confirming.activo ? 'red' : 'verde'}
+                color={confirming.activo ? 'red' : undefined}
                 loading={toggle.isPending}
                 onClick={() =>
                   toggle.mutate({ id: confirming.id, activo: !confirming.activo }, { onSuccess: closeConfirm })

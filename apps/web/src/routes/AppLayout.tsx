@@ -3,6 +3,7 @@ import { useDisclosure } from '@mantine/hooks'
 import { Link, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router'
 
 import { type Me, useLogout } from '../auth'
+import { APP_NAME, LOGO_WHITE } from '../brand'
 import { NotificationBell } from '../components/NotificationBell'
 
 interface MenuItem {
@@ -38,9 +39,9 @@ export function AppLayout() {
       navbar={{ width: 220, breakpoint: 'sm', collapsed: { mobile: !opened } }}
       padding="md"
     >
-      <AppShell.Header bg="verde.7" c="white" withBorder={false}>
+      <AppShell.Header bg="azul.7" c="white" withBorder={false}>
         <Group h="100%" px="md" justify="space-between" wrap="nowrap" gap="sm">
-          <Group gap="sm" wrap="nowrap">
+          <Group gap="sm" wrap="nowrap" miw={0}>
             <Burger
               opened={opened}
               onClick={toggle}
@@ -49,9 +50,12 @@ export function AppLayout() {
               color="white"
               aria-label={opened ? 'Cerrar menú' : 'Abrir menú'}
             />
-            <Text fw={700} size="md" style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
-              Planes de Acción
-            </Text>
+            <Group gap={8} wrap="nowrap" miw={0}>
+              <img src={LOGO_WHITE} alt="" width={28} height={28} style={{ flexShrink: 0 }} />
+              <Text fw={700} size="md" truncate="end" miw={0}>
+                {APP_NAME}
+              </Text>
+            </Group>
           </Group>
           <Group gap="sm" wrap="nowrap" miw={0}>
             <NotificationBell />
@@ -60,7 +64,7 @@ export function AppLayout() {
             </Text>
             <Button
               variant="white"
-              color="verde.7"
+              color="azul.7"
               size="xs"
               style={{ flexShrink: 0 }}
               loading={logout.isPending}

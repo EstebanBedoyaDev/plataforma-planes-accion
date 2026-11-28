@@ -58,7 +58,7 @@ def _parts(msg) -> tuple[str, str]:
 def test_digest_has_plain_text_and_html_with_minimal_content():
     msg = render_digest(Digest(lines=[_line()]), sender=SENDER, to=TO)
     text, html = _parts(msg)
-    assert msg["Subject"] == "Planes de acción: 1 aviso nuevo"
+    assert msg["Subject"] == "Agroaceite en Acción: 1 aviso nuevo"
     assert msg["Auto-Submitted"] == "auto-generated"
     assert msg["To"] == TO and msg["Message-ID"].endswith("@example.com>")
     for part in (text, html):
@@ -69,8 +69,8 @@ def test_digest_has_plain_text_and_html_with_minimal_content():
 
 
 def test_subject_counts_and_never_carries_user_data():
-    assert subject(1) == "Planes de acción: 1 aviso nuevo"
-    assert subject(3) == "Planes de acción: 3 avisos nuevos"
+    assert subject(1) == "Agroaceite en Acción: 1 aviso nuevo"
+    assert subject(3) == "Agroaceite en Acción: 3 avisos nuevos"
     msg = render_digest(Digest(lines=[_line(plan_title="Plan\r\nBcc: x@example.com")]), sender=SENDER, to=TO)
     assert "\n" not in msg["Subject"] and "Bcc" not in msg["Subject"]
     assert msg["Bcc"] is None
@@ -119,7 +119,7 @@ def test_summaries_render_department_and_plant():
     )
     msg = render_digest(Digest(departments=[dept], plant=plant), sender=SENDER, to=TO)
     text, html = _parts(msg)
-    assert msg["Subject"] == "Planes de acción: 2 avisos nuevos"
+    assert msg["Subject"] == "Agroaceite en Acción: 2 avisos nuevos"
     assert "Sin acciones exigibles todavía" in text and "75 %" in text and "Total de planta" in text
     assert "Responsable Uno" in html and "Sin responsable" in html
 

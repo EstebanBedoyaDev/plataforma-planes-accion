@@ -1,5 +1,8 @@
 # Action Plan Platform
 
+Shown to users as **Agroaceite en Acción** (the client's brand: blue `#001A71` and white). The repository and the
+code keep their original names.
+
 A web platform that replaces the spreadsheets an RSPO-certified palm-oil mill uses to track its
 **audit findings and corrective actions**, one Excel "activity schedule" per department.
 
