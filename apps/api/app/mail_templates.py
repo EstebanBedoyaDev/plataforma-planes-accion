@@ -16,6 +16,9 @@ from html import escape
 from app.domain.alerts import NoticeKind
 from app.domain.condition import Condition
 
+# Nombre visible de la app (marca del cliente) en asunto, saludo y pie; el código conserva sus nombres.
+APP_NAME = "Agroaceite en Acción"
+
 CONDITION_LABEL = {
     Condition.AL_DIA: "Al día",
     Condition.POR_VENCER: "Por vencer",
@@ -41,8 +44,7 @@ KIND_TITLE = {
 }
 
 FOOTER = (
-    "Aviso automático de la Plataforma de Planes de Acción. No respondas a este correo: "
-    "entra a la plataforma para ver el detalle."
+    "Aviso automático de Agroaceite en Acción. No respondas a este correo: entra a la plataforma para ver el detalle."
 )
 
 
@@ -135,7 +137,7 @@ def more_text(hidden: int) -> str:
 
 
 def subject(n: int) -> str:
-    return "Planes de acción: 1 aviso nuevo" if n == 1 else f"Planes de acción: {n} avisos nuevos"
+    return f"{APP_NAME}: 1 aviso nuevo" if n == 1 else f"{APP_NAME}: {n} avisos nuevos"
 
 
 # ---------- texto plano ----------
@@ -168,7 +170,7 @@ def _listed_text(items: Sequence[ListedAction]) -> list[str]:
 
 
 def _text(d: Digest) -> str:
-    out = ["Hola:", "", "Estos son tus avisos nuevos de la Plataforma de Planes de Acción.", ""]
+    out = ["Hola:", "", "Estos son tus avisos nuevos de Agroaceite en Acción.", ""]
     if d.lines:
         out.append("ACCIONES")
         for x in d.lines[:MAX_LISTED]:
@@ -243,7 +245,7 @@ def _listed_html(title: str, items: Sequence[ListedAction]) -> str:
 
 
 def _html(d: Digest) -> str:
-    out = ["<p>Hola:</p><p>Estos son tus avisos nuevos de la Plataforma de Planes de Acción.</p>"]
+    out = ["<p>Hola:</p><p>Estos son tus avisos nuevos de Agroaceite en Acción.</p>"]
     if d.lines:
         more = f"<p>… {escape(more_text(len(d.lines) - MAX_LISTED))}</p>" if len(d.lines) > MAX_LISTED else ""
         out.append("<h3>Acciones</h3><ul>" + "".join(_line_html(x) for x in d.lines[:MAX_LISTED]) + "</ul>" + more)
@@ -299,9 +301,9 @@ def render_digest(d: Digest, *, sender: str, to: str) -> EmailMessage:
 def render_test(*, sender: str, to: str) -> EmailMessage:
     """Correo de prueba de `make mail-test`: sin ningún dato de la plataforma."""
     msg = EmailMessage()
-    _headers(msg, sender=sender, to=to, subject_text="Planes de acción: correo de prueba")
+    _headers(msg, sender=sender, to=to, subject_text=f"{APP_NAME}: correo de prueba")
     text = (
-        "Este es un correo de prueba de la configuración SMTP de la Plataforma de Planes de Acción.\n"
+        "Este es un correo de prueba de la configuración SMTP de Agroaceite en Acción.\n"
         "Si lo recibiste, el servidor, el puerto, la seguridad y la contraseña son correctos.\n"
     )
     msg.set_content(text)

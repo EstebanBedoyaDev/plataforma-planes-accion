@@ -117,7 +117,7 @@ def test_generates_deadline_notices_and_sends_one_email_per_person(db, org, smtp
     assert sorted(smtp.to()) == sorted([org["resp"].email, org["resp2"].email])
     assert all(n.email_status == "enviado" and n.for_date == SUNDAY for n in _notes(db))
     resp_mail = next(m for m in smtp.messages if m["To"] == org["resp"].email)
-    assert resp_mail["Subject"] == "Planes de acción: 2 avisos nuevos"
+    assert resp_mail["Subject"] == "Agroaceite en Acción: 2 avisos nuevos"
 
 
 def test_running_twice_gives_the_same_notices_and_emails(db, org, smtp):
