@@ -117,7 +117,11 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
   `infra/web.Dockerfile`, `infra/docker-compose.prod.yml`, `infra/caddy/`, scripts de `infra/`, `docs/despliegue.md`);
   `requirements.txt` solo producción y `requirements-dev.txt` para desarrollo y CI; con `ENV=production` no hay
   `/docs`, `/redoc` ni `/openapi.json`. Las cabeceras y la CSP viven en `infra/caddy/security-headers.caddy` y
-  `vite preview` las aplica: el e2e corre con la CSP de producción. `sql/schema_mysql.sql` es solo referencia.
+  `vite preview` las aplica: el e2e corre con la CSP de producción. Contraseñas: «Cambiar mi contraseña»
+  (`POST /auth/contrasena`, `auth.change_own_password`: mismo cerrojo y conteo que el login, conserva la sesión actual
+  con `revoke_all_sessions(except_session_id=…)`; web `/mi-cuenta`) y «Restablecer contraseña» desde Usuarios
+  (`POST /users/{id}/restablecer-contrasena`, `users.reset_password`, `permissions.can_reset_password`: hash nulo,
+  sesiones revocadas y enlace de invitación nuevo; motivo en `audit_log`). `sql/schema_mysql.sql` es solo referencia.
 - El rol `coordinador_planta` se muestra al usuario como **"Aprobador"** (`labels.ts` y mensajes de la API); el
   código, la API y la BD conservan `coordinador_planta`. Crear acciones: `can_create_action` (coordinador de planta
   o jefe del departamento del plan); editarlas sigue en `can_edit_action`; planes e importación, `can_manage_plans`.

@@ -1,12 +1,13 @@
 # Reglas de negocio
 
-Estado: **v0.10** (v0.2: decisiones de la reunión con el cliente; v0.3: decisiones de diseño que cierran los
+Estado: **v0.11** (v0.2: decisiones de la reunión con el cliente; v0.3: decisiones de diseño que cierran los
 pendientes de v0.2; ambas registradas el 2026-10-15; v0.4: el cliente decide quién crea acciones y el nombre
 visible "Aprobador", 2026-11-10; v0.5: umbral de "por vencer" e indicadores, 2026-11-11; v0.6: evidencias y archivo original, 2026-11-15; v0.7: gerencia abre las evidencias, conservación y tipos confirmados por el
 cliente, y vistas de solo lectura de la fase 6 (§10), 2026-11-16; v0.8: avisos por correo y en la app (§5), 2026-11-19; v0.9: el jefe puede ser responsable de sus acciones, campos
 distrito/finca/categoría, fecha de finalización del plan, tableros y formato de Infraestructura del importador,
 2026-11-24/25; v0.10: ajustes del tablero pedidos por el cliente — tarjetas por estado y condición, área y filtro
-"Área", desgloses solo con datos, 2026-11-26). El proyecto se organiza
+"Área", desgloses solo con datos, 2026-11-26; v0.11: cambiar la propia contraseña y restablecer la de otra persona
+(§8), 2026-11-28). El proyecto se organiza
 en **9 fases** (fase 9 = exportar, despliegue, datos reales y piloto) (fase N = antiguo sprint N−1; las referencias "S1"… de este documento son históricas). Los puntos marcados ❓ siguen abiertos; los marcados
 **PENDIENTE** los debe decidir el cliente: no se implementa una solución propia (como mucho, la propuesta por
 defecto o el valor provisional que se indique). La numeración de secciones se conserva porque el código cita `§8`.
@@ -490,6 +491,27 @@ evidencia. No se usa en los planes actuales (son planes de cierre de hallazgos, 
 - Todo cambio de rol global, membresía o estado activo deja diff en `audit_log` y revoca todas las sesiones del
   usuario en la misma transacción (motivos `cambio_rol`, `cambio_departamentos`, `desactivacion`,
   `reactivacion`; al aceptar una invitación, `invitacion`).
+- **Cambiar mi contraseña** (cualquier usuario con sesión, en *Mi cuenta*; v0.11):
+  - pide la contraseña actual y la nueva (12+ caracteres, distinta de la actual);
+  - la actual se comprueba con **el mismo cerrojo y conteo que el login** (`login_locks`, `login_attempts`): un
+    fallo es un intento `fallido` de ese correo + IP y al quinto responde 429, así que una sesión robada no sirve
+    para adivinar la contraseña;
+  - conserva la sesión desde la que se cambia y revoca **todas las demás** (motivo `cambio_contrasena_propio`);
+  - auditoría: `password_change` con `{"origen": "propio"}`, `sessions_revoked`, y `login_failed` (motivo
+    `contrasena_actual`) por cada fallo.
+- **Restablecer la contraseña de otra persona** (Usuarios; v0.11): para quien olvidó la suya.
+  - **Quién:** quien puede gestionar a esa persona (`can_reset_password` = `can_manage_user`, nunca uno mismo). El
+    admin, a cualquiera; el aprobador, solo a usuarios sin rol global.
+  - **No se puede:** sobre uno mismo (se usa *Cambiar mi contraseña*), sobre una persona inactiva (primero se
+    reactiva) ni sobre quien aún no tiene contraseña (se usa *Reemitir invitación*).
+  - **Efectos, en una transacción:**
+    - borra el hash;
+    - revoca todas sus sesiones (motivo `restablecer_contrasena`);
+    - emite un **enlace de invitación nuevo** de un solo uso que vence en 72 h, por el mismo flujo `/invitacion`;
+      los enlaces anteriores quedan revocados;
+    - deja en `audit_log` el evento `password_reset` con el **motivo obligatorio** (`comentario`).
+  - El enlace se muestra una vez a quien restablece; nunca va a `audit_log`. Hasta que la persona cree la nueva, su
+    login falla con el error genérico de siempre.
 - **Pendiente (fase 9, despliegue):** job programado que purgue `login_attempts` con más de 90 días (guarda
   correo e IP, datos personales), `user_sessions` vencidas o revocadas y `login_locks` sin uso en la ventana.
 
