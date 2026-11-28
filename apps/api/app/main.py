@@ -45,7 +45,9 @@ def log_deployment_warnings() -> None:
 get_settings()  # valida la configuración al arrancar (SECRET_KEY siempre; ENV=production exige DATABASE_URL)
 log_deployment_warnings()
 
-app = FastAPI(title="Plataforma de Planes de Acción", version="0.1.0")
+# En producción no se publica la documentación interactiva (/docs, /redoc, /openapi.json): describe toda la API.
+_DOCS = {} if get_settings().env != "production" else {"docs_url": None, "redoc_url": None, "openapi_url": None}
+app = FastAPI(title="Plataforma de Planes de Acción", version="0.1.0", **_DOCS)
 
 
 # Tope del cuerpo de toda petición, por `Content-Length` y antes de recibirlo (FastAPI procesa el multipart antes de
