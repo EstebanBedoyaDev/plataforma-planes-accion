@@ -118,7 +118,12 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
   distrito/finca por % de avance (`progressRows`). Cumplimiento directo (2026-11-28): `config.evidences_enabled()`,
   `workflow.is_mark_done`, `actions.completion_note`, `pide_cumplimiento` en `transiciones_disponibles`,
   `funciones.evidencias` en `/auth/me` (web: `useEvidencesEnabled`, `src/completion.ts`,
-  `components/CompleteActionModal.tsx`); tests del flujo con evidencias con la fixture `evidences_on`. Fase 9: pruebas de punta a punta (`e2e/`, `@playwright/test`
+  `components/CompleteActionModal.tsx`); tests del flujo con evidencias con la fixture `evidences_on`. Rediseño
+  (2026-11-29): `departments.kind` (API `tipo`, admin) y `GET /tablero?tipo=`; rutas `/indicadores/areas` e
+  `/indicadores/infraestructura`; `permisos.ver_tablero_*`; `CountdownOut.fin`/`plan`; componentes reutilizables
+  `KpiCard`, `NavCard`, `PlanCard`, `CountdownCard`, `CountdownCircles` (el tic de 1 s solo ahí) con
+  `cards.module.css`; lógica pura en `src/home.ts` y `src/countdown.ts`; íconos `@tabler/icons-react` y fuentes
+  `@fontsource/inter`/`public-sans` (versión exacta); `users.get_user` oculta cuentas admin a quien no es admin. Fase 9: pruebas de punta a punta (`e2e/`, `@playwright/test`
   versión exacta; escenarios en `e2e/tests/`, fixtures con la guardia de consola/5xx en `e2e/fixtures.ts`, entorno
   en `e2e/env.ts`) y humo de producción (`e2e/smoke/`). Fase 9a: paquete de despliegue (`apps/api/Dockerfile`,
   `infra/web.Dockerfile`, `infra/docker-compose.prod.yml`, `infra/caddy/`, scripts de `infra/`, `docs/despliegue.md`);
