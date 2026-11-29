@@ -1,8 +1,31 @@
-/** Tableros (fase 8, 8b y rediseño 2026-11-29): «Indicadores – Áreas» sin distrito ni finca, «Indicadores –
- * Infraestructura» con ellos; tarjetas por condición Vencida · Por vencer · Cumplida; cuenta regresiva con círculos y
- * texto para el lector de pantalla; filtros en la URL. */
+/** Tableros (fase 8, 8b, rediseño y ajustes del cliente 2026-11-29): «Indicadores – Áreas» solo con el filtro Área y
+ * barras por departamento, «Indicadores – Infraestructura» con distrito, finca, categoría y prioridad; N.º de
+ * actividades y cumplimiento a la fecha (sin «Avance»); tarjetas por estado sin Total y por condición Vencida · Por
+ * vencer · Cumplida; cuenta regresiva solo con círculos; estado y condición, siempre visibles como chip. */
+import type { Page } from '@playwright/test'
+
 import { expect, planId, test } from '../fixtures.ts'
 import { PLANS } from '../helpers/users.ts'
+
+const combo = (page: Page, name: string) => page.getByRole('combobox', { name, exact: true })
+
+/** Sin «Avance», sin textos de exigibles ni de canceladas y con N.º de actividades antes del cumplimiento. */
+async function expectKpis(page: Page) {
+  const main = page.getByRole('main')
+  await expect(main.getByText('N.º de actividades', { exact: true })).toBeVisible()
+  await expect(main.getByText('Cumplimiento a la fecha', { exact: true })).toBeVisible()
+  await expect(main.getByText(/^Avance( del plan)?$/)).toHaveCount(0)
+  await expect(main).not.toContainText(/exigibles|Sin canceladas/i)
+  await expect(page.getByRole('combobox', { name: /^(Estado|Condición)$/ })).toHaveCount(0)
+  const countdown = page.getByRole('region', { name: 'Cuenta regresiva' })
+  await expect(countdown).not.toContainText(/Hasta la|Día \d+ de \d+|del tiempo/)
+}
+
+/** Valor de la tarjeta KPI «N.º de actividades». */
+async function totalActivities(page: Page): Promise<number> {
+  const label = page.getByRole('main').getByText('N.º de actividades', { exact: true })
+  return Number(await label.locator('xpath=following-sibling::*[1]').textContent())
+}
 
 test('tablero del plan de Infraestructura: tarjetas, Área, distrito y finca', async ({ apiAs, pageAs }) => {
   const plan = await planId(await apiAs('aprobador'), PLANS.inf)
@@ -10,22 +33,26 @@ test('tablero del plan de Infraestructura: tarjetas, Área, distrito y finca', a
   await page.goto(`/planes/${plan}?vista=tablero`)
   await expect(page.getByRole('heading', { name: 'Por estado' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Por condición' })).toBeVisible()
-  for (const filter of ['Área', 'Distrito', 'Finca']) {
-    await expect(page.getByRole('combobox', { name: filter, exact: true })).toBeVisible()
+  for (const filter of ['Área', 'Distrito', 'Finca', 'Categoría', 'Prioridad']) {
+    await expect(combo(page, filter)).toBeVisible()
   }
+  await expectKpis(page)
+  await expect(page.getByRole('heading', { name: 'Avance por prioridad' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Avance por distrito' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Avance por finca' })).toBeVisible()
 })
 
-test('tablero del plan de RH (áreas): sin distrito ni finca', async ({ apiAs, pageAs }) => {
+test('tablero del plan de RH (áreas): solo el filtro Área y sin «Avance por prioridad»', async ({ apiAs, pageAs }) => {
   const plan = await planId(await apiAs('aprobador'), PLANS.rh)
   const page = await pageAs('aprobador')
   await page.goto(`/planes/${plan}?vista=tablero`)
   await expect(page.getByRole('heading', { name: 'Por condición' })).toBeVisible()
-  for (const filter of ['Distrito', 'Finca', 'Categoría']) {
-    await expect(page.getByRole('combobox', { name: filter, exact: true })).toHaveCount(0)
+  for (const filter of ['Distrito', 'Finca', 'Categoría', 'Prioridad']) {
+    await expect(combo(page, filter)).toHaveCount(0)
   }
+  await expectKpis(page)
   await expect(page.getByRole('heading', { name: 'Avance por distrito' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Avance por prioridad' })).toHaveCount(0)
 })
 
 test('Indicadores – Áreas: tarjetas por condición, cuenta regresiva y sin distrito ni finca', async ({ pageAs }) => {
@@ -39,16 +66,30 @@ test('Indicadores – Áreas: tarjetas por condición, cuenta regresiva y sin di
   for (const label of ['Al día', 'Cumplida tarde', 'En revisión']) {
     await expect(cards.getByRole('button', { name: new RegExp(`^${label}:`) })).toHaveCount(0)
   }
-  await expect(page.getByRole('combobox', { name: 'Distrito', exact: true })).toHaveCount(0)
+  for (const filter of ['Distrito', 'Finca', 'Categoría', 'Prioridad']) await expect(combo(page, filter)).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Avance por distrito' })).toHaveCount(0)
-  // Por estado, como el inicio: Total = Sin empezar + En proceso + Completadas
+  await expect(page.getByRole('heading', { name: 'Avance por prioridad' })).toHaveCount(0)
+  await expectKpis(page)
+  // Por estado sin Total: Sin empezar + En proceso + Completadas = N.º de actividades (ningún número repetido)
   const states = page.getByRole('region', { name: 'Por estado' })
+  await expect(states.getByRole('button', { name: /^Total:/ })).toHaveCount(0)
   const value = async (label: string) => {
     const name = await states.getByRole('button', { name: new RegExp(`^${label}: \\d+`) }).getAttribute('aria-label')
     return Number(/: (\d+)/.exec(name ?? '')?.[1])
   }
   const parts = await Promise.all(['Sin empezar', 'En proceso', 'Completadas'].map(value))
-  expect(parts.reduce((a, b) => a + b, 0)).toBe(await value('Total'))
+  expect(parts.reduce((a, b) => a + b, 0)).toBe(await totalActivities(page))
+  // Barras por departamento (como distrito/finca y categoría de Infraestructura), con su tabla
+  await expect(page.getByRole('heading', { name: 'Avance por departamento' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Por departamento: completadas y sin completar' })).toBeVisible()
+  const bars = page.getByRole('list', { name: 'Avance por departamento' })
+  await expect(bars.getByRole('listitem').first()).toBeVisible()
+  // Clic en un departamento: filtro «Área» visible, que se quita
+  await bars.getByRole('listitem').first().click()
+  await expect(page).toHaveURL(/areas=\d+/)
+  await expect(page.getByText(/^Área: /)).toBeVisible()
+  await page.getByRole('button', { name: /^Quitar área / }).click()
+  await expect(page).not.toHaveURL(/areas=/)
   // Cuenta regresiva: círculos ocultos al lector y «Faltan N días» como texto
   const countdown = page.locator('[data-countdown-card]')
   await expect(countdown.locator('[data-countdown]')).toBeVisible()
@@ -61,18 +102,32 @@ test('Indicadores – Infraestructura: filtros y gráficas de distrito y finca',
   const page = await pageAs('aprobador')
   await page.goto('/indicadores/infraestructura')
   await expect(page.getByRole('heading', { level: 1, name: 'Indicadores – Infraestructura' })).toBeVisible()
-  for (const filter of ['Distrito', 'Finca', 'Categoría']) {
-    await expect(page.getByRole('combobox', { name: filter, exact: true })).toBeVisible()
-  }
+  for (const filter of ['Distrito', 'Finca', 'Categoría', 'Prioridad']) await expect(combo(page, filter)).toBeVisible()
+  await expectKpis(page)
   await expect(page.getByRole('heading', { name: 'Avance por distrito' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Avance por departamento' })).toHaveCount(0)
 })
 
-test('el filtro de la URL se aplica (enlace del inicio)', async ({ pageAs }) => {
+test('el filtro de estado de la URL (enlace del inicio) se ve y se quita, aunque no haya lista Estado', async ({
+  pageAs,
+}) => {
   const page = await pageAs('aprobador')
   await page.goto('/indicadores/areas?estado=completada')
   await expect(page.getByText('Filtrado por:')).toBeVisible()
   await expect(page.getByText('Estado: Completada')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Por estado' }).getByRole('button', { pressed: true })).toHaveCount(1)
   await expect(page.getByRole('heading', { name: /^Acciones del grupo elegido/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Quitar filtro Estado' }).click()
+  await expect(page.getByText('Filtrado por:')).toHaveCount(0)
+  await expect(page).not.toHaveURL(/estado=/)
+})
+
+test('en Áreas, un enlace con prioridad no deja un filtro oculto activo', async ({ pageAs }) => {
+  const page = await pageAs('aprobador')
+  await page.goto('/indicadores/areas?prioridad=alta')
+  await expect(page.getByRole('heading', { name: 'Por estado' })).toBeVisible()
+  await expect(page.getByText('Filtrado por:')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: /^Acciones del grupo elegido/ })).toHaveCount(0)
 })
 
 test('el jefe de RH no ve el tablero de Infraestructura', async ({ pageAs }) => {
