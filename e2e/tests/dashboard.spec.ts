@@ -9,13 +9,19 @@ import { PLANS } from '../helpers/users.ts'
 
 const combo = (page: Page, name: string) => page.getByRole('combobox', { name, exact: true })
 
-/** Sin «Avance», sin textos de exigibles ni de canceladas y con N.º de actividades antes del cumplimiento. */
+const kpis = (page: Page) => page.getByRole('region', { name: 'Indicadores principales' })
+
+/** Fila de KPIs: N.º de actividades y después cumplimiento, sin «Avance»; sin textos de exigibles ni de canceladas en
+ * la página (las tablas «Ver como tabla» sí tienen su columna «Avance» por grupo: no es la tarjeta). */
 async function expectKpis(page: Page) {
+  const row = kpis(page)
+  await expect(row).toBeVisible()
+  const labels = await row.locator(':scope > *').evaluateAll((els) => els.map((el) => el.firstElementChild?.textContent))
+  expect(labels).toEqual(['N.º de actividades', 'Cumplimiento a la fecha'])
   const main = page.getByRole('main')
-  await expect(main.getByText('N.º de actividades', { exact: true })).toBeVisible()
-  await expect(main.getByText('Cumplimiento a la fecha', { exact: true })).toBeVisible()
-  await expect(main.getByText(/^Avance( del plan)?$/)).toHaveCount(0)
-  await expect(main).not.toContainText(/exigibles|Sin canceladas/i)
+  await expect(main).not.toContainText(/exigibles/i)
+  // El texto de apoyo de la tarjeta Total (con mayúscula); los subtítulos «(sin canceladas)» de los gráficos siguen
+  await expect(main.getByText('Sin canceladas', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('combobox', { name: /^(Estado|Condición)$/ })).toHaveCount(0)
   const countdown = page.getByRole('region', { name: 'Cuenta regresiva' })
   await expect(countdown).not.toContainText(/Hasta la|Día \d+ de \d+|del tiempo/)
@@ -23,7 +29,7 @@ async function expectKpis(page: Page) {
 
 /** Valor de la tarjeta KPI «N.º de actividades». */
 async function totalActivities(page: Page): Promise<number> {
-  const label = page.getByRole('main').getByText('N.º de actividades', { exact: true })
+  const label = kpis(page).getByText('N.º de actividades', { exact: true })
   return Number(await label.locator('xpath=following-sibling::*[1]').textContent())
 }
 

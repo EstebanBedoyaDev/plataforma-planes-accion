@@ -176,7 +176,7 @@ function FilterBar({
 function Kpis({ s }: { s: DashboardSummary }) {
   const ind = s.indicadores
   return (
-    <SimpleGrid cols={{ base: 2 }} spacing="xs">
+    <SimpleGrid cols={{ base: 2 }} spacing="xs" component="section" aria-label="Indicadores principales">
       <KpiCard label="N.º de actividades" value={ind.total} />
       <KpiCard
         label="Cumplimiento a la fecha"
