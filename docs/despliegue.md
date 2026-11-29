@@ -455,6 +455,9 @@ echo "$(date +%F) <carpeta>" >> ~/planes-respaldos/REGISTRO.txt          # fecha
 - Con `ENV=production`, la API no publica `/docs`, `/redoc` ni `/openapi.json`.
 - Tope del cuerpo en Caddy: subidas `BODY_MAX_SIZE` (11 MiB = evidencias de 10 MiB + formulario); resto de la API 1 MiB.
   - Si subes `EVIDENCE_MAX_MB`, sube también `BODY_MAX_SIZE` y reinicia Caddy.
+- `EVIDENCIAS_HABILITADAS=false` (decisión del cliente, 2026-11-28): el Aprobador marca las acciones como cumplidas y
+  no se suben archivos. Encenderlas (`true` en `.env.prod` y `infra/compose.sh up -d`) devuelve el flujo con
+  evidencias; apagarlas no borra nada.
 - Pendiente:
   - `LOGIN_TRUSTED_NETWORKS`, cuando se conozca la IP pública de la planta (se edita en `.env.prod` y luego
     `infra/compose.sh up -d`);

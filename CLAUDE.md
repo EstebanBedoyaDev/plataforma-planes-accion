@@ -53,9 +53,13 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
 1. **Estado ≠ condición.** `actions.status` (pendiente, en_progreso, en_revision, completada, cancelada) lo cambia
    una persona. La condición (al_dia, por_vencer, vencida, en_revision, cumplida, cumplida_tarde, cancelada) se
    calcula en `app/domain/condition.py` con `today` inyectado. Nunca guardar la condición en BD.
-2. **Completada = evidencia aprobada.** El responsable sube evidencia → `en_revision`; un coordinador de planta distinto del
-   responsable aprueba → `completada`. Nadie aprueba, rechaza, cancela, reabre ni reactiva su propia acción, ni aprueba o rechaza quien subió
-   cualquier evidencia de ella. Rechazo y cancelación exigen comentario (`app/domain/workflow.py`).
+2. **Completada = la marca un Aprobador** (decisión del cliente, 2026-11-28; reglas-negocio §2.2.1). Solo un coordinador de
+   planta pasa la acción a `completada` con «Marcar cumplida» (o llevando el avance a 100 %), directo, con avance 100, fecha de
+   cumplimiento (por defecto hoy de la planta; nunca futura ni anterior al inicio del plan; cuenta para "a tiempo") y nota
+   opcional «Cómo se verificó» (máx. 500, visible como las evidencias). Jefes y responsables, avance 0–99 %. Nadie marca
+   cumplida, cancela, reabre ni reactiva su propia acción; reabrir y cancelar exigen comentario (`app/domain/workflow.py`,
+   `app/domain/completion.py`). Evidencias apagadas con `EVIDENCIAS_HABILITADAS=false` (por defecto): con `true` vuelve el
+   flujo anterior (responsable sube → `en_revision` → otro coordinador aprueba; no aprueba ni rechaza quien subió evidencia).
 3. **Fechas como `DATE`** (sin hora), en la zona horaria de la planta. Nunca usar `date.today()` dentro de la
    lógica de dominio: recibir `today` como parámetro. **Marcas de tiempo (`DateTime`: created_at, updated_at,
    audit_log.at…) siempre en UTC** (`app/db.py` fija `time_zone='+00:00'` por conexión; en Python usar `app.config.utcnow()`, nunca
@@ -111,7 +115,10 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
   `estado`/`area` y `Filters.scopes` (`GET /tablero?areas=5&areas=5:Área`, unión, solo reduce); `GET /tablero` sin
   `departamento_id` = todo lo visible (`alcance`), sin selector en la web; tarjetas "Por estado"/"Por condición"
   (`statusCards`, `conditionCards`) en lugar de la dona; distrito/finca/categoría/área sin grupo "sin dato" y
-  distrito/finca por % de avance (`progressRows`). Fase 9: pruebas de punta a punta (`e2e/`, `@playwright/test`
+  distrito/finca por % de avance (`progressRows`). Cumplimiento directo (2026-11-28): `config.evidences_enabled()`,
+  `workflow.is_mark_done`, `actions.completion_note`, `pide_cumplimiento` en `transiciones_disponibles`,
+  `funciones.evidencias` en `/auth/me` (web: `useEvidencesEnabled`, `src/completion.ts`,
+  `components/CompleteActionModal.tsx`); tests del flujo con evidencias con la fixture `evidences_on`. Fase 9: pruebas de punta a punta (`e2e/`, `@playwright/test`
   versión exacta; escenarios en `e2e/tests/`, fixtures con la guardia de consola/5xx en `e2e/fixtures.ts`, entorno
   en `e2e/env.ts`) y humo de producción (`e2e/smoke/`). Fase 9a: paquete de despliegue (`apps/api/Dockerfile`,
   `infra/web.Dockerfile`, `infra/docker-compose.prod.yml`, `infra/caddy/`, scripts de `infra/`, `docs/despliegue.md`);
