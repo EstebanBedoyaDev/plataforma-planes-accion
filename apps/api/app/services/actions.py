@@ -11,6 +11,10 @@ de las suyas. Cada cambio deja diff en audit_log. Las acciones no se borran: se 
   coordinador no edita las suyas: las gestiona otro coordinador (`can_edit_action`).
 - Acciones completadas o canceladas y las de un plan cerrado están congeladas (409).
 
+- Cumplimiento marcado por el aprobador (decisión del cliente, 2026-11-28; `EVIDENCIAS_HABILITADAS=false`, por
+  defecto): "Marcar cumplida" pasa a `completada` con `completed_at` = fecha de cumplimiento (por defecto hoy; desde
+  en revisión, la fecha de envío), `progress_pct` = 100 y la nota "Cómo se verificó" opcional. El avance manual llega
+  hasta 99 %: el 100 % solo se registra al marcarla cumplida. Sin avisos de revisión mientras estén apagadas.
 - Cambios de estado (`transition`): reglas en app/domain/workflow.py; solo en planes activos. Las transiciones no
   reservadas las hace solo el responsable actual. Fechas (§3): enviar fija `submitted_at` = hoy; aprobar fija
   `completed_at` = `submitted_at` (la demora del revisor no penaliza); rechazar, cancelar en revisión y reabrir
@@ -31,8 +35,9 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, contains_eager, joinedload
 
-from app.config import utcnow
+from app.config import evidences_enabled, utcnow
 from app.domain import permissions as p
+from app.domain.completion import CompletionError, check_completion, clean_note
 from app.domain.condition import Status
 from app.domain.dates import shortcut_due_date
 from app.domain.plans import OPEN_ACTION_STATUSES, PlanStatus
@@ -43,6 +48,7 @@ from app.domain.workflow import (
     TransitionForbidden,
     available_targets,
     check_transition,
+    is_mark_done,
 )
 from app.models import Action, Comment, Evidence, Plan, User, UserDepartment
 from app.services import audit, notifications
@@ -71,6 +77,7 @@ GROUPING_LABELS = {"district": "El distrito", "farm": "La finca", "category": "L
 NOT_FOUND = "Acción no encontrada"
 # Reactivar y reabrir: vuelven a abrir la acción, con su responsable revalidado
 REVIVE = {(Status.CANCELADA, Status.PENDIENTE), (Status.COMPLETADA, Status.EN_PROGRESO)}
+PROGRESS_OPEN_MAX = 99  # evidencias apagadas: el 100 % solo al marcarla cumplida (lo hace un aprobador)
 SELF_ASSIGN = "No puedes asignarte una acción a ti mismo: elige a otra persona como responsable"
 
 
@@ -164,8 +171,10 @@ class Caps:
     editable: bool  # campos y responsable (`update`)
     avance_editable: bool  # `update_progress`
     responsable_editable: bool  # además, no en revisión (§2.2)
-    evidencia_subible: bool = False  # `can_upload_evidence` (§2.4)
-    evidencias: tuple["EvidenceView", ...] = ()
+    evidencia_subible: bool = False  # `can_upload_evidence` (§2.4), solo con las evidencias encendidas
+    evidencias: tuple["EvidenceView", ...] = ()  # vacío con las evidencias apagadas
+    nota_visible: bool = False  # `can_view_completion_note`
+    marcar_cumplida: bool = False  # el paso a completada pide fecha de cumplimiento y nota (`is_mark_done`)
 
 
 @dataclass(frozen=True)
@@ -201,6 +210,7 @@ def capabilities(db: Session, actor: User, actions: Iterable[Action]) -> dict[in
     actions = list(actions)
     a = actor_of(actor)
     coord = p.is_plant_coordinator(a)
+    enabled = evidences_enabled()
     pending: set[int] = set()
     uploaded: set[int] = set()
     by_action: dict[int, list[Evidence]] = {}
@@ -230,6 +240,7 @@ def capabilities(db: Session, actor: User, actions: Iterable[Action]) -> dict[in
                     actor_is_responsible=own,
                     has_pending_evidence=action.id in pending,
                     actor_uploaded_any_evidence=action.id in uploaded,
+                    evidences_enabled=enabled,
                 )
             )
         frozen = _frozen(plan, action)
@@ -239,14 +250,19 @@ def capabilities(db: Session, actor: User, actions: Iterable[Action]) -> dict[in
             editable=editable,
             avance_editable=visible and not frozen and p.can_update_progress(a, actor_is_responsible=own),
             responsable_editable=editable and action.status != Status.EN_REVISION,
-            evidencia_subible=p.can_upload_evidence(
+            evidencia_subible=enabled
+            and p.can_upload_evidence(
                 a,
                 department_id=plan.department_id,
                 actor_is_responsible=own,
                 action_status=action.status,
                 plan_status=plan.status,
             ),
-            evidencias=tuple(evidence_view(a, actor, plan, action, ev) for ev in by_action.get(action.id, [])),
+            evidencias=tuple(evidence_view(a, actor, plan, action, ev) for ev in by_action.get(action.id, []))
+            if enabled
+            else (),
+            nota_visible=p.can_view_completion_note(a, department_id=plan.department_id, actor_is_responsible=own),
+            marcar_cumplida=is_mark_done(Status(action.status), Status.COMPLETADA, evidences_enabled=enabled),
         )
     return out
 
@@ -433,9 +449,13 @@ def update(
 
 
 def update_progress(db: Session, actor: User, action_id: int, progress_pct: int) -> Action:
-    """Avance manual (0–100). Lo actualiza el responsable de la acción o un coordinador de planta que pueda editarla."""
+    """Avance manual. Lo actualiza el responsable de la acción o un coordinador de planta que pueda editarla. Con las
+    evidencias apagadas, de 0 a 99: el 100 % solo se registra al marcarla cumplida. Con las evidencias encendidas, de
+    0 a 100 como antes (el dominio lo muestra como 99 mientras no esté completada)."""
     if not 0 <= progress_pct <= 100:
         raise Invalid("El avance debe estar entre 0 y 100")
+    if progress_pct > PROGRESS_OPEN_MAX and not evidences_enabled():
+        raise Invalid("El 100 % se registra al marcar la acción como cumplida (lo hace un aprobador)")
     action = db.get(Action, action_id)
     if action is None:
         raise NotFound(NOT_FOUND)
@@ -479,9 +499,21 @@ def _review_pending(
         audit.record(db, entity="evidence", entity_id=ev.id, event="review", user_id=actor.id, diff=diff)
 
 
-def transition(db: Session, actor: User, action_id: int, target: Status, *, comment: str | None, today: date) -> Action:
-    """Cambia el estado de la acción. `today` = hoy en la planta (lo pasa el router). Con commit."""
+def transition(
+    db: Session,
+    actor: User,
+    action_id: int,
+    target: Status,
+    *,
+    comment: str | None,
+    today: date,
+    completed_on: date | None = None,
+    note: str | None = None,
+) -> Action:
+    """Cambia el estado de la acción. `today` = hoy en la planta (lo pasa el router). Con commit. `completed_on` y
+    `note`: solo al marcarla cumplida (fecha de cumplimiento, por defecto hoy, y "Cómo se verificó")."""
     comment = reason_or_none(comment)
+    enabled = evidences_enabled()
     action = db.get(Action, action_id)
     if action is None:
         raise NotFound(NOT_FOUND)
@@ -526,16 +558,37 @@ def transition(db: Session, actor: User, action_id: int, target: Status, *, comm
             comment=comment,
             actor_is_responsible=own,
             actor_uploaded_any_evidence=any(ev.uploaded_by == actor.id for ev in evidences),
+            evidences_enabled=enabled,
         )
     except TransitionForbidden as e:
         raise Forbidden(str(e)) from e
     except TransitionError as e:
         raise Invalid(str(e)) from e
+    mark_done = is_mark_done(current, target, evidences_enabled=enabled)
+    if not mark_done and (completed_on is not None or note is not None):
+        raise Invalid("La fecha de cumplimiento y la nota solo se indican al marcar la acción como cumplida")
     if plan.status != PlanStatus.ACTIVO:  # después del permiso, como en `_ensure_can_edit`
         raise Conflict("Solo se cambia el estado de las acciones de un plan activo")
 
     dates: dict[str, date | None] = {}  # fechas de negocio (§3)
-    if target == Status.EN_REVISION:
+    extra: dict[str, object] = {}
+    if mark_done:
+        if completed_on is None:
+            # Desde en revisión (acciones de antes de apagar las evidencias), por defecto la fecha de envío, si es
+            # válida (un plan cuyo inicio se movió después puede dejarla antes del inicio); si no, hoy.
+            sent = action.submitted_at if current == Status.EN_REVISION else None
+            valid_sent = sent is not None and (plan.start_date is None or sent >= plan.start_date) and sent <= today
+            completed_on = sent if valid_sent else today
+        try:
+            note = clean_note(note)  # después del permiso, como el resto de validaciones
+            check_completion(completed_on, today=today, plan_start=plan.start_date)
+        except CompletionError as e:
+            raise Invalid(str(e)) from e
+        dates["completed_at"] = completed_on
+        extra = {"progress_pct": 100, "completion_note": note}
+        if current == Status.EN_REVISION:
+            _review_pending(db, actor, action, evidences, "aprobada", None)
+    elif target == Status.EN_REVISION:
         dates["submitted_at"] = today
     elif (current, target) == (Status.EN_REVISION, Status.COMPLETADA):
         # Importadas ya en revisión pueden no tener fecha de envío: se usa hoy (§3, a revisar en S3).
@@ -551,7 +604,10 @@ def transition(db: Session, actor: User, action_id: int, target: Status, *, comm
     elif current == Status.COMPLETADA:  # reapertura
         dates["completed_at"] = None
         dates["submitted_at"] = None
-    changes: dict[str, object] = dict(dates)
+        extra = {"completion_note": None}
+        if not enabled and action.progress_pct == 100:  # sin evidencias, el 100 % solo existe en completada
+            extra["progress_pct"] = PROGRESS_OPEN_MAX
+    changes: dict[str, object] = {**dates, **extra}
     if not still_valid:  # queda sin responsable: el coordinador la reasigna
         changes["responsible_id"] = None
 
@@ -568,6 +624,7 @@ def transition(db: Session, actor: User, action_id: int, target: Status, *, comm
         diff["comentario"] = comment
         diff["comment_id"] = note_row.id
     log = audit.record(db, entity="action", entity_id=action.id, event="transition", user_id=actor.id, diff=diff)
+    # Con las evidencias apagadas, `notifications` no genera avisos de revisión (por revisar, aprobada, rechazada).
     if target == Status.EN_REVISION:
         notifications.on_review_requested(db, action=action, plan=plan, evidences=evidences, actor_id=actor.id, log=log)
     elif current == Status.EN_REVISION and target in (Status.COMPLETADA, Status.EN_PROGRESO):

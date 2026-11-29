@@ -11,6 +11,10 @@ from app.services import actions as svc
 from app.services import plans as plans_svc
 from tests import factories as f
 
+# Flujo anterior (reglas-negocio §2.4): evidencias encendidas. El de cumplimiento directo: test_completion_api.py.
+pytestmark = pytest.mark.usefixtures("evidences_on")
+
+
 AS_OF = f.AS_OF
 
 

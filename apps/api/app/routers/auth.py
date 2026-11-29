@@ -3,7 +3,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from app.client_ip import resolve_client_ip
-from app.config import get_settings
+from app.config import evidences_enabled, get_settings
 from app.db import get_db
 from app.deps import SESSION_INVALID, current_user, optional_session
 from app.domain import permissions as p
@@ -57,6 +57,12 @@ class PermisosOut(BaseModel):
         )
 
 
+class FuncionesOut(BaseModel):
+    """Funciones encendidas en este despliegue (la UI solo oculta lo apagado)."""
+
+    evidencias: bool  # EVIDENCIAS_HABILITADAS (decisión del cliente, 2026-11-28: apagadas por defecto)
+
+
 class MeOut(BaseModel):
     id: int
     nombre: str
@@ -64,6 +70,7 @@ class MeOut(BaseModel):
     rol_global: str
     departamentos: list[DepartmentRoleOut]
     permisos: PermisosOut
+    funciones: FuncionesOut
 
     @classmethod
     def of(cls, user: User) -> "MeOut":
@@ -77,6 +84,7 @@ class MeOut(BaseModel):
                 for m in sorted(user.memberships, key=lambda m: m.department.code)
             ],
             permisos=PermisosOut.of(user),
+            funciones=FuncionesOut(evidencias=evidences_enabled()),
         )
 
 

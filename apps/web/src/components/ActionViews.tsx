@@ -2,6 +2,8 @@ import { Anchor, Badge, Button, Card, Divider, Group, Progress, Stack, Table, Te
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
+import { useEvidencesEnabled } from '../auth'
+
 import {
   ACTION_STATUS_COLOR,
   ACTION_STATUS_LABEL,
@@ -43,6 +45,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
  * aprueba tiene la evidencia a la vista antes de los botones de aprobar o rechazar. */
 export function ActionDetail({ action, onEdit }: { action: Action; onEdit?: () => void }) {
   const rescheduled = action.fecha_limite !== action.fecha_limite_original
+  const evidences = useEvidencesEnabled()
   return (
     <Stack gap="sm">
       <Group justify="space-between">
@@ -84,11 +87,16 @@ export function ActionDetail({ action, onEdit }: { action: Action; onEdit?: () =
         )}
         {rescheduled && <Field label="Fecha límite original">{formatDate(action.fecha_limite_original)}</Field>}
         {action.fecha_envio && <Field label="Enviada a revisión">{formatDate(action.fecha_envio)}</Field>}
-        {action.fecha_cierre && <Field label="Completada">{formatDate(action.fecha_cierre)}</Field>}
+        {action.fecha_cierre && <Field label="Cumplida el">{formatDate(action.fecha_cierre)}</Field>}
       </Group>
+      {action.nota_cumplimiento && <Field label="Cómo se verificó">{action.nota_cumplimiento}</Field>}
       <Divider />
-      <EvidenceSection action={action} />
-      <Divider />
+      {evidences && (
+        <>
+          <EvidenceSection action={action} />
+          <Divider />
+        </>
+      )}
       <Text size="xs" c="dimmed" fw={500}>
         Avance
       </Text>
@@ -176,6 +184,7 @@ export function ActionTable({ actions, onOpen }: { actions: Action[]; onOpen: (a
 /** Tarjeta (celular y página de inicio): resumen, avance y cambios de estado. */
 export function ActionCard({ action, onOpen }: { action: Action | ActionWithPlan; onOpen?: () => void }) {
   const plan = 'plan' in action ? action.plan : null
+  const evidences = useEvidencesEnabled()
   return (
     <Card withBorder padding="sm">
       <Stack gap={6}>
@@ -210,7 +219,7 @@ export function ActionCard({ action, onOpen }: { action: Action | ActionWithPlan
           ) : (
             plan && (
               <Button size="xs" variant="subtle" component={Link} to={`/planes/${plan.id}?accion=${action.id}`}>
-                {action.evidencias.length
+                {evidences && action.evidencias.length
                   ? `Ver detalle y evidencias (${action.evidencias.length})`
                   : 'Ver detalle'}
               </Button>

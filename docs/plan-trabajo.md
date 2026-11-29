@@ -53,6 +53,14 @@ Detalle en `docs/reglas-negocio.md` §2.1 y §2.4 (v0.7).
 3. **Tipos de archivo:** fotos del teléfono, Word y Excel confirmados; el código no cambia (JPG, PNG, PDF, `.docx`,
    `.xlsx`). HEIC, `.doc`/`.xls` y Office con contraseña siguen rechazados (verificación del piloto).
 
+### Decisión del cliente (2026-11-28) — cumplimiento sin evidencias
+Detalle en `docs/reglas-negocio.md` §2.2.1 (v0.12). La gente de campo no va a subir archivos: manda la confirmación
+por correo y el **Aprobador marca la acción como cumplida** (fecha de cumplimiento y nota «Cómo se verificó»
+opcional), directo desde pendiente o en progreso. Jefes y responsables actualizan el avance de 0 a 99 %. Las
+evidencias se apagan con `EVIDENCIAS_HABILITADAS=false` (por defecto) sin borrar código, tablas ni archivos. La app
+debe ser visual: avance por área para jefes y gerencia (rediseño del inicio y de "Gestión de actividades", siguiente
+PR).
+
 ### Decisiones del cliente (2026-11-27) — marca
 - La app se llama **"Agroaceite en Acción"** y el diseño usa los colores del cliente: azul `#001A71` y blanco
   (logos en `apps/web/public/`). Es solo un cambio visual: los colores con significado no cambian. El repo y el
@@ -206,6 +214,12 @@ rechaza:
   - Pendiente: la prueba con los Excel reales en la app la hace el líder del proyecto en local; revisar a 390 px en
     teléfonos reales.
 - **Fase 9 — exportar, despliegue y datos reales** (antes fase 8).
+  - Hecho: **cumplimiento marcado por el Aprobador** (decisión del 2026-11-28): «Marcar cumplida» con fecha y nota,
+    avance 0–99 % para jefes y responsables, evidencias apagadas por bandera (`EVIDENCIAS_HABILITADAS`), migración
+    `actions.completion_note`. El e2e corre con las evidencias apagadas, como producción (`completion.spec.ts`; el
+    flujo con evidencias, con `EVIDENCIAS_HABILITADAS=true make e2e`).
+  - Siguiente: rediseño visual pedido por el cliente (inicio por rol, "Gestión de actividades" con tarjetas,
+    cuenta regresiva con círculos), ajustado a la regla nueva.
   - Hecho: **pruebas de punta a punta automáticas** (`make e2e`, job `E2E` en cada PR, ver `docs/desarrollo.md`):
     login por rol, planes, evidencias, avisos y correos, importador, tableros, calendario, cronograma y 390 px, con
     capturas como artefacto. Seed con una consulta activa (`consulta.rh@example.com`).

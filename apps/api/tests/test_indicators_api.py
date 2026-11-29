@@ -126,6 +126,7 @@ def test_my_actions_and_review_list_carry_condition(db, org, login_as):
     assert (r["id"], r["condicion"], r["dias_restantes"]) == (review.id, "en_revision", 5)
 
 
+@pytest.mark.usefixtures("evidences_on")  # flujo con evidencias
 def test_routers_use_injected_today(db, org, login_as):
     r = login_as(org["coord"]).get("/api/v1/actions/plazo-sugerido", params={"meses": 1})
     assert r.json()["hoy_planta"] == AS_OF.isoformat()

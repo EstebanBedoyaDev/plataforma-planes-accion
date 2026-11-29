@@ -11,6 +11,7 @@ def ok(cur, tgt, **kw):
         "comment": None,
         "actor_is_responsible": False,
         "actor_uploaded_any_evidence": False,
+        "evidences_enabled": True,  # flujo anterior; el de cumplimiento directo: test_completion_domain.py
     } | kw
     check_transition(cur, tgt, **params)
 
@@ -23,8 +24,12 @@ CANCELS = [(s, S.CANCELADA) for s in (S.PENDIENTE, S.EN_PROGRESO, S.EN_REVISION)
 RESERVED = [APPROVE, REJECT, REOPEN, REACTIVATE, *CANCELS]
 
 
-def test_reserved_set_is_exactly_the_seven_coordinator_transitions():
-    assert set(RESERVED) == PLANT_COORDINATOR_ONLY
+# Marcar cumplida sin evidencias (decisión del cliente, 2026-11-28): también reservadas al aprobador.
+MARK_DONE = [(S.PENDIENTE, S.COMPLETADA), (S.EN_PROGRESO, S.COMPLETADA)]
+
+
+def test_reserved_set_is_exactly_the_nine_coordinator_transitions():
+    assert set(RESERVED) | set(MARK_DONE) == PLANT_COORDINATOR_ONLY
 
 
 def test_responsible_happy_path():
@@ -103,9 +108,10 @@ def test_approval_does_not_require_comment():
     ok(*APPROVE, is_plant_coordinator=True)
 
 
-def test_cannot_jump_to_completed():
-    with pytest.raises(TransitionError, match="no permitida"):
-        ok(S.PENDIENTE, S.COMPLETADA, is_plant_coordinator=True)
+@pytest.mark.parametrize(("cur", "tgt"), MARK_DONE)
+def test_with_evidences_on_cannot_jump_to_completed(cur, tgt):
+    with pytest.raises(TransitionError, match="aprobar su evidencia"):
+        ok(cur, tgt, is_plant_coordinator=True)
 
 
 @pytest.mark.parametrize("missing", ["actor_is_responsible", "actor_uploaded_any_evidence"])

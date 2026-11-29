@@ -1,9 +1,10 @@
 import { Loader, SimpleGrid, Stack, Text, Title } from '@mantine/core'
 import { useOutletContext } from 'react-router'
 
-import type { Me } from '../auth'
+import { type Me, useEvidencesEnabled } from '../auth'
 import { ActionCard } from '../components/ActionViews'
 import { ErrorAlert } from '../components/ConflictDetails'
+import { showReview } from '../completion'
 import { byUrgency } from '../labels'
 import { type ActionWithPlan, useActionsToReview, useMyActions } from '../plans'
 
@@ -44,13 +45,15 @@ export function HomePage() {
   const me = useOutletContext<Me>()
   const mine = useMyActions()
   const toReview = useActionsToReview(me.permisos.gestionar_planes)
+  // Con las evidencias apagadas, "Por revisar" solo mientras queden acciones en revisión de antes de apagarlas
+  const review = showReview(useEvidencesEnabled(), toReview.data?.length ?? 0)
 
   return (
     <Stack gap="lg">
       <Title order={1} size="h2" fw={700}>
         Bienvenido, {me.nombre}
       </Title>
-      {me.permisos.gestionar_planes && (
+      {me.permisos.gestionar_planes && review && (
         <ActionSection title="Por revisar" query={toReview} empty="No hay evidencias pendientes de tu revisión." />
       )}
       <ActionSection title="Mis acciones abiertas" query={mine} empty="No tienes acciones abiertas." sortByUrgency />

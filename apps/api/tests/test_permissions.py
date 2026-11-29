@@ -120,6 +120,7 @@ def test_admin_cannot_approve_reject_cancel_reopen_or_reactivate(cur, tgt):
             comment="motivo",
             actor_is_responsible=False,
             actor_uploaded_any_evidence=False,
+            evidences_enabled=True,
         )
 
 
@@ -339,6 +340,7 @@ BOOL_CHECKS = {
     "can_download_evidence": lambda a: p.can_download_evidence(
         a, department_id=SSO, actor_is_responsible=False, actor_is_uploader=False
     ),
+    "can_view_completion_note": lambda a: p.can_view_completion_note(a, department_id=SSO, actor_is_responsible=True),
     "can_withdraw_evidence": lambda a: p.can_withdraw_evidence(
         a,
         department_id=SSO,

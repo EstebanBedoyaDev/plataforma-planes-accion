@@ -22,7 +22,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import storage
-from app.config import get_settings, utcnow
+from app.config import evidences_enabled, get_settings, utcnow
 from app.domain import permissions as p
 from app.domain.plans import PlanStatus
 from app.file_types import EVIDENCE_KINDS, EXTENSIONS, LABELS, MIME, safe_display_name
@@ -36,6 +36,7 @@ from app.services.errors import Conflict, Forbidden, NotFound
 NOT_FOUND = "Evidencia no encontrada"
 FILE_MISSING = "El archivo de la evidencia no está disponible"
 DUPLICATE = "Este archivo ya está adjunto a la acción"
+DISABLED = "Las evidencias están desactivadas: un aprobador marca la acción como cumplida"
 
 
 # ---------- comprobaciones ----------
@@ -101,9 +102,20 @@ def _diff(ev: Evidence) -> dict:
 # ---------- subir ----------
 
 
+def _ensure_enabled_for_write() -> None:
+    if not evidences_enabled():
+        raise Conflict(DISABLED)
+
+
+def _ensure_enabled_for_read() -> None:
+    if not evidences_enabled():
+        raise NotFound(NOT_FOUND)
+
+
 def upload(db: Session, actor: User, action_id: int, src: BinaryIO, file_name: str | None) -> Evidence:
     """Guarda el archivo y crea la evidencia `pendiente`. Con commit. No cambia el estado de la acción: el
     responsable la envía a revisión después."""
+    _ensure_enabled_for_write()
     action = db.get(Action, action_id)
     a = actor_of(actor)
     if action is None or not _visible(a, action.plan):
@@ -146,6 +158,7 @@ def upload(db: Session, actor: User, action_id: int, src: BinaryIO, file_name: s
 
 
 def list_for_action(db: Session, actor: User, action_id: int) -> list[EvidenceView]:
+    _ensure_enabled_for_read()
     action = db.get(Action, action_id)
     a = actor_of(actor)
     if action is None or not _visible(a, action.plan):
@@ -166,6 +179,7 @@ class Download:
 
 def open_for_download(db: Session, actor: User, evidence_id: int) -> Download:
     """Comprueba el permiso y que el archivo exista, y registra la descarga (con commit)."""
+    _ensure_enabled_for_read()
     ev = db.get(Evidence, evidence_id)
     a = actor_of(actor)
     if ev is None or not _visible(a, ev.action.plan):
@@ -187,6 +201,7 @@ def open_for_download(db: Session, actor: User, evidence_id: int) -> Download:
 
 def withdraw(db: Session, actor: User, evidence_id: int) -> Action:
     """Borra una evidencia pendiente (fila y archivo). Con commit. Devuelve la acción."""
+    _ensure_enabled_for_write()
     ev = db.get(Evidence, evidence_id)
     a = actor_of(actor)
     if ev is None or not _visible(a, ev.action.plan):
@@ -218,6 +233,8 @@ class Limits:
 
 
 def limits() -> Limits:
+    if not evidences_enabled():
+        raise NotFound(DISABLED)
     settings = get_settings()
     kinds = [k for k in LABELS if k in EVIDENCE_KINDS]
     tipos = [{"tipo": LABELS[k], "extensiones": list(EXTENSIONS[k]), "mime": MIME[k]} for k in kinds]

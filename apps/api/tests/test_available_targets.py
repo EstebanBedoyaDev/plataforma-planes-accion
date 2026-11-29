@@ -15,6 +15,7 @@ def _targets(current, *, coord=False, has_resp=True, own=False, pending=False, u
         actor_is_responsible=own,
         has_pending_evidence=pending,
         actor_uploaded_any_evidence=uploaded,
+        evidences_enabled=True,  # flujo anterior; el directo: test_completion_domain.py
     )
 
 
@@ -89,6 +90,7 @@ def test_every_offered_target_passes_check_transition(current, coord, own, pendi
             comment="motivo" if requires_comment(current, target) else None,
             actor_is_responsible=own,
             actor_uploaded_any_evidence=uploaded,
+            evidences_enabled=True,
         )
 
 

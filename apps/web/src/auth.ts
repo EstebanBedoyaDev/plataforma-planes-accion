@@ -22,6 +22,12 @@ export interface Permisos {
   roles_departamento_asignables: DeptRole[]
 }
 
+/** Funciones encendidas en este despliegue: la UI solo oculta lo apagado. */
+export interface Funciones {
+  /** EVIDENCIAS_HABILITADAS (apagadas por defecto, decisión del cliente 2026-11-28). */
+  evidencias: boolean
+}
+
 export interface Me {
   id: number
   nombre: string
@@ -29,6 +35,7 @@ export interface Me {
   rol_global: GlobalRole
   departamentos: DepartmentRole[]
   permisos: Permisos
+  funciones: Funciones
 }
 
 const ME_KEY = ['me'] as const
@@ -48,6 +55,11 @@ export function useMe() {
     staleTime: 5 * 60 * 1000,
     retry: false,
   })
+}
+
+/** Evidencias encendidas (de `/auth/me`, ya en caché dentro de la app). */
+export function useEvidencesEnabled(): boolean {
+  return useMe().data?.funciones.evidencias ?? false
 }
 
 export function useLogin() {

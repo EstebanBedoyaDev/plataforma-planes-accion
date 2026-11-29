@@ -20,6 +20,10 @@ function required(name: string): string {
   return value
 }
 
+/** Evidencias (flujo anterior): apagadas como en producción (decisión del cliente, 2026-11-28). Para correr la suite
+ * del flujo con evidencias: `EVIDENCIAS_HABILITADAS=true make e2e`. */
+export const EVIDENCES = process.env.EVIDENCIAS_HABILITADAS === 'true'
+
 export function seedPassword(): string {
   return required('SEED_PASSWORD')
 }
@@ -41,6 +45,7 @@ export function apiEnv(): Record<string, string> {
     SMTP_PASSWORD: '',
     TRUSTED_PROXIES: '',
     LOGIN_TRUSTED_NETWORKS: '',
+    EVIDENCIAS_HABILITADAS: EVIDENCES ? 'true' : 'false',
   }
 }
 

@@ -1,13 +1,14 @@
 # Reglas de negocio
 
-Estado: **v0.11** (v0.2: decisiones de la reunión con el cliente; v0.3: decisiones de diseño que cierran los
+Estado: **v0.12** (v0.2: decisiones de la reunión con el cliente; v0.3: decisiones de diseño que cierran los
 pendientes de v0.2; ambas registradas el 2026-10-15; v0.4: el cliente decide quién crea acciones y el nombre
 visible "Aprobador", 2026-11-10; v0.5: umbral de "por vencer" e indicadores, 2026-11-11; v0.6: evidencias y archivo original, 2026-11-15; v0.7: gerencia abre las evidencias, conservación y tipos confirmados por el
 cliente, y vistas de solo lectura de la fase 6 (§10), 2026-11-16; v0.8: avisos por correo y en la app (§5), 2026-11-19; v0.9: el jefe puede ser responsable de sus acciones, campos
 distrito/finca/categoría, fecha de finalización del plan, tableros y formato de Infraestructura del importador,
 2026-11-24/25; v0.10: ajustes del tablero pedidos por el cliente — tarjetas por estado y condición, área y filtro
 "Área", desgloses solo con datos, 2026-11-26; v0.11: cambiar la propia contraseña y restablecer la de otra persona
-(§8), 2026-11-28). El proyecto se organiza
+(§8), 2026-11-28; v0.12: el cliente decide que el Aprobador marca las acciones como cumplidas, sin evidencias, que
+quedan apagadas (§2.2.1), 2026-11-28). El proyecto se organiza
 en **9 fases** (fase 9 = exportar, despliegue, datos reales y piloto) (fase N = antiguo sprint N−1; las referencias "S1"… de este documento son históricas). Los puntos marcados ❓ siguen abiertos; los marcados
 **PENDIENTE** los debe decidir el cliente: no se implementa una solución propia (como mucho, la propuesta por
 defecto o el valor provisional que se indique). La numeración de secciones se conserva porque el código cita `§8`.
@@ -53,7 +54,7 @@ filtro "Área" de los tableros (§4.1).
 ### 2.1 Roles (aprobación centralizada)
 | Rol | Alcance | Qué hace |
 |---|---|---|
-| **Coordinador de planta** (`global_role`; en la interfaz, **"Aprobador"**) | todos los departamentos | crea planes, importa, crea y edita acciones, las asigna a responsables y es el **único** rol que aprueba, rechaza, cancela, reabre o reactiva acciones |
+| **Coordinador de planta** (`global_role`; en la interfaz, **"Aprobador"**) | todos los departamentos | crea planes, importa, crea y edita acciones, las asigna a responsables y es el **único** rol que **marca cumplidas** (§2.2.1), aprueba, rechaza, cancela, reabre o reactiva acciones |
 | Gerencia (`global_role`) | todos los departamentos | consulta en lectura de todos los departamentos y **abre las evidencias** (archivo, nombre, quién la subió y comentario de revisión, igual que el jefe; decidido por el cliente, 2026-11-16, §2.4) |
 | Administrador (`global_role`) | sistema; ve planes solo de los departamentos donde tiene membresía | gestiona usuarios, departamentos y configuración; **no** aprueba, rechaza, cancela, reabre ni reactiva acciones |
 | Jefe de departamento (rol por departamento) | su departamento | ve el avance de su departamento y **crea acciones** en sus planes (fija la fecha límite y el responsable, obligatorio, al crear; puede elegirse **a sí mismo**); después no las edita ni cambia su fecha |
@@ -125,6 +126,41 @@ filtro "Área" de los tableros (§4.1).
   - **Planes e importación:** solo el coordinador de planta (`can_manage_plans`).
 
 ### 2.2 Estado (lo registra una persona)
+
+#### 2.2.1 Cumplimiento marcado por el Aprobador, sin evidencias (decidido por el cliente, 2026-11-28; vigente)
+La gente de campo no sube archivos: manda la confirmación por correo y el Aprobador la registra. Reemplaza la regla
+"completada = evidencia aprobada" mientras `EVIDENCIAS_HABILITADAS=false` (valor por defecto; con `true` vuelve el
+flujo con evidencias descrito en el resto de §2.2 y en §2.4, sin «Marcar cumplida» directo).
+- **Solo un coordinador de planta** pasa una acción a `completada` con **«Marcar cumplida»** (o llevando el avance
+  a 100 %, que abre ese mismo diálogo), desde `pendiente`, `en_progreso` o `en_revision`, **sin pasar por revisión**.
+  Queda con avance 100. **Nadie marca cumplida una acción de la que es responsable** (tampoco otro coordinador sobre
+  la suya: la marca un coordinador distinto). Jefe, responsable, gerencia y admin no (403).
+- **Fecha de cumplimiento** (`completed_at`): por defecto hoy en la planta; editable, **nunca futura ni anterior al
+  inicio del plan** (422). Es la que cuenta para "a tiempo / tarde" (§3) y para la **oportunidad** (§4).
+- **Nota «Cómo se verificó»** (`actions.completion_note`): opcional, máx. 500 caracteres; el formulario avisa de no
+  escribir datos personales. **La ven solo quienes pueden descargar evidencias** (§2.4: coordinadores de planta,
+  gerencia, responsable actual y jefe del departamento, si ven el departamento; nunca el admin); los demás ven la
+  fecha de cumplimiento sin la nota. Nunca va en correos ni en logs.
+- Fecha, nota, avance 100 y el cambio de estado quedan en el diff de `audit_log` (evento `transition`).
+- **Avance:** jefes y responsables (con los permisos actuales de `can_update_progress`: el responsable o quien puede
+  editar la acción) lo actualizan de **0 a 99 %**; el 100 % solo se registra al marcarla cumplida (`PATCH …/avance`
+  con 100 → 422). Con las evidencias encendidas sigue de 0 a 100, como antes.
+- **Reabrir** una completada: solo un coordinador de planta (no la propia), con comentario obligatorio; vuelve a
+  `en_progreso`, vacía la fecha de cumplimiento y la nota, y si el avance estaba en 100 lo deja en 99 (con las
+  evidencias apagadas el 100 % solo existe en `completada`).
+- **Acciones que ya estaban en revisión** al apagar las evidencias: el coordinador las cierra con «Marcar cumplida»
+  (fecha por defecto = fecha de envío, o hoy si no la tiene o quedó antes del inicio del plan; sus evidencias
+  pendientes quedan aprobadas, con su entrada en `audit_log`) o
+  las **devuelve** a `en_progreso` con comentario. No nacen acciones nuevas en revisión (`→ en_revision`: 422).
+- Sin avisos de revisión mientras estén apagadas (§5.1). En la interfaz, «En revisión» y «Por revisar»
+  desaparecen de filtros, tarjetas, indicadores e inicio cuando no queda ninguna.
+- Las demás reglas no cambian: estado ≠ condición, fechas, `due_date` solo con motivo, cancelación con comentario,
+  indicadores (`cumplimiento_a_la_fecha` sigue siendo el KPI principal), avisos de plazos y resúmenes semanales.
+- Implementado en `app/domain/workflow.py` (`DIRECT_DONE`, `is_mark_done`), `app/domain/completion.py`,
+  `permissions.can_view_completion_note` y `actions.transition`; la API ofrece `pide_cumplimiento` en
+  `transiciones_disponibles` y `/auth/me` entrega `funciones.evidencias`.
+
+#### 2.2.2 Flujo con evidencias (`EVIDENCIAS_HABILITADAS=true`)
 `pendiente → en_progreso → en_revision → completada`, más `cancelada`.
 - Pasar a `en_revision` exige al menos una evidencia adjunta.
 - Solo un coordinador de planta aprueba (→ `completada`) o rechaza (→ `en_progreso`, con comentario).
@@ -181,6 +217,10 @@ se rechaza. Lo cambia solo un coordinador de planta (`app/domain/plans.py`, `app
   cerrar se ofrece aunque haya acciones abiertas: el 409 las lista.
 
 ### 2.4 Evidencias (decidido, 2026-11-15)
+- **Apagadas por defecto desde el 2026-11-28** (§2.2.1, `EVIDENCIAS_HABILITADAS=false`): la interfaz no muestra
+  evidencias ni sus botones; subir y retirar responden 409, listar, descargar y los límites 404. **No se borra nada**
+  (código, tablas ni archivos ya subidos): con `true` vuelve todo lo de esta sección. El archivo original del
+  importador no es una evidencia y sigue igual.
 - **Quién sube:** solo el **responsable actual** de la acción, con el plan **activo** y la acción en `pendiente` o
   `en_progreso`. Nadie más (ni un coordinador de planta ni el jefe sobre una acción ajena). En `en_revision`,
   `completada` o `cancelada` no se sube. Subir no cambia el estado: después el responsable la **envía a revisión**
@@ -236,7 +276,8 @@ se rechaza. Lo cambia solo un coordinador de planta (`app/domain/plans.py`, `app
 | `por_vencer` | no cerrada y faltan ≤ N días (N = días de aviso del departamento del plan; ver abajo) |
 | `al_dia` | resto |
 
-`completed_at` = fecha de envío de la evidencia que fue aprobada (la demora del revisor no penaliza) ❓.
+`completed_at` = **fecha de cumplimiento** que indica el aprobador al marcarla cumplida (§2.2.1, por defecto hoy).
+Con las evidencias encendidas: fecha de envío de la evidencia que fue aprobada (la demora del revisor no penaliza) ❓.
 - Enviar a revisión fija `submitted_at` = hoy en la planta. Aprobar fija `completed_at` = `submitted_at`.
   Rechazar y cancelar en revisión vacían `submitted_at`; reabrir vacía `submitted_at` y `completed_at`; cancelar
   (fuera de revisión) y reactivar no tocan fechas.
@@ -353,6 +394,8 @@ ni a usuarios inactivos, sin correo o con la invitación sin aceptar (`can_recei
    - **por revisar**: a los aprobadores activos que pueden aprobarla (`workflow.available_targets`, igual que "Por
      revisar" del inicio): nunca al responsable ni a quien subió una evidencia de esa acción.
    - **rechazada** y **aprobada**: al responsable (sin el comentario de revisión).
+   - Con las evidencias apagadas (§2.2.1) no se generan **por revisar**, **rechazada** ni **aprobada**, y el job
+     descarta las que quedaran pendientes de envío; marcar cumplida no avisa. Las ya creadas siguen en la campana.
 3. **Resúmenes semanales** (primera generación diaria de la semana ISO, normalmente el lunes), solo si hay acciones
    abiertas en planes activos:
    - al **jefe** de cada departamento, de su departamento: cumplimiento a la fecha, vencidas y por vencer en lista

@@ -8,6 +8,9 @@ from app.domain.condition import Status
 from app.models import AuditLog
 from tests import factories as f
 
+# Flujo anterior (reglas-negocio §2.4): evidencias encendidas. El de cumplimiento directo: test_completion_api.py.
+pytestmark = pytest.mark.usefixtures("evidences_on")
+
 
 @pytest.fixture
 def org(db):
@@ -73,9 +76,9 @@ def test_comment_flag_comes_from_the_domain(db, org, login_as):
     f.evidence(db, a, org["resp"])
     got = _get_action(login_as(org["coord"]), org["plan"].id, a.id)
     assert got["transiciones_disponibles"] == [
-        {"destino": "en_progreso", "comentario_obligatorio": True},  # rechazar
-        {"destino": "completada", "comentario_obligatorio": False},  # aprobar
-        {"destino": "cancelada", "comentario_obligatorio": True},
+        {"destino": "en_progreso", "comentario_obligatorio": True, "pide_cumplimiento": False},  # rechazar
+        {"destino": "completada", "comentario_obligatorio": False, "pide_cumplimiento": False},  # aprobar
+        {"destino": "cancelada", "comentario_obligatorio": True, "pide_cumplimiento": False},
     ]
     assert got["editable"] is True
     assert got["responsable_editable"] is False  # no se reasigna en revisión

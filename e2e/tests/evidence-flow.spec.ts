@@ -4,10 +4,13 @@
  * comprueban también contra la API (403 / 422). */
 import type { APIRequestContext, Locator, Page } from '@playwright/test'
 
-import { addDays, plantToday, unique } from '../env.ts'
+import { addDays, EVIDENCES, plantToday, unique } from '../env.ts'
 import { createAction, expect, planId, responsibleId, test } from '../fixtures.ts'
 import { fakePdf } from '../helpers/pdf.ts'
 import { PLANS, USERS } from '../helpers/users.ts'
+
+// Solo con las evidencias encendidas; por defecto el aprobador marca cumplida (completion.spec.ts)
+test.skip(!EVIDENCES, 'Evidencias apagadas (EVIDENCIAS_HABILITADAS=false, como en producción)')
 
 const detailOf = (page: Page) => page.getByRole('dialog', { name: /^Acción n\.º/ })
 

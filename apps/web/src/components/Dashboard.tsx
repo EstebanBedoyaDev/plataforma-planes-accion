@@ -59,6 +59,8 @@ import {
   labelOf,
   PRIORITY_LABEL,
 } from '../labels'
+import { useEvidencesEnabled } from '../auth'
+import { showReview, withoutReview } from '../completion'
 import { NO_BASE } from './IndicatorCards'
 
 const DONE = '#1e5b45' // verde con significado: completadas (no es el color de marca)
@@ -77,11 +79,14 @@ function FilterBar({
   filters,
   options,
   scopeOptions,
+  review,
   onChange,
 }: {
   filters: DashboardFilters
   options: FilterOptions
   scopeOptions?: ScopeOption[]
+  /** Ofrecer «En revisión» (`showReview`). */
+  review: boolean
   onChange: (f: DashboardFilters) => void
 }) {
   const set = (k: FilterKey, v: string | null) => onChange({ ...filters, [k]: v ?? undefined })
@@ -93,8 +98,8 @@ function FilterBar({
     { key: 'finca', data: values(options.fincas) },
     { key: 'categoria', data: values(options.categorias) },
     { key: 'prioridad', data: PRIORITY_OPTIONS },
-    { key: 'estado', data: STATUS_OPTIONS },
-    { key: 'condicion', data: CONDITION_OPTIONS },
+    { key: 'estado', data: withoutReview(STATUS_OPTIONS, review) },
+    { key: 'condicion', data: withoutReview(CONDITION_OPTIONS, review) },
   ]
   const areaData = scopeOptions ? areaOptions(scopeOptions) : []
   const areaLabel = new Map(areaData.map((o) => [o.value, o.label]))
@@ -366,8 +371,8 @@ function StatusCards({ s, filters, onFilters }: CardProps) {
   )
 }
 
-function ConditionCards({ s, filters, onFilters }: CardProps) {
-  const cards = conditionCards(s.por_condicion)
+function ConditionCards({ s, filters, onFilters, review }: CardProps & { review: boolean }) {
+  const cards = conditionCards(s.por_condicion, review)
   return (
     <SimpleGrid cols={{ base: 2, sm: 3, lg: cards.length }} spacing="xs">
       {cards.map((c) => (
@@ -682,9 +687,15 @@ export function DashboardView({
   /** Lista de acciones del grupo elegido (la pone quien usa el tablero). */
   children?: ReactNode
 }) {
+  const evidences = useEvidencesEnabled()
   const pick = (k: FilterKey) => (v: string | null) => {
     if (v) onFilters({ ...filters, [k]: v })
   }
+  // «En revisión» solo con evidencias encendidas o si queda alguna (o si ya está elegida en un filtro)
+  const review =
+    showReview(evidences, resumen.por_estado.en_revision ?? 0, resumen.por_condicion.en_revision ?? 0) ||
+    filters.estado === 'en_revision' ||
+    filters.condicion === 'en_revision'
   // Distrito, finca y categoría solo si las acciones filtradas los usan (nunca barras "Sin dato")
   const charts: ReactNode[] = [
     <ChartCard
@@ -715,7 +726,13 @@ export function DashboardView({
     )
   return (
     <Stack gap="md">
-      <FilterBar filters={filters} options={opciones} scopeOptions={scopeOptions} onChange={onFilters} />
+      <FilterBar
+        filters={filters}
+        options={opciones}
+        scopeOptions={scopeOptions}
+        review={review}
+        onChange={onFilters}
+      />
       <Grid gap="xs">
         <Grid.Col span={{ base: 12, md: 4 }}>
           <CountdownCard c={conteo} label={conteoLabel} />
@@ -728,7 +745,7 @@ export function DashboardView({
         <StatusCards s={resumen} filters={filters} onFilters={onFilters} />
       </CardRow>
       <CardRow title="Por condición">
-        <ConditionCards s={resumen} filters={filters} onFilters={onFilters} />
+        <ConditionCards s={resumen} filters={filters} onFilters={onFilters} review={review} />
       </CardRow>
       <Text size="xs" c="dimmed">
         Calculado al {formatDate(hoy)} (hoy en la planta). Clic en una tarjeta, barra o tabla para ver esas acciones.
