@@ -195,6 +195,17 @@ export function userStatus(u: { activo: boolean; invitacion_pendiente: boolean }
   return { label: 'Activo', color: 'verde' }
 }
 
+/** Tableros separados por tipo de departamento (rediseño, 2026-11-29). */
+export const DASHBOARD_TITLE: Record<'areas' | 'infraestructura', string> = {
+  areas: 'Indicadores – Áreas',
+  infraestructura: 'Indicadores – Infraestructura',
+}
+
+export const DEPARTMENT_KIND_LABEL: Record<string, string> = {
+  areas: 'Áreas',
+  infraestructura: 'Infraestructura',
+}
+
 /** Perfil de columnas que detectó el importador (reglas-negocio §9). */
 export const IMPORT_PROFILE_LABEL: Record<string, string> = {
   hallazgo_accion: 'Hallazgo → acción (formato de RH)',

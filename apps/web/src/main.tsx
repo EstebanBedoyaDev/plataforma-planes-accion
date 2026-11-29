@@ -1,5 +1,10 @@
-import '@fontsource/public-sans/400.css'
-import '@fontsource/public-sans/500.css'
+// Fuentes autoalojadas (@fontsource, versión exacta): la CSP de producción no permite Google Fonts.
+// Inter para el texto y Public Sans para los títulos (rediseño, 2026-11-29).
+import '@fontsource/inter/400.css'
+import '@fontsource/inter/500.css'
+import '@fontsource/inter/600.css'
+import '@fontsource/inter/700.css'
+import '@fontsource/public-sans/600.css'
 import '@fontsource/public-sans/700.css'
 import '@mantine/core/styles.css'
 import './index.css'

@@ -6,7 +6,7 @@ import { AppLayout } from './routes/AppLayout'
 import { DepartmentsPage } from './routes/DepartmentsPage'
 import { HomePage } from './routes/HomePage'
 import { ImportPage } from './routes/ImportPage'
-import { IndicatorsPage } from './routes/IndicatorsPage'
+import { IndicatorsPage, IndicatorsRedirect } from './routes/IndicatorsPage'
 import { InvitationPage } from './routes/InvitationPage'
 import { LoginPage } from './routes/LoginPage'
 import { MyAccountPage } from './routes/MyAccountPage'
@@ -30,7 +30,12 @@ export function App() {
           <Route path="usuarios" element={<UsersPage />} />
           <Route path="planes" element={<PlansPage />} />
           <Route path="planes/:id" element={<PlanDetailPage />} />
-          <Route path="indicadores" element={<IndicatorsPage />} />
+          <Route path="indicadores" element={<IndicatorsRedirect />} />
+          <Route path="indicadores/areas" element={<IndicatorsPage key="areas" tipo="areas" />} />
+          <Route
+            path="indicadores/infraestructura"
+            element={<IndicatorsPage key="infraestructura" tipo="infraestructura" />}
+          />
           <Route
             path="calendario"
             element={

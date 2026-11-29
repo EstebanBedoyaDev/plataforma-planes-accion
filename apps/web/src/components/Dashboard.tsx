@@ -30,9 +30,8 @@ import {
   type BarRow,
   conditionCards,
   type Countdown,
-  countdownText,
   type DashboardFilters,
-  dayOfPlanText,
+  type DashboardKind,
   type DashboardSummary,
   FILTER_KEYS,
   FILTER_LABEL,
@@ -42,6 +41,7 @@ import {
   type Group as GroupData,
   groupBars,
   hasFilters,
+  IN_PROCESS_LABEL,
   pctLabelPlacement,
   type ProgressRow,
   progressRows,
@@ -61,14 +61,19 @@ import {
 } from '../labels'
 import { useEvidencesEnabled } from '../auth'
 import { showReview, withoutReview } from '../completion'
+import { CountdownCard } from './CountdownCard'
 import { NO_BASE } from './IndicatorCards'
+import { KpiCard } from './KpiCard'
 
 const DONE = '#1e5b45' // verde con significado: completadas (no es el color de marca)
 const PENDING = '#adb5bd' // neutro: lo que falta (con etiqueta y tabla, nunca solo el color)
 const PLANNED = '#1c7ed6'
 
 const PRIORITY_OPTIONS = Object.entries(PRIORITY_LABEL).map(([value, label]) => ({ value, label }))
-const STATUS_OPTIONS = Object.entries(ACTION_STATUS_LABEL).map(([value, label]) => ({ value, label }))
+const STATUS_OPTIONS = [
+  ...Object.entries(ACTION_STATUS_LABEL).map(([value, label]) => ({ value, label })),
+  { value: 'en_proceso', label: IN_PROCESS_LABEL }, // agrupado: tarjeta «En proceso» del inicio
+]
 const CONDITION_OPTIONS = Object.keys(CONDITION_URGENCY)
   .sort((a, b) => CONDITION_URGENCY[a] - CONDITION_URGENCY[b])
   .map((c) => ({ value: c, label: CONDITION_LABEL[c] }))
@@ -80,8 +85,11 @@ function FilterBar({
   options,
   scopeOptions,
   review,
+  places,
   onChange,
 }: {
+  /** Distrito, finca y categoría (solo infraestructura). */
+  places: boolean
   filters: DashboardFilters
   options: FilterOptions
   scopeOptions?: ScopeOption[]
@@ -94,9 +102,13 @@ function FilterBar({
   const selects: { key: FilterKey; data: { value: string; label: string }[] }[] = [
     // En planta/departamentos el área va en el filtro múltiple de abajo (con su departamento)
     ...(scopeOptions ? [] : [{ key: 'area' as const, data: values(options.areas) }]),
-    { key: 'distrito', data: values(options.distritos) },
-    { key: 'finca', data: values(options.fincas) },
-    { key: 'categoria', data: values(options.categorias) },
+    ...(places
+      ? [
+          { key: 'distrito' as const, data: values(options.distritos) },
+          { key: 'finca' as const, data: values(options.fincas) },
+          { key: 'categoria' as const, data: values(options.categorias) },
+        ]
+      : []),
     { key: 'prioridad', data: PRIORITY_OPTIONS },
     { key: 'estado', data: withoutReview(STATUS_OPTIONS, review) },
     { key: 'condicion', data: withoutReview(CONDITION_OPTIONS, review) },
@@ -185,103 +197,19 @@ function FilterBar({
 
 // ---------- tarjetas ----------
 
-function Kpi({ label, value, hint, tone }: { label: string; value: ReactNode; hint?: string; tone?: string }) {
-  return (
-    <Card withBorder padding="sm" radius="md">
-      <Text size="xs" c="dimmed" fw={500} tt="uppercase" lts={0.3}>
-        {label}
-      </Text>
-      <Text fw={700} fz={28} lh={1.2} c={tone}>
-        {value}
-      </Text>
-      {hint && (
-        <Text size="xs" c="dimmed">
-          {hint}
-        </Text>
-      )}
-    </Card>
-  )
-}
-
-function CountdownCard({ c, label }: { c: Countdown | null; label: string }) {
-  if (!c) {
-    return (
-      <Card withBorder padding="md" radius="md">
-        <Text size="xs" c="dimmed" fw={500} tt="uppercase">
-          {label}
-        </Text>
-        <Text size="sm" c="dimmed" mt={4}>
-          Sin fecha de finalización ni acciones abiertas.
-        </Text>
-      </Card>
-    )
-  }
-  const color = c.urgente ? 'red.8' : 'azul.7'
-  return (
-    <Card
-      withBorder
-      padding="md"
-      radius="md"
-      style={{ borderColor: `var(--mantine-color-${c.urgente ? 'red-6' : 'azul-3'})`, borderWidth: 2 }}
-    >
-      <Text size="xs" c="dimmed" fw={500} tt="uppercase">
-        {label}
-      </Text>
-      <Group gap="xs" align="baseline" wrap="nowrap">
-        <Text fw={800} fz={48} lh={1} c={color}>
-          {Math.abs(c.dias)}
-        </Text>
-        <Text fw={600} c={color}>
-          {c.dias < 0 ? (Math.abs(c.dias) === 1 ? 'día de atraso' : 'días de atraso') : c.dias === 1 ? 'día' : 'días'}
-        </Text>
-      </Group>
-      <Text size="sm" mt={4}>
-        {countdownText(c)} · {formatDate(c.fecha)}
-      </Text>
-      {dayOfPlanText(c) && c.transcurrido !== null && (
-        <Stack gap={2} mt="xs">
-          <Group justify="space-between" wrap="nowrap">
-            <Text size="xs" fw={600}>
-              {dayOfPlanText(c)}
-            </Text>
-            <Text size="xs" c="dimmed">
-              {formatPct(c.transcurrido)} del tiempo
-            </Text>
-          </Group>
-          <Progress
-            value={c.transcurrido * 100}
-            size="sm"
-            color={c.urgente ? 'red.7' : 'azul.7'}
-            aria-label={`Tiempo transcurrido del plan: ${dayOfPlanText(c)} (${formatPct(c.transcurrido)})`}
-          />
-          {c.inicio && (
-            <Text size="xs" c="dimmed">
-              Desde el {formatDate(c.inicio)}
-            </Text>
-          )}
-        </Stack>
-      )}
-      {c.urgente && (
-        <Text size="xs" c="red.8" fw={600}>
-          {c.dias < 0 ? 'La fecha de finalización ya pasó' : 'Quedan pocos días'}
-        </Text>
-      )}
-    </Card>
-  )
-}
-
 function Kpis({ s }: { s: DashboardSummary }) {
   const ind = s.indicadores
   return (
     <SimpleGrid cols={{ base: 2 }} spacing="xs">
-      <Kpi
+      <KpiCard
         label="Cumplimiento a la fecha"
         value={ind.cumplimiento_a_la_fecha === null ? '—' : formatPct(ind.cumplimiento_a_la_fecha)}
+        progress={ind.cumplimiento_a_la_fecha}
         hint={
           ind.cumplimiento_a_la_fecha === null ? NO_BASE : `${ind.exigibles_completadas} de ${ind.exigibles} exigibles`
         }
       />
-      <Kpi
+      <KpiCard
         label="Avance"
         value={ind.avance_plan === null ? '—' : formatPct(ind.avance_plan)}
         hint={`Sobre ${ind.total} ${ind.total === 1 ? 'acción' : 'acciones'}, sin canceladas`}
@@ -371,10 +299,12 @@ function StatusCards({ s, filters, onFilters }: CardProps) {
   )
 }
 
-function ConditionCards({ s, filters, onFilters, review }: CardProps & { review: boolean }) {
-  const cards = conditionCards(s.por_condicion, review)
+function ConditionCards({ s, filters, onFilters }: CardProps) {
+  const cards = conditionCards(s.por_condicion)
+  const isActive = (f: DashboardFilters) =>
+    (f.estado ?? undefined) === filters.estado && (f.condicion ?? undefined) === filters.condicion
   return (
-    <SimpleGrid cols={{ base: 2, sm: 3, lg: cards.length }} spacing="xs">
+    <SimpleGrid cols={{ base: 2, sm: cards.length }} spacing="xs">
       {cards.map((c) => (
         <PickCard
           key={c.condicion}
@@ -384,9 +314,14 @@ function ConditionCards({ s, filters, onFilters, review }: CardProps & { review:
           hint={
             c.condicion === 'cancelada' ? 'Fuera del total' : c.pct === null ? undefined : `${formatPct(c.pct)} del total`
           }
-          active={filters.condicion === c.condicion}
+          active={isActive(c.filter)}
           onClick={() =>
-            onFilters({ ...filters, condicion: filters.condicion === c.condicion ? undefined : c.condicion })
+            // Otra vez sobre la tarjeta activa, quita el filtro. «Cumplida» filtra por estado completada (ambas).
+            onFilters(
+              isActive(c.filter)
+                ? { ...filters, estado: undefined, condicion: undefined }
+                : { ...filters, estado: undefined, condicion: undefined, ...c.filter },
+            )
           }
         />
       ))}
@@ -673,8 +608,14 @@ export function DashboardView({
   filters,
   onFilters,
   hoy,
+  kind,
+  showPlan = false,
   children,
 }: {
+  /** Tablero de áreas: sin filtros ni gráficas de distrito, finca y categoría (pedido del cliente, §4.1). */
+  kind?: DashboardKind
+  /** Nombre del plan de la cuenta regresiva (tableros generales). */
+  showPlan?: boolean
   resumen: DashboardSummary
   conteo: Countdown | null
   conteoLabel: string
@@ -696,7 +637,8 @@ export function DashboardView({
     showReview(evidences, resumen.por_estado.en_revision ?? 0, resumen.por_condicion.en_revision ?? 0) ||
     filters.estado === 'en_revision' ||
     filters.condicion === 'en_revision'
-  // Distrito, finca y categoría solo si las acciones filtradas los usan (nunca barras "Sin dato")
+  const infra = kind !== 'areas'
+  // Distrito, finca y categoría solo en infraestructura y si las acciones filtradas los usan (nunca "Sin dato")
   const charts: ReactNode[] = [
     <ChartCard
       key="prioridad"
@@ -706,19 +648,19 @@ export function DashboardView({
       <PriorityProgress groups={resumen.por_prioridad} onPick={(v) => pick('prioridad')(v)} />
     </ChartCard>,
   ]
-  if (resumen.por_distrito.length > 0)
+  if (infra && resumen.por_distrito.length > 0)
     charts.push(
       <ChartCard key="distrito" title="Avance por distrito" subtitle="Completadas sobre el total (sin canceladas)">
         <PlaceProgress groups={resumen.por_distrito} label="distrito" onPick={pick('distrito')} />
       </ChartCard>,
     )
-  if (resumen.por_finca.length > 0)
+  if (infra && resumen.por_finca.length > 0)
     charts.push(
       <ChartCard key="finca" title="Avance por finca" subtitle="Completadas sobre el total (sin canceladas)">
         <PlaceProgress groups={resumen.por_finca} label="finca" onPick={pick('finca')} />
       </ChartCard>,
     )
-  if (resumen.por_categoria.length > 0)
+  if (infra && resumen.por_categoria.length > 0)
     charts.push(
       <ChartCard key="categoria" title="Por categoría" subtitle="Completadas y sin completar">
         <GroupBars groups={resumen.por_categoria} onPick={pick('categoria')} />
@@ -731,11 +673,12 @@ export function DashboardView({
         options={opciones}
         scopeOptions={scopeOptions}
         review={review}
+        places={infra}
         onChange={onFilters}
       />
       <Grid gap="xs">
         <Grid.Col span={{ base: 12, md: 4 }}>
-          <CountdownCard c={conteo} label={conteoLabel} />
+          <CountdownCard c={conteo} label={conteoLabel} showPlan={showPlan} />
         </Grid.Col>
         <Grid.Col span={{ base: 12, md: 8 }}>
           <Kpis s={resumen} />
@@ -745,7 +688,7 @@ export function DashboardView({
         <StatusCards s={resumen} filters={filters} onFilters={onFilters} />
       </CardRow>
       <CardRow title="Por condición">
-        <ConditionCards s={resumen} filters={filters} onFilters={onFilters} review={review} />
+        <ConditionCards s={resumen} filters={filters} onFilters={onFilters} />
       </CardRow>
       <Text size="xs" c="dimmed">
         Calculado al {formatDate(hoy)} (hoy en la planta). Clic en una tarjeta, barra o tabla para ver esas acciones.

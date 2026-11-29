@@ -13,7 +13,7 @@ function entry(over: Partial<CalendarEntry> = {}): CalendarEntry {
     accion_id: 1,
     plan_id: 2,
     plan_titulo: 'Plan SSO',
-    departamento: { id: 3, codigo: 'SSO', nombre: 'Seguridad' },
+    departamento: { id: 3, codigo: 'SSO', nombre: 'Seguridad', tipo: 'areas' },
     seq: 4,
     accion: 'Reponer botiquines',
     fecha_limite: '2026-10-31',

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
 import { useEvidencesEnabled } from '../auth'
+import { FULL_BADGE } from '../badges'
 
 import {
   ACTION_STATUS_COLOR,
@@ -22,7 +23,7 @@ import { ProgressBar, ProgressControl } from './ProgressControl'
 /** Estado de la acción (lo registra una persona). La condición la calcula la API (ConditionBadge). */
 export function ActionStatusBadge({ estado }: { estado: string }) {
   return (
-    <Badge color={ACTION_STATUS_COLOR[estado] ?? 'gray'} variant="light">
+    <Badge color={ACTION_STATUS_COLOR[estado] ?? 'gray'} variant="light" styles={FULL_BADGE}>
       {labelOf(ACTION_STATUS_LABEL, estado)}
     </Badge>
   )
@@ -188,8 +189,9 @@ export function ActionCard({ action, onOpen }: { action: Action | ActionWithPlan
   return (
     <Card withBorder padding="sm">
       <Stack gap={6}>
-        <Group justify="space-between" wrap="nowrap" align="flex-start">
-          <Text size="xs" c="dimmed">
+        {/* Chips en su propia fila con salto de línea: completos también a 390 px (antes se recortaban, «En r…») */}
+        <Group justify="space-between" wrap="wrap" align="flex-start" gap={6}>
+          <Text size="xs" c="dimmed" miw={0}>
             {plan ? (
               <Anchor component={Link} to={`/planes/${plan.id}`} size="xs">
                 {plan.departamento.codigo} · {plan.titulo}
@@ -197,7 +199,7 @@ export function ActionCard({ action, onOpen }: { action: Action | ActionWithPlan
             ) : null}
             {plan ? ' · ' : ''}Acción n.º {action.seq}
           </Text>
-          <Group gap={4} wrap="nowrap">
+          <Group gap={4} wrap="wrap">
             <ConditionBadge condicion={action.condicion} dias={action.dias_restantes} />
             <ActionStatusBadge estado={action.estado} />
           </Group>

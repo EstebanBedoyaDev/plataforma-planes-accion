@@ -9,7 +9,11 @@ export interface Department {
   sede: string | null
   dias_aviso: number
   activo: boolean
+  /** En qué tablero salen sus planes: «Indicadores – Áreas» o «– Infraestructura» (reglas-negocio §4.1). */
+  tipo: DepartmentKind
 }
+
+export type DepartmentKind = 'areas' | 'infraestructura'
 
 export interface DepartmentInput {
   codigo: string
@@ -17,6 +21,7 @@ export interface DepartmentInput {
   sede: string | null
   /** Si falta al crear, la API aplica el valor por defecto de la planta. */
   dias_aviso?: number
+  tipo?: DepartmentKind
 }
 
 const KEY = ['departments'] as const

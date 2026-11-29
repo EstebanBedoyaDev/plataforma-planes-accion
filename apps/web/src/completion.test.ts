@@ -9,7 +9,6 @@ import {
   wantsMarkDone,
   withoutReview,
 } from './completion'
-import { conditionCards } from './dashboard'
 import { transitionLabel } from './labels'
 
 const opt = (destino: string, pide_cumplimiento = false) => ({
@@ -66,13 +65,6 @@ describe('«En revisión» con las evidencias apagadas', () => {
     expect(showReview(true, 0)).toBe(true)
     expect(showReview(false, 0, 0)).toBe(false)
     expect(showReview(false, 0, 2)).toBe(true)
-  })
-
-  it('quita la tarjeta del tablero', () => {
-    const keys = (review: boolean) => conditionCards({ vencida: 1, cumplida: 2 }, review).map((c) => c.condicion)
-    expect(keys(true)).toContain('en_revision')
-    expect(keys(false)).toEqual(['vencida', 'por_vencer', 'al_dia', 'cumplida', 'cumplida_tarde'])
-    expect(conditionCards({ vencida: 1, cumplida: 3 }, false)[0].pct).toBe(0.25)
   })
 
   it('quita la opción de los filtros', () => {

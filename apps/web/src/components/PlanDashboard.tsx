@@ -17,7 +17,7 @@ export default function PlanDashboard({ plan, onOpen }: { plan: PlanDetail; onOp
   if (dash.isError) return <ErrorAlert error={dash.error} />
   const d = dash.data
   const filtered = hasFilters(filters)
-  const shown = plan.acciones.filter((a) => matchesFilters(a, filters)).sort(byUrgency)
+  const shown = plan.acciones.filter((a) => matchesFilters(a, filters, d.resumen.grupos_estado)).sort(byUrgency)
   return (
     <DashboardView
       resumen={d.resumen}
@@ -27,6 +27,7 @@ export default function PlanDashboard({ plan, onOpen }: { plan: PlanDetail; onOp
       filters={filters}
       onFilters={setFilters}
       hoy={d.hoy_planta}
+      kind={plan.departamento.tipo}
     >
       {!d.fecha_fin && (
         <Alert color="yellow" variant="light">

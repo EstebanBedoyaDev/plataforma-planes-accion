@@ -6,7 +6,11 @@ import {
   type Countdown,
   countdownText,
   dayOfPlanText,
+  daysLeftText,
+  filtersFromSearch,
   filtersQuery,
+  filtersToSearch,
+  filterValueLabel,
   groupBars,
   hasFilters,
   matchesFilters,
@@ -20,6 +24,8 @@ import {
 
 const cd = (over: Partial<Countdown> = {}): Countdown => ({
   fecha: '2026-10-20',
+  fin: '2026-10-21T05:59:59Z',
+  plan: null,
   dias: 9,
   urgente: true,
   inicio: '2026-09-01',
@@ -47,28 +53,52 @@ describe('tablero', () => {
     expect(hasFilters({ estado: 'en_progreso' })).toBe(true)
   })
 
-  it('tarjetas por condición: todas en orden fijo, % sobre el total sin canceladas', () => {
-    const cards = conditionCards({ cumplida: 2, vencida: 1, al_dia: 1 })
+  it('tarjetas por condición (pedido del cliente): vencida, por vencer y cumplida (todas las completadas)', () => {
+    const cards = conditionCards({ cumplida: 2, cumplida_tarde: 1, vencida: 1, al_dia: 1, en_revision: 1 })
     expect(cards.map((c) => [c.label, c.value])).toEqual([
       ['Vencida', 1],
       ['Por vencer', 0],
-      ['Al día', 1],
-      ['En revisión', 0],
-      ['Cumplida', 2],
-      ['Cumplida tarde', 0],
+      ['Cumplida', 3],
     ])
-    expect(cards.map((c) => c.pct)).toEqual([0.25, 0, 0.25, 0, 0.5, 0])
+    // % sobre el total sin canceladas (las demás condiciones cuentan en la base aunque no tengan tarjeta)
+    expect(cards.map((c) => c.pct)).toEqual([1 / 6, 0, 0.5])
+    // «Cumplida» filtra por estado completada (cumplida y cumplida tarde); las demás, por su condición
+    expect(cards.map((c) => c.filter)).toEqual([{ condicion: 'vencida' }, { condicion: 'por_vencer' }, { estado: 'completada' }])
     // mismos colores que las etiquetas de condición (CONDITION_COLOR), no una paleta propia
     expect(cards[0].color).toBe('red.6')
-    expect(cards[4].color).toBe('teal.6')
+    expect(cards[2].color).toBe('teal.6')
   })
 
   it('canceladas solo si hay, al final y fuera del total', () => {
     const cards = conditionCards({ vencida: 1, cancelada: 3 })
-    expect(cards).toHaveLength(7)
-    expect(cards[6]).toMatchObject({ condicion: 'cancelada', value: 3, pct: null })
+    expect(cards).toHaveLength(4)
+    expect(cards[3]).toMatchObject({ condicion: 'cancelada', value: 3, pct: null, filter: { condicion: 'cancelada' } })
     expect(cards[0].pct).toBe(1)
     expect(conditionCards({}).every((c) => c.pct === null && c.value === 0)).toBe(true)
+  })
+
+  it('filtros en la URL (los tableros se pueden enlazar)', () => {
+    const f = filtersFromSearch(new URLSearchParams('estado=en_proceso&condicion=vencida&areas=5&areas=5:Obra&x=1'))
+    expect(f).toEqual({ estado: 'en_proceso', condicion: 'vencida', areas: ['5', '5:Obra'] })
+    expect(filtersFromSearch(new URLSearchParams(''))).toEqual({})
+    expect(filtersToSearch({ estado: 'completada', areas: ['5'] }).toString()).toBe('estado=completada&areas=5')
+  })
+
+  it('«en proceso» agrupa en progreso y en revisión', () => {
+    expect(filterValueLabel('estado', 'en_proceso')).toBe('En proceso')
+    const a = { distrito: null, finca: null, categoria: null, area: null, prioridad: 'media', condicion: 'al_dia' }
+    const groups = { en_proceso: ['en_progreso', 'en_revision'] } // como lo entrega la API
+    expect(matchesFilters({ ...a, estado: 'en_revision' }, { estado: 'en_proceso' }, groups)).toBe(true)
+    expect(matchesFilters({ ...a, estado: 'en_progreso' }, { estado: 'en_proceso' }, groups)).toBe(true)
+    expect(matchesFilters({ ...a, estado: 'pendiente' }, { estado: 'en_proceso' }, groups)).toBe(false)
+  })
+
+  it('días que faltan', () => {
+    expect(daysLeftText(5)).toBe('Faltan 5 días')
+    expect(daysLeftText(1)).toBe('Falta 1 día')
+    expect(daysLeftText(0)).toBe('Finaliza hoy')
+    expect(daysLeftText(-1)).toBe('Finalizó hace 1 día')
+    expect(daysLeftText(-3)).toBe('Finalizó hace 3 días')
   })
 
   it('tarjetas por estado: total, sin empezar y en progreso (sin repetir las de condición)', () => {
@@ -95,8 +125,8 @@ describe('tablero', () => {
 
   it('opciones del filtro Área: cada departamento y sus áreas', () => {
     const opts = areaOptions([
-      { departamento: { id: 2, codigo: 'RH', nombre: 'Recursos Humanos' }, areas: [] },
-      { departamento: { id: 5, codigo: 'INF', nombre: 'Infraestructura' }, areas: ['Contraloría', 'Ingeniería'] },
+      { departamento: { id: 2, codigo: 'RH', nombre: 'Recursos Humanos', tipo: 'areas' }, areas: [] },
+      { departamento: { id: 5, codigo: 'INF', nombre: 'Infraestructura', tipo: 'areas' }, areas: ['Contraloría', 'Ingeniería'] },
     ])
     expect(opts).toEqual([
       { value: '2', label: 'Recursos Humanos' },
@@ -161,19 +191,19 @@ describe('tablero', () => {
   })
 
   it('título del alcance: el departamento si solo hay uno', () => {
-    const dep = (id: number, nombre: string) => ({ departamento: { id, codigo: `D${id}`, nombre }, areas: [] })
+    const dep = (id: number, nombre: string) => ({ departamento: { id, codigo: `D${id}`, nombre, tipo: 'areas' as const }, areas: [] })
     const base = { departamento: null, alcances: [dep(1, 'Uno'), dep(2, 'Dos')] }
     expect(scopeTitle({ ...base, alcance: 'planta' })).toBe('Toda la planta')
     expect(scopeTitle({ ...base, alcance: 'departamentos' })).toBe('Mis departamentos')
     expect(scopeTitle({ ...base, alcance: 'departamentos', alcances: [dep(2, 'Dos')] })).toBe('Dos')
     expect(scopeTitle({ ...base, alcance: 'planta', alcances: [dep(2, 'Dos')] })).toBe('Toda la planta')
     expect(
-      scopeTitle({ alcance: 'departamento', departamento: { id: 3, codigo: 'D3', nombre: 'Tres' }, alcances: [] }),
+      scopeTitle({ alcance: 'departamento', departamento: { id: 3, codigo: 'D3', nombre: 'Tres', tipo: 'areas' }, alcances: [] }),
     ).toBe('Tres')
   })
 
   it('el filtro Área se oculta con un solo departamento sin áreas', () => {
-    const d = { id: 1, codigo: 'RH', nombre: 'RH' }
+    const d = { id: 1, codigo: 'RH', nombre: 'RH', tipo: 'areas' as const }
     expect(showAreaFilter([{ departamento: d, areas: [] }])).toBe(false)
     expect(showAreaFilter([{ departamento: d, areas: ['Ing'] }])).toBe(true)
     expect(showAreaFilter([{ departamento: d, areas: [] }, { departamento: { ...d, id: 2 }, areas: [] }])).toBe(true)

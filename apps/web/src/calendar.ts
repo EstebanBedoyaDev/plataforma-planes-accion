@@ -11,7 +11,7 @@ export interface CalendarQuery {
 }
 
 /** Bajo la clave 'actions': se refresca con cualquier cambio de planes o acciones (`useInvalidate`). */
-export function useCalendar(q: CalendarQuery) {
+export function useCalendar(q: CalendarQuery, enabled = true) {
   const qs = new URLSearchParams()
   if (q.range) {
     qs.set('desde', q.range.desde)
@@ -24,5 +24,6 @@ export function useCalendar(q: CalendarQuery) {
     queryKey: ['actions', 'calendario', q],
     queryFn: () => api<CalendarResponse>(`/api/v1/calendario${query ? `?${query}` : ''}`),
     placeholderData: keepPreviousData,
+    enabled,
   })
 }

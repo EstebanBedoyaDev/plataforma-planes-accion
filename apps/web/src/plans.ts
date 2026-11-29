@@ -27,6 +27,8 @@ export interface DepartmentRef {
   id: number
   codigo: string
   nombre: string
+  /** Tablero donde salen sus planes: «Indicadores – Áreas» o «– Infraestructura» (lo fija el admin). */
+  tipo: 'areas' | 'infraestructura'
 }
 
 export interface Person {
@@ -200,8 +202,12 @@ export function useActionsToReview(enabled: boolean) {
   })
 }
 
-export function useIndicators() {
-  return useQuery({ queryKey: ['indicadores'], queryFn: () => api<PlantIndicators>('/api/v1/indicadores') })
+export function useIndicators(enabled = true) {
+  return useQuery({
+    queryKey: ['indicadores'],
+    queryFn: () => api<PlantIndicators>('/api/v1/indicadores'),
+    enabled,
+  })
 }
 
 export function usePossibleResponsibles(planId: number, enabled: boolean) {

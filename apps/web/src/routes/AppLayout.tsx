@@ -4,6 +4,7 @@ import { Link, Outlet, useLocation, useNavigate, useOutletContext } from 'react-
 
 import { type Me, useLogout } from '../auth'
 import { APP_NAME, LOGO_WHITE } from '../brand'
+import { DASHBOARD_TITLE } from '../labels'
 import { NotificationBell } from '../components/NotificationBell'
 
 interface MenuItem {
@@ -16,9 +17,14 @@ interface MenuItem {
 function menuFor(me: Me): MenuItem[] {
   return [
     { to: '/', label: 'Inicio', visible: true },
-    { to: '/planes', label: 'Planes', visible: me.permisos.ver_planes },
+    { to: '/planes', label: 'Gestión de actividades', visible: me.permisos.ver_planes },
+    { to: '/indicadores/areas', label: DASHBOARD_TITLE.areas, visible: me.permisos.ver_tablero_areas },
+    {
+      to: '/indicadores/infraestructura',
+      label: DASHBOARD_TITLE.infraestructura,
+      visible: me.permisos.ver_tablero_infraestructura,
+    },
     { to: '/calendario', label: 'Calendario', visible: me.permisos.ver_planes },
-    { to: '/indicadores', label: 'Indicadores', visible: me.permisos.ver_planes },
     { to: '/importar', label: 'Importar', visible: me.permisos.gestionar_planes },
     { to: '/departamentos', label: 'Departamentos', visible: me.permisos.gestionar_departamentos },
     { to: '/usuarios', label: 'Usuarios', visible: me.permisos.gestionar_usuarios },
