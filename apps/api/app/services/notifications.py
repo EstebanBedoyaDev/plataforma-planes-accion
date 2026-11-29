@@ -17,7 +17,7 @@ from datetime import date
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, joinedload
 
-from app.config import utcnow
+from app.config import evidences_enabled, utcnow
 from app.domain import permissions as p
 from app.domain.alerts import NoticeKind, can_receive, event_dedupe_key
 from app.domain.condition import Status
@@ -104,7 +104,9 @@ def on_due_changed(db: Session, *, action: Action, plan: Plan, actor_id: int, lo
 
 
 def on_reviewed(db: Session, *, approved: bool, action: Action, plan: Plan, actor_id: int, log: AuditLog) -> None:
-    """Aprobada o rechazada, al responsable (sin el comentario de revisión)."""
+    """Aprobada o rechazada, al responsable (sin el comentario de revisión). Nada con las evidencias apagadas."""
+    if not evidences_enabled():
+        return
     kind = NoticeKind.APROBADA if approved else NoticeKind.RECHAZADA
     _to_responsible(db, kind, action, plan, actor_id, log)
 
@@ -119,6 +121,7 @@ def can_approve(user: User, action: Action, evidences: Iterable[Evidence]) -> bo
         actor_is_responsible=action.responsible_id == user.id,
         has_pending_evidence=any(ev.review_status == "pendiente" for ev in evidences),
         actor_uploaded_any_evidence=any(ev.uploaded_by == user.id for ev in evidences),
+        evidences_enabled=evidences_enabled(),
     )
 
 
@@ -135,7 +138,10 @@ def active_approvers(db: Session) -> list[User]:
 def on_review_requested(
     db: Session, *, action: Action, plan: Plan, evidences: Iterable[Evidence], actor_id: int, log: AuditLog
 ) -> None:
-    """A cada aprobador activo que puede aprobarla: nunca al responsable ni a quien subió una evidencia suya."""
+    """A cada aprobador activo que puede aprobarla: nunca al responsable ni a quien subió una evidencia suya. Nada con
+    las evidencias apagadas."""
+    if not evidences_enabled():
+        return
     evidences = list(evidences)
     audit_id = _audit_id(db, log)
     for user in active_approvers(db):

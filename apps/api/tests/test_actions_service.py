@@ -137,6 +137,7 @@ def test_jefe_of_other_department_cannot_self_assign(db, org):
     assert db.scalars(select(Action)).all() == []
 
 
+@pytest.mark.usefixtures("evidences_on")  # flujo con evidencias
 def test_jefe_self_assigned_still_needs_another_approver(db, org):
     """Regla 2: el jefe-responsable envía a revisión; aprueba un aprobador distinto; el jefe no aprueba."""
     a = _create(db, org, who="jefe", responsible_id=org["jefe"].id)

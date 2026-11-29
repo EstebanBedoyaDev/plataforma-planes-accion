@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.config import plant_date
 from app.db import get_db
 from app.deps import current_user, plant_today_dep
+from app.domain.completion import NOTE_MAX
 from app.domain.condition import Status
 from app.domain.dates import shortcut_due_date
 from app.domain.workflow import requires_comment
@@ -117,6 +118,7 @@ class EvidenceOut(BaseModel):
 class TransitionOptionOut(BaseModel):
     destino: str
     comentario_obligatorio: bool
+    pide_cumplimiento: bool  # "Marcar cumplida": la web pide fecha de cumplimiento y la nota "Cómo se verificó"
 
 
 class ActionOut(BaseModel):
@@ -142,7 +144,8 @@ class ActionOut(BaseModel):
     estado: str
     avance: int | None
     fecha_envio: date | None
-    fecha_cierre: date | None
+    fecha_cierre: date | None  # fecha de cumplimiento (la que cuenta para "a tiempo / tarde")
+    nota_cumplimiento: str | None  # "Cómo se verificó"; null si no hay o si no la puede ver (como las evidencias)
     transiciones_disponibles: list[TransitionOptionOut]
     editable: bool
     avance_editable: bool
@@ -179,8 +182,13 @@ class ActionOut(BaseModel):
             avance=a.progress_pct,
             fecha_envio=a.submitted_at,
             fecha_cierre=a.completed_at,
+            nota_cumplimiento=a.completion_note if caps.nota_visible else None,
             transiciones_disponibles=[
-                TransitionOptionOut(destino=t.value, comentario_obligatorio=requires_comment(Status(a.status), t))
+                TransitionOptionOut(
+                    destino=t.value,
+                    comentario_obligatorio=requires_comment(Status(a.status), t),
+                    pide_cumplimiento=caps.marcar_cumplida and t == Status.COMPLETADA,
+                )
                 for t in caps.transiciones
             ],
             editable=caps.editable,
@@ -279,6 +287,10 @@ class TransitionIn(BaseModel):
 
     destino: Target
     comentario: str | None = Field(None, max_length=2000)  # obligatorio al rechazar, cancelar, reabrir y reactivar
+    # Solo al marcar cumplida (decisión del cliente, 2026-11-28): fecha de cumplimiento (por defecto hoy en la planta)
+    # y "Cómo se verificó". El servicio valida la fecha (ni futura ni anterior al inicio del plan).
+    fecha_cumplimiento: date | None = None
+    nota: str | None = Field(None, max_length=NOTE_MAX)
 
 
 class ShortcutOut(BaseModel):
@@ -374,5 +386,14 @@ def transition_action(
     db: Session = Depends(get_db),
     today: date = Depends(plant_today_dep),
 ) -> ActionOut:
-    action = service.transition(db, user, action_id, Status(body.destino), comment=body.comentario, today=today)
+    action = service.transition(
+        db,
+        user,
+        action_id,
+        Status(body.destino),
+        comment=body.comentario,
+        today=today,
+        completed_on=body.fecha_cumplimiento,
+        note=body.nota,
+    )
     return ActionOut.one(db, user, action, today)

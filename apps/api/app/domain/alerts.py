@@ -48,6 +48,9 @@ DEADLINE_KINDS = frozenset(
     }
 )
 SUMMARY_KINDS = frozenset({NoticeKind.RESUMEN_DEPARTAMENTO, NoticeKind.RESUMEN_PLANTA})
+# Avisos del flujo de evidencias: no se generan ni se envían con las evidencias apagadas (decisión del cliente,
+# 2026-11-28; `EVIDENCIAS_HABILITADAS`).
+REVIEW_KINDS = frozenset({NoticeKind.POR_REVISAR, NoticeKind.APROBADA, NoticeKind.RECHAZADA})
 # Avisos que solo valen mientras el destinatario siga siendo el responsable de una acción abierta de un plan activo.
 RESPONSIBLE_KINDS = DEADLINE_KINDS | {NoticeKind.ASIGNADA, NoticeKind.ASIGNADAS_PLAN, NoticeKind.FECHA_CAMBIADA}
 

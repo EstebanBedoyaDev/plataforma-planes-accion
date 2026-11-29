@@ -346,6 +346,7 @@ def test_recipient_inactive_or_without_email_is_discarded(db, org, smtp):
     assert (r.discarded, r.sent, smtp.messages) == (2, 0, [])
 
 
+@pytest.mark.usefixtures("evidences_on")  # flujo con evidencias
 def test_review_notice_discarded_once_approved_but_result_always_sent(db, org, smtp):
     a = f.action(db, org["sso"], org["resp"], plan=org["plan"])
     f.evidence(db, a, org["resp"])
@@ -475,6 +476,7 @@ def test_sender_refused_stops_the_whole_run(db, org, smtp):
 # ---------- privacidad ----------
 
 
+@pytest.mark.usefixtures("evidences_on")  # flujo con evidencias
 def test_no_action_finding_or_comment_text_in_emails_or_logs(db, org, smtp, caplog):
     caplog.set_level(logging.DEBUG)
     a = _action(db, org, days=0)

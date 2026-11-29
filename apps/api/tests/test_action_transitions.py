@@ -11,6 +11,10 @@ from app.services import actions as svc
 from app.services.errors import Conflict, Forbidden, Invalid, NotFound
 from tests import factories as f
 
+# Flujo anterior (reglas-negocio §2.4): evidencias encendidas. El de cumplimiento directo: test_completion_api.py.
+pytestmark = pytest.mark.usefixtures("evidences_on")
+
+
 AS_OF = f.AS_OF
 LATER = AS_OF + timedelta(days=9)
 
@@ -339,8 +343,10 @@ def test_cancel_in_review_rejects_pending_evidence(db, org):
 
 def test_invalid_transition_is_invalid(db, org):
     a = _action(db, org)
-    with pytest.raises(Invalid, match="no permitida"):
+    with pytest.raises(Invalid, match="aprobar su evidencia"):  # con evidencias, no se completa directo
         _go(db, org, "coord", a, Status.COMPLETADA)
+    with pytest.raises(Invalid, match="no permitida"):
+        _go(db, org, "resp", a, Status.PENDIENTE)
 
 
 # ---------- plan y visibilidad ----------
@@ -394,7 +400,7 @@ def test_api_errors(db, org, login_as):
     coord = login_as(org["coord"])
     r = coord.post(_url(a), json={"destino": "completada"})
     assert r.status_code == 422
-    assert r.json() == {"detail": "Transición no permitida: pendiente -> completada"}
+    assert r.json() == {"detail": "La acción se completa al aprobar su evidencia: primero se envía a revisión"}
 
     r = coord.post(_url(a), json={"destino": "archivada"})
     assert r.status_code == 422 and r.json()["mensaje"] == "Datos no válidos"

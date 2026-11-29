@@ -25,13 +25,14 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, contains_eager, joinedload, selectinload
 
-from app.config import Settings, utcnow
+from app.config import Settings, evidences_enabled, utcnow
 from app.domain import permissions as p
 from app.domain.alerts import (
     ALERTABLE_STATUSES,
     DEADLINE_KINDS,
     EXTRA_WARNING_DAYS,
     RESPONSIBLE_KINDS,
+    REVIEW_KINDS,
     NoticeKind,
     deadline_dedupe_key,
     deadline_notice,
@@ -317,6 +318,8 @@ def _still_valid(db: Session, user: User, n: Notification) -> bool:
     if not notifications.recipient_ok(user):
         return False
     kind = NoticeKind(n.kind)
+    if kind in REVIEW_KINDS and not evidences_enabled():
+        return False  # pendiente de antes de apagar las evidencias: se descarta
     actor = actor_of(user)
     if kind == NoticeKind.RESUMEN_DEPARTAMENTO:
         dept = db.get(Department, (n.data or {}).get("department_id"))

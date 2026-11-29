@@ -63,6 +63,9 @@ class Settings(BaseSettings):
     storage_dir: Path | None = None
     evidence_max_mb: int = Field(10, ge=1, le=100)
     evidence_max_pending: int = Field(10, ge=1, le=100)  # evidencias pendientes por acción
+    # Evidencias apagadas por defecto (decisión del cliente, 2026-11-28): el aprobador marca la acción como cumplida.
+    # Con true vuelve el flujo anterior (subir evidencia -> en revisión -> aprobar). Nada se borra al apagarlas.
+    evidencias_habilitadas: bool = False
 
     # Correo (reglas-negocio §5). Por defecto, Mailpit de infra/docker-compose.yml. Gmail en producción:
     # smtp.gmail.com, 465 + ssl (o 587 + starttls), la cuenta como usuario y una contraseña de aplicación.
@@ -193,6 +196,11 @@ def deployment_warnings(s: Settings) -> list[str]:
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
+
+def evidences_enabled() -> bool:
+    """`EVIDENCIAS_HABILITADAS` (reglas-negocio §2.4). Se lee en cada petición (los tests la cambian)."""
+    return get_settings().evidencias_habilitadas
 
 
 def plant_today() -> date:

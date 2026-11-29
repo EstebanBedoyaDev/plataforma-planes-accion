@@ -86,3 +86,15 @@ def fixed_today(db):
         app.dependency_overrides[plant_today_dep] = lambda: d
 
     return _fix
+
+
+@pytest.fixture
+def evidences_on(monkeypatch):
+    """Flujo anterior (reglas-negocio §2.4): evidencias encendidas (`EVIDENCIAS_HABILITADAS=true`). Por defecto están
+    apagadas (decisión del cliente, 2026-11-28) y el aprobador marca la acción como cumplida."""
+    monkeypatch.setattr(get_settings(), "evidencias_habilitadas", True)
+
+
+@pytest.fixture
+def evidences_off(monkeypatch):
+    monkeypatch.setattr(get_settings(), "evidencias_habilitadas", False)

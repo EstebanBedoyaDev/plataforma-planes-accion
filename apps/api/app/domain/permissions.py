@@ -209,6 +209,15 @@ def can_download_evidence(a: Actor, *, department_id: int, actor_is_responsible:
     )
 
 
+def can_view_completion_note(a: Actor, *, department_id: int, actor_is_responsible: bool) -> bool:
+    """La nota "Cómo se verificó" (decisión del cliente, 2026-11-28) se ve como las evidencias (§2.4): coordinador de
+    planta, gerencia, responsable actual y jefe del departamento, si ven el departamento; nunca el admin. Puede colarse
+    un dato personal pese al aviso del formulario: mínimo necesario."""
+    return can_download_evidence(
+        a, department_id=department_id, actor_is_responsible=actor_is_responsible, actor_is_uploader=False
+    )
+
+
 def can_withdraw_evidence(
     a: Actor,
     *,

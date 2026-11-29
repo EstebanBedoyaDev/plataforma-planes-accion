@@ -219,7 +219,9 @@ class Action(TimestampMixin, Base):
     )
     progress_pct: Mapped[int | None] = mapped_column(Integer)
     submitted_at: Mapped[date | None] = mapped_column(Date)
-    completed_at: Mapped[date | None] = mapped_column(Date)
+    completed_at: Mapped[date | None] = mapped_column(Date)  # fecha de cumplimiento (la que cuenta para "a tiempo")
+    # "Cómo se verificó" al marcarla cumplida (decisión del cliente, 2026-11-28). Opcional; se ve como las evidencias.
+    completion_note: Mapped[str | None] = mapped_column(String(500))
 
     # Recurrencia (fase 2). RRULE iCal, p. ej. "FREQ=MONTHLY;BYMONTHDAY=5".
     recurrence_rule: Mapped[str | None] = mapped_column(String(255))

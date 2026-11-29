@@ -86,6 +86,7 @@ def test_login_ok_sets_httponly_cookie_and_me_works(db, user):
             "roles_globales_asignables": [],
             "roles_departamento_asignables": [],
         },
+        "funciones": {"evidencias": False},
     }
     assert r.json() == me.json()
 

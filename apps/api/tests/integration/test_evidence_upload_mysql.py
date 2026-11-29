@@ -20,7 +20,7 @@ from app.services import actions, evidences
 from app.services.errors import Conflict
 from tests import file_builders as fb
 
-pytestmark = pytest.mark.mysql
+pytestmark = [pytest.mark.mysql, pytest.mark.usefixtures("evidences_on")]  # flujo con evidencias
 
 AS_OF = date(2026, 10, 11)
 

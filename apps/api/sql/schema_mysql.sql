@@ -201,6 +201,7 @@ CREATE TABLE actions (
 	progress_pct INTEGER, 
 	submitted_at DATE, 
 	completed_at DATE, 
+	completion_note VARCHAR(500), 
 	recurrence_rule VARCHAR(255), 
 	parent_action_id INTEGER, 
 	created_at DATETIME NOT NULL DEFAULT (now()), 

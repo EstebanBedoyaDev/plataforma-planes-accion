@@ -4,8 +4,10 @@
 - La contraseña de todos los usuarios activos sale de la variable SEED_PASSWORD (obligatoria, mín. 12); nunca
   se imprime ni va a audit_log. Uso sin dejarla en el historial del shell:
   `read -rs SEED_PASSWORD && export SEED_PASSWORD && make seed; unset SEED_PASSWORD`
-- Todo pasa por los servicios (quedan en audit_log), también las evidencias: archivos ficticios pequeños generados
-  en código (PDF o PNG, app/cli/fake_files.py) que el servicio de evidencias guarda en STORAGE_DIR.
+- Todo pasa por los servicios (quedan en audit_log). Con las evidencias apagadas (por defecto, decisión del cliente
+  2026-11-28) el aprobador marca cumplidas las completadas (con nota) y las "en revisión" quedan en progreso con
+  avance; con `EVIDENCIAS_HABILITADAS=true`, archivos ficticios pequeños generados en código (PDF o PNG,
+  app/cli/fake_files.py) que el servicio de evidencias guarda en STORAGE_DIR.
 - Idempotente: si ya existe alguno de sus correos o códigos de departamento, avisa y no escribe nada.
 - `today` = hoy en la planta (`plant_today()`); los plazos se calculan respecto a él.
 """
@@ -20,7 +22,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.cli import fake_files
-from app.config import get_settings, plant_today
+from app.config import evidences_enabled, get_settings, plant_today
 from app.domain.condition import Status
 from app.models import Action, Department, User
 from app.security import MIN_PASSWORD_LEN
@@ -235,6 +237,9 @@ INFRA_PRIORITIES = ("alta", "media", "baja")
 INFRA_AREAS = ("Obra civil (prueba)", "Mantenimiento (prueba)")  # fase 8b: filtro "Área" del tablero
 
 
+SEED_NOTE = "Confirmado por correo (dato de prueba)"
+
+
 def _fake_evidence(db: Session, action: Action, uploader: User) -> None:
     """Sube una evidencia ficticia (PDF o PNG generado en código) con el servicio real: storage + audit_log."""
     if action.seq % 2:
@@ -257,6 +262,12 @@ def _drive(db: Session, action: Action, target: Status, *, responsible: User, co
         return
     move(responsible, Status.EN_PROGRESO)
     if target == Status.EN_PROGRESO:
+        return
+    if not evidences_enabled():  # sin evidencias no hay "en revisión": queda en progreso, con avance
+        if target == Status.EN_REVISION:
+            actions.update_progress(db, responsible, action.id, 80)
+        else:
+            actions.transition(db, coordinator, action.id, Status.COMPLETADA, comment=None, today=today, note=SEED_NOTE)
         return
     _fake_evidence(db, action, responsible)
     move(responsible, Status.EN_REVISION)

@@ -16,6 +16,10 @@ from app.services.errors import Conflict
 from tests import factories as f
 from tests import file_builders as fb
 
+# Flujo anterior (reglas-negocio §2.4): evidencias encendidas. El de cumplimiento directo: test_completion_api.py.
+pytestmark = pytest.mark.usefixtures("evidences_on")
+
+
 PDF = fb.pdf()
 SECRET_NAME = "Licencia-maternidad-Persona-Ficticia.pdf"  # nombre distintivo: nunca debe llegar a audit_log
 

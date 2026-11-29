@@ -10,6 +10,7 @@ from sqlalchemy.pool import StaticPool
 
 from app import storage
 from app.cli import seed
+from app.config import get_settings
 from app.domain.condition import DEFAULT_WARN_DAYS, ActionDates, Condition, Status, compute_condition
 from app.models import Action, AuditLog, Department, Evidence, Notification, Plan, User, UserDepartment
 from app.security import verify_password
@@ -38,16 +39,33 @@ def seed_storage(tmp_path_factory):
     return tmp_path_factory.mktemp("seed") / "storage"
 
 
-@pytest.fixture(scope="module")
-def seeded(seed_storage):
-    """Una sola corrida para las comprobaciones de datos (argon2 por usuario es lento). Archivos en `seed_storage`."""
+def _seed_once(seed_storage, *, evidences: bool):
     mp = pytest.MonkeyPatch()
     mp.setenv("SEED_PASSWORD", PASSWORD)
     mp.setattr(storage, "configured_dir", lambda: seed_storage)
+    mp.setattr(get_settings(), "evidencias_habilitadas", evidences)
     engine, factory = _factory()
     code = seed.main(factory, today=AS_OF)
+    return mp, engine, code, factory
+
+
+@pytest.fixture(scope="module")
+def seeded(seed_storage):
+    """Una sola corrida para las comprobaciones de datos (argon2 por usuario es lento), con las evidencias apagadas
+    (valor por defecto, decisión del cliente 2026-11-28)."""
+    mp, engine, code, factory = _seed_once(seed_storage, evidences=False)
     yield code, factory
     mp.undo()
+    engine.dispose()
+
+
+@pytest.fixture(scope="module")
+def seeded_with_evidences(tmp_path_factory):
+    """Con `EVIDENCIAS_HABILITADAS=true` (flujo anterior): evidencias ficticias en su propio storage."""
+    path = tmp_path_factory.mktemp("seed-evidencias") / "storage"
+    mp, engine, code, factory = _seed_once(path, evidences=True)
+    mp.undo()  # solo para sembrar: las comprobaciones leen la BD
+    yield code, factory, path
     engine.dispose()
 
 
@@ -142,7 +160,7 @@ def test_actions_cover_every_status_and_one_overdue(seeded):
     _, factory = seeded
     with factory() as db:
         actions = list(db.scalars(select(Action)))
-        assert {a.status for a in actions} == set(Status)
+        assert {a.status for a in actions} == set(Status) - {Status.EN_REVISION}  # sin evidencias, no hay revisión
         assert any(a.status in (Status.PENDIENTE, Status.EN_PROGRESO) and a.due_date < AS_OF for a in actions)
         assert all(p.status == "activo" for p in db.scalars(select(Plan)))
 
@@ -211,9 +229,22 @@ def test_departments_use_default_warn_days_and_show_each_open_condition(seeded):
         assert any(a.due_date < AS_OF and a.status == Status.EN_PROGRESO for a in sso_actions)  # una vencida
 
 
-def test_review_and_completed_have_fake_evidence(seeded):
+def test_completed_are_marked_done_by_an_approver_without_evidence(seeded):
     _, factory = seeded
     with factory() as db:
+        assert db.scalars(select(Evidence)).first() is None
+        done = db.scalars(select(Action).where(Action.status == Status.COMPLETADA)).all()
+        assert done
+        for a in done:
+            assert a.completed_at == AS_OF and a.progress_pct == 100
+            assert a.completion_note == seed.SEED_NOTE
+
+
+def test_with_evidences_review_and_completed_have_fake_evidence(seeded_with_evidences):
+    code, factory, _ = seeded_with_evidences
+    assert code == 0
+    with factory() as db:
+        assert {a.status for a in db.scalars(select(Action))} == set(Status)
         in_review = db.scalars(select(Action).where(Action.status == Status.EN_REVISION)).all()
         assert in_review
         for a in in_review:
@@ -234,8 +265,8 @@ def test_review_and_completed_have_fake_evidence(seeded):
         assert all("ficticia" not in str(log.diff) for log in evidence_logs)  # sin nombre de archivo
 
 
-def test_fake_evidence_files_go_through_the_storage(seeded, seed_storage):
-    _, factory = seeded
+def test_fake_evidence_files_go_through_the_storage(seeded_with_evidences):
+    _, factory, seed_storage = seeded_with_evidences
     with factory() as db:
         rows = db.scalars(select(Evidence)).all()
     assert rows
