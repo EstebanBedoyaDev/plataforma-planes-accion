@@ -4,7 +4,7 @@ import { Link } from 'react-router'
 
 import { daysLeftText } from '../dashboard'
 import { daysBetween } from '../dates'
-import { formatDate, formatPct } from '../labels'
+import { formatDate, formatRatio } from '../labels'
 import type { Plan } from '../plans'
 import { PlanStatusBadge } from './PlanStatusBadge'
 import classes from './cards.module.css'
@@ -42,7 +42,7 @@ export function PlanCard({ plan, index = 0 }: { plan: Plan; index?: number }) {
               Cumplimiento a la fecha
             </Text>
             <Text size="sm" fw={700}>
-              {value === null ? 'Sin exigibles' : formatPct(value)}
+              {formatRatio(value)}
             </Text>
           </Group>
           <Progress value={(value ?? 0) * 100} color="verde.7" size="sm" mt={4} aria-hidden />

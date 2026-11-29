@@ -22,7 +22,6 @@ export default function PlanDashboard({ plan, onOpen }: { plan: PlanDetail; onOp
     <DashboardView
       resumen={d.resumen}
       conteo={d.conteo_regresivo}
-      conteoLabel={d.fecha_fin ? 'Hasta la finalización del plan' : 'Hasta la fecha límite abierta más lejana'}
       opciones={d.opciones}
       filters={filters}
       onFilters={setFilters}

@@ -8,17 +8,18 @@ import {
   countdownText,
   type DashboardFilters,
   type DashboardKind,
+  departmentGroups,
   filtersFromSearch,
   filtersToSearch,
   hasFilters,
+  sanitizeFilters,
   scopeTitle,
   useScopeDashboard,
 } from '../dashboard'
-import { formatDate, formatPct } from '../labels'
+import { formatDate, formatRatio } from '../labels'
 import type { DepartmentRef } from '../plans'
 import { ConditionBadge } from './ConditionBadge'
 import { ErrorAlert } from './ConflictDetails'
-import { NO_BASE } from './IndicatorCards'
 import { useEvidencesEnabled } from '../auth'
 import { showReview } from '../completion'
 import { DashboardView } from './Dashboard'
@@ -33,10 +34,8 @@ export default function ScopeDashboard({
 }) {
   const warnDays = new Map(departments.map((d) => [d.id, d.dias_aviso]))
   const [params, setParams] = useSearchParams()
-  const fromUrl = filtersFromSearch(params)
-  // En áreas no hay distrito, finca ni categoría: un enlace con esos filtros no los aplica (no se podrían quitar)
-  const filters =
-    tipo === 'areas' ? { ...fromUrl, distrito: undefined, finca: undefined, categoria: undefined } : fromUrl
+  // Un enlace con filtros que este tablero no ofrece no los aplica (nunca un filtro oculto activo)
+  const filters = sanitizeFilters(filtersFromSearch(params), tipo, 'general')
   const setFilters = (f: DashboardFilters) => setParams(filtersToSearch(f), { replace: true })
   const dash = useScopeDashboard(null, filters, departments.length > 0, tipo)
   const evidences = useEvidencesEnabled()
@@ -57,9 +56,8 @@ export default function ScopeDashboard({
         <DashboardView
           resumen={dash.data.resumen}
           conteo={dash.data.conteo_regresivo}
-          conteoLabel="Hasta la finalización más próxima"
           kind={tipo}
-          showPlan
+          departments={tipo === 'areas' ? departmentGroups(dash.data.departamentos) : undefined}
           opciones={dash.data.opciones}
           scopeOptions={dash.data.alcances}
           filters={filters}
@@ -109,20 +107,9 @@ export default function ScopeDashboard({
                         </Table.Td>
                         {review && <Table.Td ta="right">{r.indicadores.en_revision}</Table.Td>}
                         <Table.Td ta="right">
-                          {r.indicadores.cumplimiento_a_la_fecha === null ? (
-                            <Text size="xs" c="dimmed">
-                              {NO_BASE}
-                            </Text>
-                          ) : (
-                            <>
-                              <Text size="sm" fw={600}>
-                                {formatPct(r.indicadores.cumplimiento_a_la_fecha)}
-                              </Text>
-                              <Text size="xs" c="dimmed">
-                                {r.indicadores.exigibles_completadas} de {r.indicadores.exigibles} exigibles
-                              </Text>
-                            </>
-                          )}
+                          <Text size="sm" fw={600}>
+                            {formatRatio(r.indicadores.cumplimiento_a_la_fecha)}
+                          </Text>
                         </Table.Td>
                         <Table.Td c={r.conteo_regresivo?.urgente ? 'red.8' : undefined}>
                           {r.conteo_regresivo

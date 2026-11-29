@@ -32,16 +32,17 @@ import {
   type Countdown,
   type DashboardFilters,
   type DashboardKind,
+  type DashboardScope,
   type DashboardSummary,
   FILTER_KEYS,
   FILTER_LABEL,
   type FilterKey,
+  filterSelects,
   type FilterOptions,
   filterValueLabel,
   type Group as GroupData,
   groupBars,
   hasFilters,
-  IN_PROCESS_LABEL,
   pctLabelPlacement,
   type ProgressRow,
   progressRows,
@@ -50,19 +51,8 @@ import {
   statusCards,
   weeklyPoints,
 } from '../dashboard'
-import {
-  ACTION_STATUS_LABEL,
-  CONDITION_LABEL,
-  CONDITION_URGENCY,
-  formatDate,
-  formatPct,
-  labelOf,
-  PRIORITY_LABEL,
-} from '../labels'
-import { useEvidencesEnabled } from '../auth'
-import { showReview, withoutReview } from '../completion'
+import { formatDate, formatPct, formatRatio, labelOf, PRIORITY_LABEL } from '../labels'
 import { CountdownCard } from './CountdownCard'
-import { NO_BASE } from './IndicatorCards'
 import { KpiCard } from './KpiCard'
 
 const DONE = '#1e5b45' // verde con significado: completadas (no es el color de marca)
@@ -70,49 +60,34 @@ const PENDING = '#adb5bd' // neutro: lo que falta (con etiqueta y tabla, nunca s
 const PLANNED = '#1c7ed6'
 
 const PRIORITY_OPTIONS = Object.entries(PRIORITY_LABEL).map(([value, label]) => ({ value, label }))
-// «En proceso» filtra el grupo de la API (en progreso + en revisión), igual que la tarjeta del inicio y la de estado
-const STATUS_OPTIONS = Object.entries(ACTION_STATUS_LABEL).map(([value, label]) =>
-  value === 'en_progreso' ? { value: 'en_proceso', label: IN_PROCESS_LABEL } : { value, label },
-)
-const CONDITION_OPTIONS = Object.keys(CONDITION_URGENCY)
-  .sort((a, b) => CONDITION_URGENCY[a] - CONDITION_URGENCY[b])
-  .map((c) => ({ value: c, label: CONDITION_LABEL[c] }))
 
 // ---------- filtros ----------
 
+/** Filtros de cada tablero (`filterSelects`). Estado y condición no tienen lista: los ponen las tarjetas y se ven
+ * (y se quitan) en «Filtrado por», como cualquier otro. */
 function FilterBar({
   filters,
   options,
   scopeOptions,
-  review,
-  places,
+  keys,
   onChange,
 }: {
-  /** Distrito, finca y categoría (solo infraestructura). */
-  places: boolean
+  keys: FilterKey[]
   filters: DashboardFilters
   options: FilterOptions
   scopeOptions?: ScopeOption[]
-  /** Ofrecer «En revisión» (`showReview`). */
-  review: boolean
   onChange: (f: DashboardFilters) => void
 }) {
   const set = (k: FilterKey, v: string | null) => onChange({ ...filters, [k]: v ?? undefined })
   const values = (xs: string[]) => xs.map((v) => ({ value: v, label: v }))
-  const selects: { key: FilterKey; data: { value: string; label: string }[] }[] = [
-    // En planta/departamentos el área va en el filtro múltiple de abajo (con su departamento)
-    ...(scopeOptions ? [] : [{ key: 'area' as const, data: values(options.areas) }]),
-    ...(places
-      ? [
-          { key: 'distrito' as const, data: values(options.distritos) },
-          { key: 'finca' as const, data: values(options.fincas) },
-          { key: 'categoria' as const, data: values(options.categorias) },
-        ]
-      : []),
-    { key: 'prioridad', data: PRIORITY_OPTIONS },
-    { key: 'estado', data: withoutReview(STATUS_OPTIONS, review) },
-    { key: 'condicion', data: withoutReview(CONDITION_OPTIONS, review) },
-  ]
+  const data: Partial<Record<FilterKey, { value: string; label: string }[]>> = {
+    area: values(options.areas),
+    distrito: values(options.distritos),
+    finca: values(options.fincas),
+    categoria: values(options.categorias),
+    prioridad: PRIORITY_OPTIONS,
+  }
+  const selects = keys.map((key) => ({ key, data: data[key] ?? [] }))
   const areaData = scopeOptions ? areaOptions(scopeOptions) : []
   const areaLabel = new Map(areaData.map((o) => [o.value, o.label]))
   const areas = filters.areas ?? []
@@ -133,7 +108,7 @@ function FilterBar({
           maw={640}
         />
       )}
-      <SimpleGrid cols={{ base: 2, sm: 3, md: 4, lg: 7 }} spacing="xs">
+      <SimpleGrid cols={{ base: 2, sm: 3, md: 5 }} spacing="xs">
         {selects
           .filter((s) => s.data.length > 0 || filters[s.key])
           .map((s) => (
@@ -197,22 +172,16 @@ function FilterBar({
 
 // ---------- tarjetas ----------
 
+/** N.º de actividades (sin canceladas) y, después, cumplimiento a la fecha = completadas / total (2026-11-29). */
 function Kpis({ s }: { s: DashboardSummary }) {
   const ind = s.indicadores
   return (
     <SimpleGrid cols={{ base: 2 }} spacing="xs">
+      <KpiCard label="N.º de actividades" value={ind.total} />
       <KpiCard
         label="Cumplimiento a la fecha"
-        value={ind.cumplimiento_a_la_fecha === null ? '—' : formatPct(ind.cumplimiento_a_la_fecha)}
+        value={formatRatio(ind.cumplimiento_a_la_fecha)}
         progress={ind.cumplimiento_a_la_fecha}
-        hint={
-          ind.cumplimiento_a_la_fecha === null ? NO_BASE : `${ind.exigibles_completadas} de ${ind.exigibles} exigibles`
-        }
-      />
-      <KpiCard
-        label="Avance"
-        value={ind.avance_plan === null ? '—' : formatPct(ind.avance_plan)}
-        hint={`Sobre ${ind.total} ${ind.total === 1 ? 'acción' : 'acciones'}, sin canceladas`}
       />
     </SimpleGrid>
   )
@@ -279,19 +248,20 @@ function CardRow({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
+/** Sin empezar, En proceso y Completadas: suman el N.º de actividades de arriba (sin tarjeta «Total» repetida). */
 function StatusCards({ s, filters, onFilters }: CardProps) {
   const cards = statusCards(s)
   return (
-    <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="xs">
+    <SimpleGrid cols={{ base: 2, sm: 3 }} spacing="xs">
       {cards.map((c) => (
         <PickCard
-          key={c.estado ?? 'total'}
+          key={c.estado}
           label={c.label}
           value={c.value}
-          hint={c.estado === null ? 'Sin canceladas' : c.pct === null ? undefined : `${formatPct(c.pct)} del total`}
-          active={c.estado !== null && filters.estado === c.estado}
+          hint={c.pct === null ? undefined : `${formatPct(c.pct)} del total`}
+          active={filters.estado === c.estado}
           onClick={() =>
-            onFilters({ ...filters, estado: c.estado === null || filters.estado === c.estado ? undefined : c.estado })
+            onFilters({ ...filters, estado: filters.estado === c.estado ? undefined : c.estado, condicion: undefined })
           }
         />
       ))}
@@ -407,7 +377,7 @@ function PlaceProgress({ groups, label, onPick }: { groups: GroupData[]; label: 
           key={r.valor}
           role="listitem"
           onClick={() => onPick(r.valor)}
-          aria-label={`${r.valor}: ${formatPct(r.avance)} de avance, ${r.completadas} de ${r.total} completadas`}
+          aria-label={`${r.nombre}: ${formatPct(r.avance)} de avance, ${r.completadas} de ${r.total} completadas`}
         >
           <PlaceBar row={r} />
         </UnstyledButton>
@@ -424,7 +394,7 @@ function PlaceBar({ row: r }: { row: ProgressRow }) {
   return (
     <Group gap="xs" wrap="nowrap" align="center">
       <Text size="sm" w={{ base: 96, sm: 160 }} style={{ flexShrink: 0, overflowWrap: 'anywhere' }} lh={1.25}>
-        {r.valor}
+        {r.nombre}
       </Text>
       <div
         ref={ref}
@@ -482,7 +452,7 @@ function GroupTable({ rows, onPick }: { rows: BarRow[]; onPick: (v: string | nul
       </Table.Thead>
       <Table.Tbody>
         {rows.map((r) => (
-          <Table.Tr key={r.nombre}>
+          <Table.Tr key={r.valor ?? r.nombre}>
             <Table.Td>{r.nombre}</Table.Td>
             <Table.Td ta="right">{r.Completadas + r.Pendientes}</Table.Td>
             <Table.Td ta="right">{r.Completadas}</Table.Td>
@@ -602,23 +572,21 @@ function WeeklyCurve({ s }: { s: DashboardSummary }) {
 export function DashboardView({
   resumen,
   conteo,
-  conteoLabel,
   opciones,
   scopeOptions,
   filters,
   onFilters,
   hoy,
   kind,
-  showPlan = false,
+  departments = [],
   children,
 }: {
-  /** Tablero de áreas: sin filtros ni gráficas de distrito, finca y categoría (pedido del cliente, §4.1). */
-  kind?: DashboardKind
-  /** Nombre del plan de la cuenta regresiva (tableros generales). */
-  showPlan?: boolean
+  /** Áreas: sin distrito, finca, categoría ni prioridad, con barras por departamento (pedido del cliente, §4.1). */
+  kind: DashboardKind
+  /** Tablero de Áreas general: barras por departamento (`departmentGroups`). */
+  departments?: GroupData[]
   resumen: DashboardSummary
   conteo: Countdown | null
-  conteoLabel: string
   opciones: FilterOptions
   /** Tablero de planta/departamentos: filtro múltiple "Área" (departamentos y sus áreas). */
   scopeOptions?: ScopeOption[]
@@ -628,26 +596,36 @@ export function DashboardView({
   /** Lista de acciones del grupo elegido (la pone quien usa el tablero). */
   children?: ReactNode
 }) {
-  const evidences = useEvidencesEnabled()
   const pick = (k: FilterKey) => (v: string | null) => {
     if (v) onFilters({ ...filters, [k]: v })
   }
-  // «En revisión» solo con evidencias encendidas o si queda alguna (o si ya está elegida en un filtro)
-  const review =
-    showReview(evidences, resumen.por_estado.en_revision ?? 0, resumen.por_condicion.en_revision ?? 0) ||
-    filters.estado === 'en_revision' ||
-    filters.condicion === 'en_revision'
-  const infra = kind !== 'areas'
+  const pickDepartment = (v: string | null) => {
+    if (v) onFilters({ ...filters, areas: [v] })
+  }
+  const scope: DashboardScope = scopeOptions ? 'general' : 'plan'
+  const infra = kind === 'infraestructura'
+  const charts: ReactNode[] = []
+  // Áreas: por departamento (como distrito/finca y categoría de Infraestructura), sin «Avance por prioridad»
+  if (!infra && departments.length > 0)
+    charts.push(
+      <ChartCard key="dep-avance" title="Avance por departamento" subtitle="Completadas sobre el total (sin canceladas)">
+        <PlaceProgress groups={departments} label="departamento" onPick={pickDepartment} />
+      </ChartCard>,
+      <ChartCard key="dep-barras" title="Por departamento: completadas y sin completar">
+        <GroupBars groups={departments} onPick={pickDepartment} />
+      </ChartCard>,
+    )
+  if (infra)
+    charts.push(
+      <ChartCard
+        key="prioridad"
+        title="Avance por prioridad"
+        subtitle="Completadas sobre el total de cada prioridad (sin canceladas)"
+      >
+        <PriorityProgress groups={resumen.por_prioridad} onPick={(v) => pick('prioridad')(v)} />
+      </ChartCard>,
+    )
   // Distrito, finca y categoría solo en infraestructura y si las acciones filtradas los usan (nunca "Sin dato")
-  const charts: ReactNode[] = [
-    <ChartCard
-      key="prioridad"
-      title="Avance por prioridad"
-      subtitle="Completadas sobre el total de cada prioridad (sin canceladas)"
-    >
-      <PriorityProgress groups={resumen.por_prioridad} onPick={(v) => pick('prioridad')(v)} />
-    </ChartCard>,
-  ]
   if (infra && resumen.por_distrito.length > 0)
     charts.push(
       <ChartCard key="distrito" title="Avance por distrito" subtitle="Completadas sobre el total (sin canceladas)">
@@ -672,13 +650,12 @@ export function DashboardView({
         filters={filters}
         options={opciones}
         scopeOptions={scopeOptions}
-        review={review}
-        places={infra}
+        keys={filterSelects(kind, scope)}
         onChange={onFilters}
       />
       <Grid gap="xs">
         <Grid.Col span={{ base: 12, md: 4 }}>
-          <CountdownCard c={conteo} label={conteoLabel} showPlan={showPlan} />
+          <CountdownCard c={conteo} />
         </Grid.Col>
         <Grid.Col span={{ base: 12, md: 8 }}>
           <Kpis s={resumen} />
@@ -693,9 +670,11 @@ export function DashboardView({
       <Text size="xs" c="dimmed">
         Calculado al {formatDate(hoy)} (hoy en la planta). Clic en una tarjeta, barra o tabla para ver esas acciones.
       </Text>
-      <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
-        {charts}
-      </SimpleGrid>
+      {charts.length > 0 && (
+        <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
+          {charts}
+        </SimpleGrid>
+      )}
       <ChartCard
         title="Cumplidas frente a planeadas, por semana"
         subtitle="Acumulado. Planeadas según la fecha límite original; las semanas futuras no tienen cumplidas."

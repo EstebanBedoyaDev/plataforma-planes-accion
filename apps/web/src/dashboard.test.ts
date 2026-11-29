@@ -5,8 +5,9 @@ import {
   conditionCards,
   type Countdown,
   countdownText,
-  dayOfPlanText,
+  departmentGroups,
   daysLeftText,
+  filterSelects,
   filtersFromSearch,
   filtersQuery,
   filtersToSearch,
@@ -16,11 +17,13 @@ import {
   matchesFilters,
   pctLabelPlacement,
   progressRows,
+  sanitizeFilters,
   scopeTitle,
   showAreaFilter,
   statusCards,
   weeklyPoints,
 } from './dashboard'
+import { formatRatio } from './labels'
 
 const cd = (over: Partial<Countdown> = {}): Countdown => ({
   fecha: '2026-10-20',
@@ -101,7 +104,7 @@ describe('tablero', () => {
     expect(daysLeftText(-3)).toBe('Finalizó hace 3 días')
   })
 
-  it('tarjetas por estado: total = sin empezar + en proceso + completadas (como el inicio)', () => {
+  it('tarjetas por estado: sin empezar + en proceso + completadas = N.º de actividades (sin tarjeta Total)', () => {
     const s = {
       por_estado: { pendiente: 3, en_progreso: 1, en_revision: 2, completada: 4, cancelada: 1 },
       en_proceso: 3, // lo calcula la API (en progreso + en revisión)
@@ -109,13 +112,13 @@ describe('tablero', () => {
     }
     const cards = statusCards(s)
     expect(cards.map((c) => [c.estado, c.label, c.value, c.pct])).toEqual([
-      [null, 'Total', 10, null],
       ['pendiente', 'Sin empezar', 3, 0.3],
       ['en_proceso', 'En proceso', 3, 0.3],
       ['completada', 'Completadas', 4, 0.4],
     ])
-    expect(cards.slice(1).reduce((n, c) => n + c.value, 0)).toBe(cards[0].value)
-    expect(statusCards({ por_estado: {}, en_proceso: 0, indicadores: { total: 0 } })[1].pct).toBeNull()
+    // El N.º de actividades va arriba (KPI): ningún número se repite en pantalla
+    expect(cards.reduce((n, c) => n + c.value, 0)).toBe(s.indicadores.total)
+    expect(statusCards({ por_estado: {}, en_proceso: 0, indicadores: { total: 0 } })[0].pct).toBeNull()
   })
 
   it('barras de avance de distrito y finca: orden de la API, sin grupos sin dato', () => {
@@ -125,8 +128,8 @@ describe('tablero', () => {
       { valor: null, total: 2, completadas: 0, avance: 0 },
     ])
     expect(rows).toEqual([
-      { valor: 'Sur', avance: 1, completadas: 1, total: 1 },
-      { valor: 'Norte', avance: 0.25, completadas: 1, total: 4 },
+      { valor: 'Sur', nombre: 'Sur', avance: 1, completadas: 1, total: 1 },
+      { valor: 'Norte', nombre: 'Norte', avance: 0.25, completadas: 1, total: 4 },
     ])
   })
 
@@ -182,10 +185,56 @@ describe('tablero', () => {
     expect(matchesFilters({ ...a, area: null }, { area: 'Obra' })).toBe(false)
   })
 
-  it('día del plan', () => {
-    expect(dayOfPlanText(cd())).toBe('Día 41 de 50')
-    expect(dayOfPlanText(cd({ dia: 0 }))).toBe('Aún no empieza · 50 días en total')
-    expect(dayOfPlanText(cd({ dia: null, total_dias: null, inicio: null }))).toBeNull()
+  it('cumplimiento a la fecha: «—» sin acciones; Infraestructura 12 de 166 → 7 %', () => {
+    expect(formatRatio(null)).toBe('—')
+    expect(formatRatio(12 / 166)).toBe('7 %')
+    expect(formatRatio(0)).toBe('0 %')
+  })
+
+  it('filtros de cada tablero (ajustes del cliente, 2026-11-29): nunca Estado ni Condición como lista', () => {
+    expect(filterSelects('areas', 'general')).toEqual([])
+    expect(filterSelects('infraestructura', 'general')).toEqual(['distrito', 'finca', 'categoria', 'prioridad'])
+    expect(filterSelects('areas', 'plan')).toEqual(['area'])
+    expect(filterSelects('infraestructura', 'plan')).toEqual(['area', 'distrito', 'finca', 'categoria', 'prioridad'])
+  })
+
+  it('un enlace con filtros que el tablero no ofrece no los aplica; estado y condición (de las tarjetas) sí', () => {
+    const f = {
+      distrito: 'Norte',
+      finca: 'Uno',
+      categoria: 'Obra',
+      area: 'Taller',
+      prioridad: 'alta',
+      estado: 'completada',
+      condicion: 'vencida',
+      areas: ['5'],
+    }
+    expect(sanitizeFilters(f, 'areas', 'general')).toEqual({ estado: 'completada', condicion: 'vencida', areas: ['5'] })
+    expect(sanitizeFilters(f, 'infraestructura', 'general')).toEqual({ ...f, area: undefined })
+    expect(sanitizeFilters(f, 'areas', 'plan')).toEqual({ area: 'Taller', estado: 'completada', condicion: 'vencida' })
+    expect(sanitizeFilters(f, 'infraestructura', 'plan')).toEqual({ ...f, areas: undefined })
+  })
+
+  it('barras por departamento (Áreas): % completadas sobre el total, sin departamentos vacíos', () => {
+    const row = (id: number, nombre: string, total: number, completadas: number) => ({
+      departamento: { id, codigo: nombre.slice(0, 3), nombre, tipo: 'areas' as const },
+      indicadores: { total, completadas },
+    })
+    const groups = departmentGroups([row(1, 'RH', 4, 1), row(2, 'SSO', 2, 2), row(3, 'RSE', 0, 0), row(4, 'Agronomía', 8, 2)])
+    expect(groups).toEqual([
+      { valor: '2', nombre: 'SSO', total: 2, completadas: 2, avance: 1 },
+      { valor: '4', nombre: 'Agronomía', total: 8, completadas: 2, avance: 0.25 },
+      { valor: '1', nombre: 'RH', total: 4, completadas: 1, avance: 0.25 },
+    ])
+    expect(progressRows(groups).map((r) => [r.valor, r.nombre])).toEqual([
+      ['2', 'SSO'],
+      ['4', 'Agronomía'],
+      ['1', 'RH'],
+    ])
+    expect(groupBars(groups).rows[0]).toMatchObject({ valor: '2', nombre: 'SSO', Completadas: 2, Pendientes: 0 })
+    // Homónimos (el nombre no es único): llevan su código para no fundirse en una barra
+    const twins = departmentGroups([row(7, 'Taller', 2, 1), { ...row(8, 'Taller', 2, 0), departamento: { id: 8, codigo: 'TL2', nombre: 'Taller', tipo: 'areas' as const } }])
+    expect(twins.map((g) => g.nombre)).toEqual(['Tal · Taller', 'TL2 · Taller'])
   })
 
   it('el % de la barra va dentro si cabe; si no, a su lado; si tampoco, junto al conteo', () => {
