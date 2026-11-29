@@ -58,3 +58,16 @@ test('el jefe crea una acción en su departamento asignándose a sí mismo', asy
   await expect(detail).toContainText(actionText)
   await expect(detail.getByRole('button', { name: 'Editar' })).toHaveCount(0)
 })
+
+test('Gestión de actividades: tarjetas enteras clicables con cumplimiento y días que faltan', async ({ pageAs }) => {
+  const page = await pageAs('aprobador')
+  await page.goto('/planes')
+  await expect(page.getByRole('heading', { level: 1, name: 'Gestión de actividades' })).toBeVisible()
+  const card = page.getByRole('link', { name: `${PLANS.sso} (Seguridad y Salud Ocupacional)` })
+  await expect(card).toContainText('Cumplimiento a la fecha')
+  await expect(card).toContainText('Atrasadas')
+  await expect(card).toContainText(/Faltan \d+ días|Falta 1 día|Finaliza hoy|Finalizó hace/)
+  await card.click()
+  await expect(page).toHaveURL(/\/planes\/\d+$/)
+  await expect(page.getByRole('link', { name: '← Gestión de actividades' })).toBeVisible()
+})

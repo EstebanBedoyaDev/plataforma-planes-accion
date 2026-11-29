@@ -3,13 +3,20 @@
 import { expect, login, test } from '../fixtures.ts'
 import type { Role } from '../helpers/users.ts'
 
-const READER = ['Inicio', 'Planes', 'Calendario', 'Indicadores', 'Mi cuenta']
+// Los tableros salen según el tipo de departamento que cada uno ve (permisos de /auth/me)
+const BOTH = ['Indicadores – Áreas', 'Indicadores – Infraestructura']
+const RH_READER = ['Inicio', 'Gestión de actividades', 'Indicadores – Áreas', 'Calendario', 'Mi cuenta']
 const MENUS: [Role, string, string[]][] = [
-  ['aprobador', 'Aprobador', ['Inicio', 'Planes', 'Calendario', 'Indicadores', 'Importar', 'Usuarios', 'Mi cuenta']],
-  ['gerencia', 'Gerencia', READER],
-  ['jefe', 'Jefe de departamento', READER],
-  ['responsable', 'Responsable', READER],
-  ['consulta', 'Consulta', READER],
+  [
+    'aprobador',
+    'Aprobador',
+    ['Inicio', 'Gestión de actividades', ...BOTH, 'Calendario', 'Importar', 'Usuarios', 'Mi cuenta'],
+  ],
+  ['gerencia', 'Gerencia', ['Inicio', 'Gestión de actividades', ...BOTH, 'Calendario', 'Mi cuenta']],
+  ['jefe', 'Jefe de departamento', RH_READER],
+  ['jefeInf', 'Jefe de Infraestructura', ['Inicio', 'Gestión de actividades', BOTH[1], 'Calendario', 'Mi cuenta']],
+  ['responsable', 'Responsable', RH_READER],
+  ['consulta', 'Consulta', RH_READER],
   ['admin', 'Administrador', ['Inicio', 'Departamentos', 'Usuarios', 'Mi cuenta']],
 ]
 

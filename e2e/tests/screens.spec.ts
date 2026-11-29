@@ -22,8 +22,18 @@ interface Screen {
 
 const heading = (page: Page) => expect(page.getByRole('heading', { level: 1 })).toBeVisible()
 const SCREENS: Screen[] = [
-  { name: 'inicio', path: () => '/', ready: heading, noSideScroll: true },
-  { name: 'planes', path: () => '/planes', ready: heading },
+  {
+    name: 'inicio',
+    path: () => '/',
+    ready: (page) => expect(page.getByRole('heading', { name: 'Accesos rápidos' })).toBeVisible(),
+    noSideScroll: true,
+  },
+  {
+    name: 'gestion-de-actividades',
+    path: () => '/planes',
+    ready: (page) => expect(page.getByRole('heading', { level: 1, name: 'Gestión de actividades' })).toBeVisible(),
+    noSideScroll: true,
+  },
   {
     name: 'plan',
     path: (inf) => `/planes/${inf}`,
@@ -42,9 +52,15 @@ const SCREENS: Screen[] = [
     noSideScroll: true,
   },
   {
-    name: 'indicadores',
-    path: () => '/indicadores',
+    name: 'indicadores-areas',
+    path: () => '/indicadores/areas',
     ready: (page) => expect(page.getByRole('heading', { name: 'Por condición' })).toBeVisible(),
+    noSideScroll: true,
+  },
+  {
+    name: 'indicadores-infraestructura',
+    path: () => '/indicadores/infraestructura',
+    ready: (page) => expect(page.getByRole('heading', { name: 'Avance por distrito' })).toBeVisible(),
     noSideScroll: true,
   },
   { name: 'calendario', path: () => '/calendario', ready: (page) => expect(page.locator('.fc')).toBeVisible() },
