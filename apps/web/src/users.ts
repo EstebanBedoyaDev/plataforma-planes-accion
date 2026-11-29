@@ -14,6 +14,8 @@ export interface User {
   /** La API dice si quien consulta puede editarlo, y si además puede desactivarlo (nunca a sí mismo). */
   gestionable: boolean
   desactivable: boolean
+  /** Puede restablecerle la contraseña: gestionable, no es uno mismo, activo y con contraseña. */
+  contrasena_restablecible: boolean
 }
 
 export interface Membership {
@@ -69,6 +71,16 @@ export function useSetMemberships() {
 export function useSetActive() {
   return useUserMutation(({ id, activo }: { id: number; activo: boolean }) =>
     api<User>(`/api/v1/users/${id}/${activo ? 'reactivar' : 'desactivar'}`, { method: 'POST' }),
+  )
+}
+
+/** Restablecer la contraseña de otra persona: cierra sus sesiones y devuelve un enlace de invitación nuevo. */
+export function useResetPassword() {
+  return useUserMutation(({ id, comentario }: { id: number; comentario: string }) =>
+    api<Invitation>(`/api/v1/users/${id}/restablecer-contrasena`, {
+      method: 'POST',
+      body: JSON.stringify({ comentario }),
+    }),
   )
 }
 

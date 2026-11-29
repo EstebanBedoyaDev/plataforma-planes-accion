@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, status
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.db import get_db
@@ -28,6 +28,7 @@ class UserOut(BaseModel):
     departamentos: list[DepartmentRoleOut]
     gestionable: bool  # quien consulta puede editarlo (`can_manage_user`); la UI oculta si no
     desactivable: bool  # además no es él mismo (`can_deactivate_user`); el resto lo decide el servicio
+    contrasena_restablecible: bool  # `can_reset_password`, activo y con contraseña (si no, «Reemitir invitación»)
 
     @classmethod
     def of(cls, user: User, viewer: User) -> "UserOut":
@@ -44,6 +45,9 @@ class UserOut(BaseModel):
             ],
             gestionable=p.can_manage_user(actor_of(viewer), actor_of(user)),
             desactivable=p.can_deactivate_user(actor_of(viewer), actor_of(user), is_self=viewer.id == user.id),
+            contrasena_restablecible=user.active
+            and user.password_hash is not None
+            and p.can_reset_password(actor_of(viewer), actor_of(user), is_self=viewer.id == user.id),
         )
 
 
@@ -147,6 +151,29 @@ def deactivate(user_id: int, user: User = Depends(current_user), db: Session = D
 @router.post("/{user_id}/reactivar")
 def reactivate(user_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)) -> UserOut:
     return UserOut.of(service.reactivate(db, user, service.get_user(db, user, user_id)), user)
+
+
+class ResetPasswordIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    comentario: str = Field(max_length=500)
+
+    @field_validator("comentario")
+    @classmethod
+    def _required(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ReglaInvalida("Indica el motivo del restablecimiento")
+        return v
+
+
+@router.post("/{user_id}/restablecer-contrasena")
+def reset_password(
+    user_id: int, body: ResetPasswordIn, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> InvitationOut:
+    """Borra la contraseña, cierra sus sesiones y devuelve un enlace de invitación nuevo (se muestra una vez)."""
+    token, expires_at = service.reset_password(db, user, service.get_user(db, user, user_id), body.comentario)
+    return InvitationOut.of(token, expires_at)
 
 
 @router.post("/{user_id}/invitacion")

@@ -123,6 +123,12 @@ def can_deactivate_user(a: Actor, target: Actor, *, is_self: bool) -> bool:
     return not is_self and can_manage_user(a, target)
 
 
+def can_reset_password(a: Actor, target: Actor, *, is_self: bool) -> bool:
+    """Restablecer la contraseña de otra persona (reglas-negocio §8): quien puede gestionarla; nunca a sí mismo (para
+    eso está «Cambiar mi contraseña», que pide la actual). Que esté activa y tenga contraseña lo decide el servicio."""
+    return not is_self and can_manage_user(a, target)
+
+
 def assignable_global_roles(a: Actor) -> set[GlobalRole]:
     return set(GlobalRole) if _is_admin(a) else set()
 

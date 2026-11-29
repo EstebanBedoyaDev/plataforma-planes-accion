@@ -9,6 +9,7 @@ import { ImportPage } from './routes/ImportPage'
 import { IndicatorsPage } from './routes/IndicatorsPage'
 import { InvitationPage } from './routes/InvitationPage'
 import { LoginPage } from './routes/LoginPage'
+import { MyAccountPage } from './routes/MyAccountPage'
 import { PlanDetailPage } from './routes/PlanDetailPage'
 import { PlansPage } from './routes/PlansPage'
 import { RequireAuth } from './routes/RequireAuth'
@@ -39,6 +40,7 @@ export function App() {
             }
           />
           <Route path="importar" element={<ImportPage />} />
+          <Route path="mi-cuenta" element={<MyAccountPage />} />
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

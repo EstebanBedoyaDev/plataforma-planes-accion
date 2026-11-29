@@ -166,6 +166,32 @@ def test_plant_coordinator_cannot_manage_itself():
     assert not p.can_manage_user(COORD, COORD)
 
 
+# Restablecer la contraseña de otro (reglas-negocio §8): quien puede gestionar a esa persona, nunca a sí mismo.
+@cases(
+    {
+        "admin": set(TARGETS),
+        "admin_consulta_rh": set(TARGETS),
+        "coord": {"usuario", "usuario_resp", "usuario_inactivo"},  # nunca admin, gerencia ni otro aprobador
+        "gerencia": set(),
+        "jefe_sso": set(),
+        "consulta_sso": set(),
+        "resp_sso": set(),
+        "sin_dpto": set(),
+    }
+)
+def test_can_reset_password(actor, expected):
+    assert {k for k, t in TARGETS.items() if p.can_reset_password(actor, t, is_self=False)} == expected
+
+
+@pytest.mark.parametrize("actor", [ADMIN, COORD, RESP_SSO])
+def test_nobody_resets_their_own_password(actor):
+    assert not p.can_reset_password(actor, actor, is_self=True)
+
+
+def test_inactive_actor_cannot_reset_passwords():
+    assert not p.can_reset_password(replace(ADMIN, active=False), SIN_DPTO, is_self=False)
+
+
 ALL_DEPT_ROLES = set(DeptRole)
 ALL_GLOBAL_ROLES = set(GlobalRole)
 
@@ -295,6 +321,7 @@ BOOL_CHECKS = {
     "can_manage_departments": p.can_manage_departments,
     "can_manage_users": p.can_manage_users,
     "can_manage_user": lambda a: p.can_manage_user(a, SIN_DPTO),
+    "can_reset_password": lambda a: p.can_reset_password(a, SIN_DPTO, is_self=False),
     "can_deactivate_user": lambda a: p.can_deactivate_user(a, SIN_DPTO, is_self=False),
     "can_assign_global_role": lambda a: p.can_assign_global_role(a, GlobalRole.USUARIO),
     "can_assign_dept_role": lambda a: p.can_assign_dept_role(a, DeptRole.RESPONSABLE),

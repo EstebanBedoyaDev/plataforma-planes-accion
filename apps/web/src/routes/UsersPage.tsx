@@ -1,4 +1,19 @@
-import { Badge, Button, Card, Group, Loader, Modal, Select, SimpleGrid, Stack, Table, Text, TextInput, Title } from '@mantine/core'
+import {
+  Badge,
+  Button,
+  Card,
+  Group,
+  Loader,
+  Modal,
+  Select,
+  SimpleGrid,
+  Stack,
+  Table,
+  Text,
+  Textarea,
+  TextInput,
+  Title,
+} from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
 import { useMemo, useState } from 'react'
 import { useOutletContext } from 'react-router'
@@ -9,8 +24,16 @@ import { InvitationLink } from '../components/InvitationLink'
 import { NoAccess } from '../components/NoAccess'
 import { UserForm } from '../components/UserForm'
 import { useDepartments } from '../departments'
+import { fieldErrors } from '../fieldErrors'
 import { DEPT_ROLE_LABEL, GLOBAL_ROLE_LABEL, labelOf, userStatus } from '../labels'
-import { type Invitation, type User, useReissueInvitation, useSetActive, useUsers } from '../users'
+import {
+  type Invitation,
+  type User,
+  useReissueInvitation,
+  useResetPassword,
+  useSetActive,
+  useUsers,
+} from '../users'
 
 type StatusFilter = 'activo' | 'inactivo' | 'pendiente'
 
@@ -59,6 +82,7 @@ export function UsersPage() {
   const departments = useDepartments(allowed)
   const setActive = useSetActive()
   const reissue = useReissueInvitation()
+  const resetPassword = useResetPassword()
   const fullScreen = useMediaQuery('(max-width: 36em)')
 
   const [search, setSearch] = useState('')
@@ -69,6 +93,10 @@ export function UsersPage() {
   const [confirming, setConfirming] = useState<User | null>(null)
   // invitation null = emitiéndose (o falló: el error está en `reissue`)
   const [reissued, setReissued] = useState<{ invitation: Invitation | null; nombre: string } | null>(null)
+  // Restablecer contraseña: primero el motivo; con éxito, el enlace nuevo (se muestra una sola vez)
+  const [resetting, setResetting] = useState<{ user: User; invitation: Invitation | null } | null>(null)
+  const [resetReason, setResetReason] = useState('')
+  const resetErrors = fieldErrors(resetPassword.error)
 
   const filtered = useMemo(() => {
     const q = normalize(search.trim())
@@ -98,6 +126,19 @@ export function UsersPage() {
     reissue.reset()
   }
 
+  function closeReset() {
+    setResetting(null)
+    setResetReason('')
+    resetPassword.reset()
+  }
+
+  function onConfirmReset(u: User) {
+    resetPassword.mutate(
+      { id: u.id, comentario: resetReason.trim() },
+      { onSuccess: (invitation) => setResetting({ user: u, invitation }) },
+    )
+  }
+
   const rowActions = (u: User) =>
     u.gestionable ? (
       <Group gap="xs">
@@ -107,6 +148,11 @@ export function UsersPage() {
         {u.activo && u.invitacion_pendiente && (
           <Button size="xs" variant="subtle" onClick={() => onReissue(u)}>
             Reemitir invitación
+          </Button>
+        )}
+        {u.contrasena_restablecible && (
+          <Button size="xs" variant="subtle" onClick={() => setResetting({ user: u, invitation: null })}>
+            Restablecer contraseña
           </Button>
         )}
         {(u.activo ? u.desactivable : u.gestionable) && (
@@ -274,6 +320,61 @@ export function UsersPage() {
               >
                 {confirming.activo ? 'Desactivar' : 'Reactivar'}
               </Button>
+            </Group>
+          </Stack>
+        )}
+      </Modal>
+
+      <Modal
+        opened={resetting !== null}
+        onClose={closeReset}
+        title="Restablecer contraseña"
+        fullScreen={fullScreen}
+      >
+        {resetting && !resetting.invitation && (
+          <Stack gap="sm">
+            <Text size="sm" fw={500}>
+              {resetting.user.nombre}
+            </Text>
+            <Text size="sm">
+              Su contraseña actual deja de servir y se cierran todas sus sesiones. Recibirás un enlace nuevo, personal y
+              de un solo uso (vence en 72 h), para que cree otra contraseña.
+            </Text>
+            <Textarea
+              label="Motivo"
+              description="Queda en el historial. No escribas datos personales (salud, licencias…)."
+              required
+              autosize
+              minRows={2}
+              maxLength={500}
+              value={resetReason}
+              error={resetErrors.comentario}
+              onChange={(e) => setResetReason(e.currentTarget.value)}
+            />
+            <ErrorAlert error={resetPassword.error} title="No se pudo restablecer la contraseña" />
+            <Group justify="flex-end">
+              <Button variant="default" onClick={closeReset}>
+                Cancelar
+              </Button>
+              <Button
+                color="red"
+                loading={resetPassword.isPending}
+                disabled={!resetReason.trim()}
+                onClick={() => onConfirmReset(resetting.user)}
+              >
+                Restablecer contraseña
+              </Button>
+            </Group>
+          </Stack>
+        )}
+        {resetting?.invitation && (
+          <Stack gap="md">
+            <InvitationLink invitation={resetting.invitation} nombre={resetting.user.nombre} />
+            <Text size="sm" c="dimmed">
+              Sus sesiones se cerraron y su contraseña anterior ya no sirve.
+            </Text>
+            <Group justify="flex-end">
+              <Button onClick={closeReset}>Listo</Button>
             </Group>
           </Stack>
         )}

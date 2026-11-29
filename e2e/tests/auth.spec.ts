@@ -3,14 +3,14 @@
 import { expect, login, test } from '../fixtures.ts'
 import type { Role } from '../helpers/users.ts'
 
-const READER = ['Inicio', 'Planes', 'Calendario', 'Indicadores']
+const READER = ['Inicio', 'Planes', 'Calendario', 'Indicadores', 'Mi cuenta']
 const MENUS: [Role, string, string[]][] = [
-  ['aprobador', 'Aprobador', [...READER, 'Importar', 'Usuarios']],
+  ['aprobador', 'Aprobador', ['Inicio', 'Planes', 'Calendario', 'Indicadores', 'Importar', 'Usuarios', 'Mi cuenta']],
   ['gerencia', 'Gerencia', READER],
   ['jefe', 'Jefe de departamento', READER],
   ['responsable', 'Responsable', READER],
   ['consulta', 'Consulta', READER],
-  ['admin', 'Administrador', ['Inicio', 'Departamentos', 'Usuarios']],
+  ['admin', 'Administrador', ['Inicio', 'Departamentos', 'Usuarios', 'Mi cuenta']],
 ]
 
 for (const [role, label, items] of MENUS) {

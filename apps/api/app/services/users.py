@@ -334,6 +334,33 @@ def reactivate(db: Session, actor: User, target: User) -> User:
     return _commit(db, target)
 
 
+SELF_RESET = "Para tu propia contraseña usa «Cambiar mi contraseña» (en Mi cuenta)"
+
+
+def reset_password(db: Session, actor: User, target: User, comment: str) -> tuple[str, datetime]:
+    """Restablecer la contraseña de otra persona (reglas-negocio §8): borra el hash, revoca todas sus sesiones y emite
+    un enlace de invitación nuevo de un solo uso (revoca los anteriores), en una transacción y con el comentario en
+    audit_log. Devuelve (token, vence). El token nunca va al diff."""
+    a = actor_of(actor)
+    _require(p.can_manage_users(a))
+    if actor.id == target.id:
+        raise Conflict(SELF_RESET)
+    current = _lock_target(db, target)
+    _require(p.can_reset_password(a, _locked_actor(target, current), is_self=False))
+    if not target.active:
+        raise Conflict("El usuario está inactivo: reactívalo antes de restablecer su contraseña")
+    if target.password_hash is None:
+        raise Conflict("Este usuario aún no tiene contraseña: usa «Reemitir invitación»")
+    target.password_hash = None
+    audit.record(
+        db, entity="user", entity_id=target.id, event="password_reset", user_id=actor.id, diff={"comentario": comment}
+    )
+    _revoke(db, target, actor, "restablecer_contrasena")
+    token, expires_at = invitations.issue(db, target, actor_id=actor.id)
+    db.commit()
+    return token, expires_at
+
+
 def reissue_invitation(db: Session, actor: User, target: User) -> tuple[str, datetime]:
     """Nuevo enlace (el anterior deja de valer) para quien aún no creó su contraseña. Devuelve (token, vence)."""
     a = actor_of(actor)
