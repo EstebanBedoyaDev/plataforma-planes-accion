@@ -1,9 +1,11 @@
-import { AppShell, Burger, Button, Group, NavLink, Stack, Text } from '@mantine/core'
+import { ActionIcon, AppShell, Burger, Button, Group, NavLink, Stack, Text } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
+import { IconLogout } from '@tabler/icons-react'
 import { Link, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router'
 
 import { type Me, useLogout } from '../auth'
 import { APP_NAME, LOGO_WHITE } from '../brand'
+import { DASHBOARD_TITLE } from '../labels'
 import { NotificationBell } from '../components/NotificationBell'
 
 interface MenuItem {
@@ -16,9 +18,14 @@ interface MenuItem {
 function menuFor(me: Me): MenuItem[] {
   return [
     { to: '/', label: 'Inicio', visible: true },
-    { to: '/planes', label: 'Planes', visible: me.permisos.ver_planes },
+    { to: '/planes', label: 'Gestión de actividades', visible: me.permisos.ver_planes },
+    { to: '/indicadores/areas', label: DASHBOARD_TITLE.areas, visible: me.permisos.ver_tablero_areas },
+    {
+      to: '/indicadores/infraestructura',
+      label: DASHBOARD_TITLE.infraestructura,
+      visible: me.permisos.ver_tablero_infraestructura,
+    },
     { to: '/calendario', label: 'Calendario', visible: me.permisos.ver_planes },
-    { to: '/indicadores', label: 'Indicadores', visible: me.permisos.ver_planes },
     { to: '/importar', label: 'Importar', visible: me.permisos.gestionar_planes },
     { to: '/departamentos', label: 'Departamentos', visible: me.permisos.gestionar_departamentos },
     { to: '/usuarios', label: 'Usuarios', visible: me.permisos.gestionar_usuarios },
@@ -33,6 +40,7 @@ export function AppLayout() {
   const { pathname } = useLocation()
   const [opened, { toggle, close }] = useDisclosure(false)
   const items = menuFor(me)
+  const signOut = () => logout.mutate(undefined, { onSettled: () => navigate('/login', { replace: true }) })
 
   return (
     <AppShell
@@ -53,7 +61,8 @@ export function AppLayout() {
             />
             <Group gap={8} wrap="nowrap" miw={0}>
               <img src={LOGO_WHITE} alt="" width={28} height={28} style={{ flexShrink: 0 }} />
-              <Text fw={700} size="md" truncate="end" miw={0}>
+              {/* Nombre completo (sin recortar): si no cabe, pasa a dos líneas */}
+              <Text fw={700} size="md" lh={1.15} miw={0}>
                 {APP_NAME}
               </Text>
             </Group>
@@ -68,11 +77,25 @@ export function AppLayout() {
               color="azul.7"
               size="xs"
               style={{ flexShrink: 0 }}
+              visibleFrom="xs"
               loading={logout.isPending}
-              onClick={() => logout.mutate(undefined, { onSettled: () => navigate('/login', { replace: true }) })}
+              onClick={signOut}
             >
               Salir
             </Button>
+            {/* En pantallas estrechas, un botón de ícono: deja sitio para el nombre completo */}
+            <ActionIcon
+              variant="white"
+              color="azul.7"
+              size="lg"
+              hiddenFrom="xs"
+              style={{ flexShrink: 0 }}
+              aria-label="Salir"
+              loading={logout.isPending}
+              onClick={signOut}
+            >
+              <IconLogout size={18} stroke={2} aria-hidden />
+            </ActionIcon>
           </Group>
         </Group>
       </AppShell.Header>

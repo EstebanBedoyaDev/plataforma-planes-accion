@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { mondayOf, nextMonthStart, partsOf, toDay, toIso, weekday } from './dates'
+import { daysBetween, mondayOf, nextMonthStart, partsOf, toDay, toIso, weekday } from './dates'
 
 // La zona del navegador no debe cambiar nada: UTC, UTC-5 (Bogotá, Lima) y UTC-6 (Ciudad de México, Guatemala).
 const ZONES = ['UTC', 'America/Bogota', 'America/Mexico_City']
@@ -34,5 +34,13 @@ describe.each(ZONES)('fechas como días enteros (TZ=%s)', (zone) => {
     expect(partsOf(toDay('2026-10-01'))).toEqual({ year: 2026, month: 9, date: 1 })
     expect(toIso(nextMonthStart(toDay('2026-12-15')))).toBe('2027-01-01')
     expect(toIso(nextMonthStart(toDay('2028-02-29')))).toBe('2028-03-01')
+  })
+})
+
+describe('daysBetween', () => {
+  it('días enteros, sin zona del navegador', () => {
+    expect(daysBetween('2026-11-28', '2027-01-22')).toBe(55)
+    expect(daysBetween('2026-11-28', '2026-11-28')).toBe(0)
+    expect(daysBetween('2026-11-28', '2026-11-26')).toBe(-2)
   })
 })

@@ -136,7 +136,7 @@ def test_entry_shape_and_no_evidence_fields(db, org, login_as):
         "accion_id": a.id,
         "plan_id": org["plan_sso"].id,
         "plan_titulo": "Plan SSO",
-        "departamento": {"id": org["sso"].id, "codigo": "SSO", "nombre": "Departamento SSO"},
+        "departamento": {"id": org["sso"].id, "codigo": "SSO", "nombre": "Departamento SSO", "tipo": "areas"},
         "seq": a.seq,
         "accion": "Actualizar el procedimiento",
         "fecha_limite": d(3).isoformat(),

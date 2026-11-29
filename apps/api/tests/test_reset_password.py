@@ -92,7 +92,9 @@ def test_reset_audit_has_the_comment_and_no_token(db, staff, login_as):
 def test_approver_cannot_reset_global_roles(db, staff, login_as, target_role):
     _, coord, _ = staff
     other = f.user(db, target_role)
-    assert login_as(coord).post(_url(other.id), json={"comentario": REASON}).status_code == 403
+    # un admin ni siquiera existe para quien no es admin (404); los demás roles globales, 403
+    expected = 404 if target_role == "admin" else 403
+    assert login_as(coord).post(_url(other.id), json={"comentario": REASON}).status_code == expected
 
 
 @pytest.mark.parametrize("role", ["gerencia", "usuario"])
@@ -145,6 +147,6 @@ def test_users_list_says_who_can_be_reset(db, staff, login_as):
     rows = {u["id"]: u["contrasena_restablecible"] for u in login_as(coord).get("/api/v1/users").json()}
     assert rows[target.id] is True
     assert rows[coord.id] is False  # uno mismo
-    assert rows[admin.id] is False  # rol global: el aprobador no lo gestiona
+    assert admin.id not in rows  # las cuentas de administrador no le llegan al aprobador
     assert rows[pending.id] is False  # sin contraseña: «Reemitir invitación»
     assert rows[inactive.id] is False

@@ -207,6 +207,13 @@ def plant_today() -> date:
     return datetime.now(tz=get_settings().tz).date()
 
 
+def plant_end_of_day_utc(d: date) -> datetime:
+    """Instante (UTC, con zona) en que termina el día `d` en la planta: 23:59:59 hora de la planta. Meta de la cuenta
+    regresiva (reglas-negocio §4.1): el navegador solo resta instantes, nunca usa su zona horaria."""
+    local = datetime.combine(d, time(23, 59, 59), tzinfo=get_settings().tz)
+    return local.astimezone(UTC)
+
+
 def plant_date(utc: datetime) -> date:
     """Fecha en la zona de la planta de una marca de tiempo UTC sin tzinfo (solo para mostrar)."""
     return utc.replace(tzinfo=UTC).astimezone(get_settings().tz).date()

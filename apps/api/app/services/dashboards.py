@@ -78,7 +78,7 @@ def for_plan(db: Session, actor: User, plan_id: int, *, today: date, filters: da
     return PlanDashboard(
         plan=plan,
         summary=dash.summarize(shown, today=today, series_start=start, series_end=end),
-        countdown=dash.countdown(target, today, warn, start=plan.start_date),
+        countdown=dash.countdown(target, today, warn, start=plan.start_date, plan_id=plan.id, plan_title=plan.title),
         options=_options(rows),
     )
 
@@ -123,36 +123,63 @@ class ScopeDashboard:
 
 
 def _departments(
-    db: Session, actor: User, department_id: int | None
+    db: Session, actor: User, department_id: int | None, kind: str | None = None
 ) -> tuple[Department | None, str, list[Department]]:
+    """`kind` (tablero de áreas o de infraestructura, §4.1) solo reduce: sin departamentos de ese tipo, vacío."""
     a = actor_of(actor)
     if department_id is None:
         query = select(Department).where(Department.active.is_(True)).order_by(Department.code)
         if p.can_view_all_departments(a):
-            return None, SCOPE_PLANT, list(db.scalars(query).all())
-        depts = [d for d in db.scalars(query).all() if p.can_view_department(a, d.id)]
-        if not depts:
-            raise Forbidden("No tienes departamentos para ver en el tablero")
-        return None, SCOPE_DEPARTMENTS, depts
+            depts = list(db.scalars(query).all())
+            scope = SCOPE_PLANT
+        else:
+            depts = [d for d in db.scalars(query).all() if p.can_view_department(a, d.id)]
+            if not depts:
+                raise Forbidden("No tienes departamentos para ver en el tablero")
+            scope = SCOPE_DEPARTMENTS
+        return None, scope, [d for d in depts if kind is None or d.kind == kind]
     dept = db.get(Department, department_id)
     if dept is None or not dept.active or not p.can_view_department(a, dept.id):
         raise NotFound("Departamento no encontrado")
-    return dept, SCOPE_DEPARTMENT, [dept]
+    return dept, SCOPE_DEPARTMENT, [dept] if kind is None or dept.kind == kind else []
 
 
 def _nearest(countdowns: Sequence[dash.Countdown | None], today: date, warn_days: int) -> dash.Countdown | None:
     """La fecha meta más próxima que aún no pasó; si todas pasaron, la más reciente (la de menos atraso). Con los
-    días de aviso de quien la muestra y el inicio del plan elegido ("Día X de Y")."""
+    días de aviso de quien la muestra, el inicio del plan elegido ("Día X de Y") y el plan (empate: el de menor id)."""
     targets = [c for c in countdowns if c is not None]
     upcoming = [c for c in targets if c.days >= 0]
-    chosen = min(upcoming, key=lambda c: c.target) if upcoming else max(targets, key=lambda c: c.target, default=None)
-    return dash.countdown(chosen.target, today, warn_days, start=chosen.start) if chosen else None
+    pid = lambda c: c.plan_id or 0  # noqa: E731
+    chosen = (
+        min(upcoming, key=lambda c: (c.target, pid(c)))
+        if upcoming
+        else max(targets, key=lambda c: (c.target, -pid(c)), default=None)
+    )
+    if chosen is None:
+        return None
+    return dash.countdown(
+        chosen.target, today, warn_days, start=chosen.start, plan_id=chosen.plan_id, plan_title=chosen.plan_title
+    )
+
+
+def visible_kinds(db: Session, actor: User) -> set[str]:
+    """Tipos de departamento (§4.1) que el actor ve: qué tableros ("Indicadores – Áreas", "– Infraestructura") ofrece
+    la web. Departamentos activos con `can_view_department`."""
+    a = actor_of(actor)
+    depts = db.scalars(select(Department).where(Department.active.is_(True))).all()
+    return {d.kind for d in depts if p.can_view_department(a, d.id)}
 
 
 def for_scope(
-    db: Session, actor: User, *, department_id: int | None, today: date, filters: dash.Filters
+    db: Session,
+    actor: User,
+    *,
+    department_id: int | None,
+    today: date,
+    filters: dash.Filters,
+    kind: str | None = None,
 ) -> ScopeDashboard:
-    dept, scope, depts = _departments(db, actor, department_id)
+    dept, scope, depts = _departments(db, actor, department_id, kind)
     by_id = {d.id: d for d in depts}
     if filters.scopes is not None and any(d not in by_id for d, _ in filters.scopes):
         raise NotFound("Departamento no encontrado")  # el filtro nunca amplía la visibilidad
@@ -176,7 +203,9 @@ def for_scope(
         pairs = [(a, _row(a, warn, plan.department_id)) for a in plan.actions]
         plan_rows[plan.id] = pairs
         target = dash.plan_target(plan.end_date, [r for _, r in pairs])
-        plan_targets[plan.id] = dash.countdown(target, today, warn, start=plan.start_date)
+        plan_targets[plan.id] = dash.countdown(
+            target, today, warn, start=plan.start_date, plan_id=plan.id, plan_title=plan.title
+        )
 
     all_rows = [r for pairs in plan_rows.values() for _, r in pairs]
     shown = [(a, r) for pairs in plan_rows.values() for a, r in pairs if filters.match(r, today)]

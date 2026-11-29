@@ -1,0 +1,64 @@
+/* Tarjetas interactivas comunes (KpiCard, NavCard, PlanCard): solo tokens del tema de Mantine. */
+.interactive {
+  display: block;
+  height: 100%;
+  color: inherit;
+  text-decoration: none;
+  transition:
+    transform 160ms ease,
+    box-shadow 160ms ease,
+    border-color 160ms ease;
+}
+
+.interactive:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--mantine-shadow-md);
+  border-color: var(--mantine-color-azul-3);
+}
+
+.interactive:focus-visible {
+  outline: 2px solid var(--mantine-color-azul-7);
+  outline-offset: 2px;
+  box-shadow: var(--mantine-shadow-md);
+}
+
+.icon {
+  transition: transform 160ms ease;
+}
+
+.interactive:hover .icon,
+.interactive:focus-visible .icon {
+  transform: scale(1.08);
+}
+
+/* Entrada escalonada: cada tarjeta trae su retraso en --delay */
+.enter {
+  animation: enter 280ms ease both;
+  animation-delay: var(--delay, 0ms);
+}
+
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .interactive,
+  .icon {
+    transition: none;
+  }
+  .interactive:hover,
+  .interactive:hover .icon,
+  .interactive:focus-visible .icon {
+    transform: none;
+  }
+  .enter {
+    animation: none;
+  }
+}

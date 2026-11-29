@@ -86,7 +86,7 @@ for (const viewport of [
     await reopen.getByLabel(/^Comentario/).fill('El hallazgo volvió a aparecer (comentario de prueba)')
     await reopen.getByRole('button', { name: 'Reabrir', exact: true }).click()
     await expect(reopen).toBeHidden()
-    await expect(detail).toContainText('En progreso')
+    await expect(detail).toContainText('En proceso')
     await expect(detail).not.toContainText(NOTE)
   })
 }
@@ -105,3 +105,46 @@ test('una fecha de cumplimiento futura se rechaza y gerencia ve la nota', async 
   const action = ((await gerencia.json()) as { acciones: { id: number; nota_cumplimiento: string | null }[] }).acciones
   expect(action.find((a) => a.id === id)?.nota_cumplimiento).toBe(NOTE)
 })
+
+for (const viewport of [
+  { name: 'escritorio', width: 1280, height: 900 },
+  { name: '390', width: 390, height: 844 },
+] as const) {
+  test(`fila de la lista: solo la acción principal; las demás en el menú «⋯» (${viewport.name})`, async ({
+    apiAs,
+    pageAs,
+  }) => {
+    const api = await apiAs('aprobador')
+    const plan = await planId(api, PLANS.sso)
+    const text = unique('Acción con menú de fila')
+    const id = await createAction(api, plan, {
+      accion: text,
+      responsable_id: await responsibleId(api, plan, USERS.responsableSso.nombre),
+      fecha_limite: addDays(plantToday(), 20),
+    })
+    const page = await pageAs('aprobador', { viewport })
+    await page.goto(`/planes/${plan}`)
+    // Escritorio: fila de la tabla; celular: tarjeta. En ambos, el bloque que contiene la acción.
+    const item =
+      viewport.name === 'escritorio'
+        ? page.getByRole('row').filter({ hasText: text })
+        : page.locator('.mantine-Card-root').filter({ hasText: text })
+    await expect(item.getByRole('button', { name: 'Marcar cumplida', exact: true })).toBeVisible()
+    await expect(item.getByRole('button', { name: 'Cancelar acción', exact: true })).toHaveCount(0)
+    await item.getByRole('button', { name: /^Más acciones de la acción n\.º/ }).click()
+    const cancel = page.getByRole('menuitem', { name: 'Cancelar acción' })
+    await expect(cancel).toBeVisible()
+    await expect(page.locator('.mantine-Menu-dropdown')).toHaveCSS('opacity', '1') // fin de la transición
+    await page.screenshot({ path: path.join(SHOTS_DIR, `menu-fila-${viewport.name}.png`) })
+    await cancel.click()
+    // Misma confirmación de siempre: sin comentario no se confirma
+    const confirm = page.getByRole('dialog', { name: 'Cancelar acción', exact: true })
+    await expect(confirm.getByRole('button', { name: 'Cancelar acción', exact: true })).toBeDisabled()
+    await confirm.getByLabel(/^Comentario/).fill('Ya no aplica (comentario de prueba)')
+    await confirm.getByRole('button', { name: 'Cancelar acción', exact: true }).click()
+    await expect(confirm).toBeHidden()
+    const r = await api.get(`/api/v1/plans/${plan}`)
+    const action = ((await r.json()) as { acciones: { id: number; estado: string }[] }).acciones.find((a) => a.id === id)
+    expect(action?.estado).toBe('cancelada')
+  })
+}

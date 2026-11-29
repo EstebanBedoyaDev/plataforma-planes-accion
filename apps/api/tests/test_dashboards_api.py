@@ -100,6 +100,8 @@ def test_plan_dashboard_totals_breakdowns_and_countdown(db, org, login_as):
     # 9 <= 15 días de aviso; del 01/09 (inicio del plan) al 20/10: hoy (11/10) es el día 41 de 50
     assert body["conteo_regresivo"] == {
         "fecha": "2026-10-20",
+        "fin": "2026-10-21T05:59:59Z",  # 20/10 23:59:59 en la planta (America/Guatemala, UTC−6)
+        "plan": {"id": body["plan_id"], "titulo": "Plan SSO"},
         "dias": 9,
         "urgente": True,
         "inicio": "2026-09-01",

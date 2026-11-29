@@ -455,6 +455,10 @@ echo "$(date +%F) <carpeta>" >> ~/planes-respaldos/REGISTRO.txt          # fecha
 - Con `ENV=production`, la API no publica `/docs`, `/redoc` ni `/openapi.json`.
 - Tope del cuerpo en Caddy: subidas `BODY_MAX_SIZE` (11 MiB = evidencias de 10 MiB + formulario); resto de la API 1 MiB.
   - Si subes `EVIDENCE_MAX_MB`, sube también `BODY_MAX_SIZE` y reinicia Caddy.
+- **Tipo de departamento (rediseño, 2026-11-29; paso manual tras la migración):** todos los departamentos existentes
+  quedan como «áreas». **El admin marca Infraestructura como tipo «infraestructura» en Departamentos** (Editar →
+  Tablero: Infraestructura). Sin ese paso, el tablero «Indicadores – Infraestructura» sale vacío y su entrada no
+  aparece en el menú ni en el inicio.
 - `EVIDENCIAS_HABILITADAS=false` (decisión del cliente, 2026-11-28): el Aprobador marca las acciones como cumplidas y
   no se suben archivos. Encenderlas (`true` en `.env.prod` y `infra/compose.sh up -d`) devuelve el flujo con
   evidencias; apagarlas no borra nada.

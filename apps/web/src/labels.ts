@@ -22,7 +22,7 @@ export const PLAN_STATUS_LABEL: Record<string, string> = {
 
 export const ACTION_STATUS_LABEL: Record<string, string> = {
   pendiente: 'Pendiente',
-  en_progreso: 'En progreso',
+  en_progreso: 'En proceso', // así lo llama el cliente (2026-11-29); el código y la API siguen con en_progreso
   en_revision: 'En revisión',
   completada: 'Completada',
   cancelada: 'Cancelada',
@@ -193,6 +193,17 @@ export function userStatus(u: { activo: boolean; invitacion_pendiente: boolean }
   if (!u.activo) return { label: 'Inactivo', color: 'gray' }
   if (u.invitacion_pendiente) return { label: 'Invitación pendiente', color: 'yellow' }
   return { label: 'Activo', color: 'verde' }
+}
+
+/** Tableros separados por tipo de departamento (rediseño, 2026-11-29). */
+export const DASHBOARD_TITLE: Record<'areas' | 'infraestructura', string> = {
+  areas: 'Indicadores – Áreas',
+  infraestructura: 'Indicadores – Infraestructura',
+}
+
+export const DEPARTMENT_KIND_LABEL: Record<string, string> = {
+  areas: 'Áreas',
+  infraestructura: 'Infraestructura',
 }
 
 /** Perfil de columnas que detectó el importador (reglas-negocio §9). */

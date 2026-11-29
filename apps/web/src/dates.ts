@@ -36,3 +36,8 @@ export function nextMonthStart(day: number): number {
   const { year, month } = partsOf(day)
   return Date.UTC(year, month + 1, 1) / MS_PER_DAY
 }
+
+/** Días enteros de `desde` a `hasta` (negativo si `hasta` ya pasó): «Faltan N días» de las tarjetas de planes. */
+export function daysBetween(desde: string, hasta: string): number {
+  return toDay(hasta) - toDay(desde)
+}

@@ -6,6 +6,7 @@ import {
   Loader,
   Modal,
   NumberInput,
+  SegmentedControl,
   Stack,
   Table,
   Text,
@@ -19,16 +20,26 @@ import { useOutletContext } from 'react-router'
 import type { Me } from '../auth'
 import { ErrorAlert } from '../components/ConflictDetails'
 import { NoAccess } from '../components/NoAccess'
-import { type Department, useCreateDepartment, useDepartments, useUpdateDepartment } from '../departments'
+import {
+  type Department,
+  type DepartmentKind,
+  useCreateDepartment,
+  useDepartments,
+  useUpdateDepartment,
+} from '../departments'
 import { fieldErrors } from '../fieldErrors'
+import { DEPARTMENT_KIND_LABEL } from '../labels'
 
 // Días de aviso vacío = no se envía y la API aplica el valor por defecto de la planta (sin número fijo aquí)
-const EMPTY: { codigo: string; nombre: string; sede: string; dias_aviso: number | '' } = {
+const EMPTY: { codigo: string; nombre: string; sede: string; dias_aviso: number | ''; tipo: DepartmentKind } = {
   codigo: '',
   nombre: '',
   sede: '',
   dias_aviso: '',
+  tipo: 'areas',
 }
+
+const KIND_OPTIONS = (['areas', 'infraestructura'] as const).map((k) => ({ value: k, label: DEPARTMENT_KIND_LABEL[k] }))
 
 function DepartmentForm({ department, onClose }: { department: Department | null; onClose: () => void }) {
   const create = useCreateDepartment()
@@ -36,7 +47,13 @@ function DepartmentForm({ department, onClose }: { department: Department | null
   const mutation = department ? update : create
   const [form, setForm] = useState(
     department
-      ? { codigo: department.codigo, nombre: department.nombre, sede: department.sede ?? '', dias_aviso: department.dias_aviso }
+      ? {
+          codigo: department.codigo,
+          nombre: department.nombre,
+          sede: department.sede ?? '',
+          dias_aviso: department.dias_aviso,
+          tipo: department.tipo,
+        }
       : EMPTY,
   )
   const errors = fieldErrors(mutation.error)
@@ -93,6 +110,21 @@ function DepartmentForm({ department, onClose }: { department: Department | null
           error={errors.dias_aviso ?? (department && form.dias_aviso === '' ? 'Indica los días de aviso' : undefined)}
           onChange={(v) => setForm({ ...form, dias_aviso: typeof v === 'number' ? v : '' })}
         />
+        <Stack gap={4}>
+          <Text size="sm" fw={500} id="tipo-departamento">
+            Tablero
+          </Text>
+          <SegmentedControl
+            aria-labelledby="tipo-departamento"
+            data={KIND_OPTIONS}
+            value={form.tipo}
+            onChange={(v) => setForm({ ...form, tipo: v as DepartmentKind })}
+          />
+          <Text size="xs" c="dimmed">
+            Dónde salen sus planes: «Indicadores – Áreas» o «Indicadores – Infraestructura» (con distrito, finca y
+            categoría).
+          </Text>
+        </Stack>
         <Group justify="flex-end" mt="xs">
           <Button variant="default" onClick={onClose}>
             Cancelar
@@ -163,6 +195,7 @@ export function DepartmentsPage() {
                 <Table.Th>Nombre</Table.Th>
                 <Table.Th>Sede</Table.Th>
                 <Table.Th>Días de aviso</Table.Th>
+                <Table.Th>Tablero</Table.Th>
                 <Table.Th>Estado</Table.Th>
                 <Table.Th aria-label="Acciones" />
               </Table.Tr>
@@ -174,6 +207,7 @@ export function DepartmentsPage() {
                   <Table.Td>{d.nombre}</Table.Td>
                   <Table.Td>{d.sede ?? '—'}</Table.Td>
                   <Table.Td>{d.dias_aviso}</Table.Td>
+                  <Table.Td>{DEPARTMENT_KIND_LABEL[d.tipo] ?? d.tipo}</Table.Td>
                   <Table.Td>
                     <StatusBadge activo={d.activo} />
                   </Table.Td>
@@ -193,7 +227,7 @@ export function DepartmentsPage() {
                   <StatusBadge activo={d.activo} />
                 </Group>
                 <Text size="sm" c="dimmed" mb="xs">
-                  {d.sede ? `Sede: ${d.sede} · ` : ''}Días de aviso: {d.dias_aviso}
+                  {d.sede ? `Sede: ${d.sede} · ` : ''}Días de aviso: {d.dias_aviso} · Tablero: {DEPARTMENT_KIND_LABEL[d.tipo] ?? d.tipo}
                 </Text>
                 {actions(d)}
               </Card>

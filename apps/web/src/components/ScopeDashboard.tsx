@@ -1,10 +1,19 @@
-// Tablero de /indicadores (fase 8; fase 8b: sin selector de alcance). Se carga aparte (gráficos). Abre siempre con
-// todo lo que el usuario puede ver (la planta o sus departamentos, lo decide la API); el filtro "Área" solo reduce.
+// Tableros «Indicadores – Áreas» e «Indicadores – Infraestructura» (rediseño 2026-11-29; antes /indicadores). Se
+// cargan aparte (gráficos). Abren con todo lo que el usuario ve de ese tipo (la planta o sus departamentos, lo decide
+// la API); los filtros van en la URL (enlaces del inicio y «Ver tablero») y el filtro "Área" solo reduce.
 import { Anchor, Card, Loader, Stack, Table, Text, Title } from '@mantine/core'
-import { useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 
-import { countdownText, type DashboardFilters, hasFilters, scopeTitle, useScopeDashboard } from '../dashboard'
+import {
+  countdownText,
+  type DashboardFilters,
+  type DashboardKind,
+  filtersFromSearch,
+  filtersToSearch,
+  hasFilters,
+  scopeTitle,
+  useScopeDashboard,
+} from '../dashboard'
 import { formatDate, formatPct } from '../labels'
 import type { DepartmentRef } from '../plans'
 import { ConditionBadge } from './ConditionBadge'
@@ -15,11 +24,21 @@ import { showReview } from '../completion'
 import { DashboardView } from './Dashboard'
 
 
-/** Única vista por departamento de /indicadores (antes había además una tarjeta por departamento). */
-export default function ScopeDashboard({ departments }: { departments: (DepartmentRef & { dias_aviso: number })[] }) {
+export default function ScopeDashboard({
+  departments,
+  tipo,
+}: {
+  departments: (DepartmentRef & { dias_aviso: number })[]
+  tipo: DashboardKind
+}) {
   const warnDays = new Map(departments.map((d) => [d.id, d.dias_aviso]))
-  const [filters, setFilters] = useState<DashboardFilters>({})
-  const dash = useScopeDashboard(null, filters, departments.length > 0)
+  const [params, setParams] = useSearchParams()
+  const fromUrl = filtersFromSearch(params)
+  // En áreas no hay distrito, finca ni categoría: un enlace con esos filtros no los aplica (no se podrían quitar)
+  const filters =
+    tipo === 'areas' ? { ...fromUrl, distrito: undefined, finca: undefined, categoria: undefined } : fromUrl
+  const setFilters = (f: DashboardFilters) => setParams(filtersToSearch(f), { replace: true })
+  const dash = useScopeDashboard(null, filters, departments.length > 0, tipo)
   const evidences = useEvidencesEnabled()
   if (!departments.length) return null
   const review = showReview(evidences, ...(dash.data?.departamentos ?? []).map((r) => r.indicadores.en_revision))
@@ -39,6 +58,8 @@ export default function ScopeDashboard({ departments }: { departments: (Departme
           resumen={dash.data.resumen}
           conteo={dash.data.conteo_regresivo}
           conteoLabel="Hasta la finalización más próxima"
+          kind={tipo}
+          showPlan
           opciones={dash.data.opciones}
           scopeOptions={dash.data.alcances}
           filters={filters}
@@ -46,7 +67,7 @@ export default function ScopeDashboard({ departments }: { departments: (Departme
           hoy={dash.data.hoy_planta}
         >
           {dash.data.departamentos.length > 0 && (
-            <Card withBorder padding="md" radius="md">
+            <Card withBorder padding="md" radius="md" id="por-departamento">
               <Title order={3} size="h5" mb="xs">
                 Por departamento (planes activos)
               </Title>

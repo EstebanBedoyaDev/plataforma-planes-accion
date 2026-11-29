@@ -42,7 +42,8 @@ export const theme = createTheme({
   primaryShade: 7,
   colors: { azul, verde },
   black: COLORS.text,
-  fontFamily: '"Public Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
+  // Inter para el texto y Public Sans para los títulos (autoalojadas en main.tsx)
+  fontFamily: 'Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
   headings: { fontFamily: '"Public Sans", system-ui, sans-serif', fontWeight: '700' },
   defaultRadius: 'md',
   defaultGradient: { from: 'azul', to: 'azul', deg: 0 }, // sin degradados

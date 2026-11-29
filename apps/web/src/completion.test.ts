@@ -6,10 +6,10 @@ import {
   offersMarkDone,
   progressMax,
   showReview,
+  splitTransitions,
   wantsMarkDone,
   withoutReview,
 } from './completion'
-import { conditionCards } from './dashboard'
 import { transitionLabel } from './labels'
 
 const opt = (destino: string, pide_cumplimiento = false) => ({
@@ -61,18 +61,25 @@ describe('marcar cumplida', () => {
   })
 })
 
+describe('botones de la fila', () => {
+  it('solo la acción principal a la vista; el resto al menú', () => {
+    const coord = [opt('completada', true), opt('cancelada')]
+    expect(splitTransitions('en_progreso', coord)).toEqual({ primary: coord[0], rest: [coord[1]] })
+    const done = [opt('en_progreso')]
+    expect(splitTransitions('completada', done)).toEqual({ primary: done[0], rest: [] }) // Reabrir
+    const cancelled = [opt('pendiente')]
+    expect(splitTransitions('cancelada', cancelled)).toEqual({ primary: null, rest: cancelled }) // Reactivar al menú
+    const resp = [opt('en_progreso')]
+    expect(splitTransitions('pendiente', resp)).toEqual({ primary: null, rest: resp }) // Iniciar al menú
+    expect(splitTransitions('en_progreso', [])).toEqual({ primary: null, rest: [] })
+  })
+})
+
 describe('«En revisión» con las evidencias apagadas', () => {
   it('se muestra con evidencias encendidas o si queda alguna', () => {
     expect(showReview(true, 0)).toBe(true)
     expect(showReview(false, 0, 0)).toBe(false)
     expect(showReview(false, 0, 2)).toBe(true)
-  })
-
-  it('quita la tarjeta del tablero', () => {
-    const keys = (review: boolean) => conditionCards({ vencida: 1, cumplida: 2 }, review).map((c) => c.condicion)
-    expect(keys(true)).toContain('en_revision')
-    expect(keys(false)).toEqual(['vencida', 'por_vencer', 'al_dia', 'cumplida', 'cumplida_tarde'])
-    expect(conditionCards({ vencida: 1, cumplida: 3 }, false)[0].pct).toBe(0.25)
   })
 
   it('quita la opción de los filtros', () => {

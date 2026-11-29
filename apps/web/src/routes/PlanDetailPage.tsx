@@ -17,7 +17,7 @@ import { PlanForm } from '../components/PlanForm'
 import { PlanStatusButtons } from '../components/PlanStatusButtons'
 import { byUrgency, CONDITION_LABEL, CONDITION_URGENCY, formatCutoff, formatDate } from '../labels'
 import { usePlan } from '../plans'
-import { PlanStatusBadge } from './PlansPage'
+import { PlanStatusBadge } from '../components/PlanStatusBadge'
 
 // Los gráficos (@mantine/charts + recharts) se cargan solo al abrir el tablero
 const PlanDashboard = lazy(() => import('../components/PlanDashboard'))
@@ -103,7 +103,7 @@ export function PlanDetailPage() {
   return (
     <Stack gap="md">
       <Anchor component={Link} to="/planes" size="sm">
-        ← Planes
+        ← Gestión de actividades
       </Anchor>
       <Group justify="space-between" align="flex-start">
         <Stack gap={4}>

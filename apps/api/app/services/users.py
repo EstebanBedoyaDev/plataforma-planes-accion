@@ -140,15 +140,22 @@ def _commit(db: Session, target: User) -> User:
 # ---------- consulta ----------
 
 
+def _hidden_from(actor: User, target: User) -> bool:
+    """Las cuentas de administrador solo las ve otro administrador (decisión del cliente, 2026-11-29)."""
+    return target.global_role == GlobalRole.ADMIN and actor.global_role != GlobalRole.ADMIN
+
+
 def list_users(db: Session, actor: User) -> list[User]:
     _require(p.can_manage_users(actor_of(actor)))
-    return list(db.scalars(select(User).order_by(User.full_name, User.id)))
+    users = db.scalars(select(User).order_by(User.full_name, User.id))
+    return [u for u in users if not _hidden_from(actor, u)]
 
 
 def get_user(db: Session, actor: User, user_id: int) -> User:
+    """También la usan todas las acciones sobre un usuario: un admin, para quien no es admin, no existe (404)."""
     _require(p.can_manage_users(actor_of(actor)))
     user = db.get(User, user_id)
-    if user is None:
+    if user is None or _hidden_from(actor, user):
         raise NotFound("Usuario no encontrado")
     return user
 

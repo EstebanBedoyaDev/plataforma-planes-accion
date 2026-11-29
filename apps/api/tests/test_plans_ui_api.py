@@ -194,7 +194,7 @@ def test_plan_transitions_for_coordinator(db, org, login_as, status, expected):
     assert got["transiciones_disponibles"] == expected
     assert got["editable"] is got["acciones_creables"] is (status != "cerrado")
     assert got["responsable_obligatorio"] is False  # el aprobador puede asignarlo después
-    assert got["departamento"] == {"id": org["sso"].id, "codigo": "SSO", "nombre": "Departamento SSO"}
+    assert got["departamento"] == {"id": org["sso"].id, "codigo": "SSO", "nombre": "Departamento SSO", "tipo": "areas"}
 
 
 def test_no_reopen_offered_in_inactive_department(db, org, login_as):
@@ -379,7 +379,7 @@ def test_my_open_actions(db, org, login_as):
         "id": org["plan"].id,
         "titulo": "Plan SSO",
         "estado": "activo",
-        "departamento": {"id": org["sso"].id, "codigo": "SSO", "nombre": "Departamento SSO"},
+        "departamento": {"id": org["sso"].id, "codigo": "SSO", "nombre": "Departamento SSO", "tipo": "areas"},
     }
     assert "transiciones_disponibles" in first
 

@@ -16,13 +16,14 @@ from sqlalchemy.orm import Session
 
 from app.domain import permissions as p
 from app.domain.condition import DEFAULT_WARN_DAYS
+from app.domain.departments import DepartmentKind
 from app.domain.plans import OPEN_ACTION_STATUSES, PlanStatus
 from app.models import Action, Department, Plan, User
 from app.services import audit
 from app.services.actors import actor_of
 from app.services.errors import Conflict, Forbidden, Invalid, NotFound
 
-FIELDS = ("code", "name", "site", "warn_days", "active")
+FIELDS = ("code", "name", "site", "warn_days", "active", "kind")  # kind: tablero de áreas o de infraestructura
 
 
 def _require_manage(actor: User) -> None:
@@ -43,6 +44,10 @@ def _clean(field: str, value: object) -> object:
         return name
     if field == "site":
         return (str(value).strip() or None) if value is not None else None
+    if field == "kind":
+        if value not in {k.value for k in DepartmentKind}:
+            raise Invalid("El tipo debe ser áreas o infraestructura")
+        return str(value)
     return value
 
 
@@ -91,10 +96,18 @@ def list_visible(db: Session, actor: User) -> list[Department]:
 
 
 def create(
-    db: Session, actor: User, *, code: str, name: str, site: str | None = None, warn_days: int = DEFAULT_WARN_DAYS
+    db: Session,
+    actor: User,
+    *,
+    code: str,
+    name: str,
+    site: str | None = None,
+    warn_days: int = DEFAULT_WARN_DAYS,
+    kind: str = DepartmentKind.AREAS.value,
 ) -> Department:
     _require_manage(actor)
-    values = {f: _clean(f, v) for f, v in {"code": code, "name": name, "site": site, "warn_days": warn_days}.items()}
+    given = {"code": code, "name": name, "site": site, "warn_days": warn_days, "kind": kind}
+    values = {f: _clean(f, v) for f, v in given.items()}
     _ensure_code_free(db, values["code"])
     dept = Department(**values, active=True)
     db.add(dept)

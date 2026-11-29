@@ -8,6 +8,10 @@ import type { DepartmentRef, Indicators, Person } from './plans'
 
 export interface Countdown {
   fecha: string
+  /** 23:59:59 de `fecha` en la planta, en UTC (ISO con Z): los círculos solo restan instantes. */
+  fin: string
+  /** Plan cuya fecha meta se muestra (enlace a su tablero). */
+  plan: { id: number; titulo: string } | null
   /** Negativo = la fecha ya pasó. */
   dias: number
   /** Faltan pocos (lo decide la API con los días de aviso). */
@@ -47,6 +51,9 @@ export interface DashboardSummary {
   por_finca: Group[]
   por_area: Group[]
   serie_semanal: Week[]
+  /** Estados agrupados del filtro (la regla vive en la API): «en_proceso» = en progreso o en revisión. */
+  grupos_estado: Record<string, string[]>
+  en_proceso: number
 }
 
 export interface FilterOptions {
@@ -145,9 +152,29 @@ export function hasFilters(f: DashboardFilters): boolean {
   return FILTER_KEYS.some((k) => f[k]) || (f.areas?.length ?? 0) > 0
 }
 
+/** Filtros que van en la URL de los tableros (enlaces del inicio y "Ver tablero"). */
+export function filtersFromSearch(params: URLSearchParams): DashboardFilters {
+  const out: DashboardFilters = {}
+  for (const k of FILTER_KEYS) {
+    const v = params.get(k)
+    if (v) out[k] = v
+  }
+  const areas = params.getAll('areas').filter(Boolean)
+  if (areas.length) out.areas = areas
+  return out
+}
+
+export function filtersToSearch(f: DashboardFilters): URLSearchParams {
+  return new URLSearchParams(filtersQuery(f).slice(1))
+}
+
+/** Etiqueta del estado agrupado «en_proceso» (qué estados agrupa lo dice la API: `resumen.grupos_estado`). */
+export const IN_PROCESS_LABEL = 'En proceso'
+
 /** Valor visible de un filtro activo (etiquetas para códigos). */
 export function filterValueLabel(key: FilterKey, value: string): string {
   if (key === 'prioridad') return labelOf(PRIORITY_LABEL, value)
+  if (key === 'estado' && value === 'en_proceso') return IN_PROCESS_LABEL
   if (key === 'estado') return labelOf(ACTION_STATUS_LABEL, value)
   if (key === 'condicion') return labelOf(CONDITION_LABEL, value)
   return value
@@ -167,14 +194,20 @@ export function matchesFilters(
     condicion: string
   },
   f: DashboardFilters,
+  /** `resumen.grupos_estado` de la API (p. ej. «en_proceso»). */
+  groups: Record<string, string[]> = {},
 ): boolean {
-  return FILTER_KEYS.every((k) => !f[k] || a[k] === f[k])
+  return FILTER_KEYS.every((k) => {
+    const wanted = f[k]
+    if (!wanted) return true
+    return k === 'estado' ? (groups[wanted] ?? [wanted]).includes(a.estado) : a[k] === wanted
+  })
 }
 
 /** Tono de Mantine de las tarjetas para un color de `CONDITION_COLOR` (el texto de las etiquetas usa el mismo). */
 export const CHART_SHADE = 6
 
-/** Orden de las tarjetas por condición (pedido por el cliente). Canceladas solo si hay. */
+/** Condiciones que suman al total del % (sin canceladas). */
 export const CONDITION_ORDER = ['vencida', 'por_vencer', 'al_dia', 'en_revision', 'cumplida', 'cumplida_tarde']
 
 export interface ConditionCard {
@@ -185,22 +218,33 @@ export interface ConditionCard {
   pct: number | null
   /** Color de Mantine (p. ej. "red.6"), el de la etiqueta de la condición: nunca va solo (texto y número). */
   color: string
+  /** Filtro que aplica al pulsarla. */
+  filter: DashboardFilters
 }
 
-/** Una tarjeta por condición, en orden fijo (también en 0); canceladas al final y solo si hay. Sin `review`
- * (evidencias apagadas y ninguna en revisión: `showReview`), sin la tarjeta «En revisión». */
-export function conditionCards(porCondicion: Record<string, number>, review = true): ConditionCard[] {
+/**
+ * Tarjetas «Por condición» (pedido del cliente, 2026-11-29): Vencida, Por vencer y Cumplida (siempre, también en 0);
+ * Cancelada al final y solo si hay. «Cumplida» = todas las completadas (cumplida + cumplida tarde) y filtra por estado
+ * completada; los chips de cada acción siguen distinguiendo ambas. El % es sobre el total sin canceladas.
+ */
+export function conditionCards(porCondicion: Record<string, number>): ConditionCard[] {
   const n = (c: string) => porCondicion[c] ?? 0
   const total = CONDITION_ORDER.reduce((acc, c) => acc + n(c), 0)
-  const order = review ? CONDITION_ORDER : CONDITION_ORDER.filter((c) => c !== 'en_revision')
-  const keys = n('cancelada') > 0 ? [...order, 'cancelada'] : order
-  return keys.map((c) => ({
+  const pct = (v: number) => (total ? v / total : null)
+  const card = (c: string, value: number, filter: DashboardFilters): ConditionCard => ({
     condicion: c,
     label: labelOf(CONDITION_LABEL, c),
-    value: n(c),
-    pct: c === 'cancelada' || !total ? null : n(c) / total,
+    value,
+    pct: c === 'cancelada' ? null : pct(value),
     color: `${CONDITION_COLOR[c] ?? 'gray'}.${CHART_SHADE}`,
-  }))
+    filter,
+  })
+  const cards = [
+    card('vencida', n('vencida'), { condicion: 'vencida' }),
+    card('por_vencer', n('por_vencer'), { condicion: 'por_vencer' }),
+    card('cumplida', n('cumplida') + n('cumplida_tarde'), { estado: 'completada' }),
+  ]
+  return n('cancelada') > 0 ? [...cards, card('cancelada', n('cancelada'), { condicion: 'cancelada' })] : cards
 }
 
 export interface StatusCard {
@@ -213,18 +257,24 @@ export interface StatusCard {
 }
 
 /**
- * Fila "Por estado": Total (sin canceladas), Sin empezar y En progreso. En revisión y completadas no van aquí: ya
- * están en la fila de condición (ningún número repetido en pantalla).
+ * Fila "Por estado" (igual que el inicio, 2026-11-29): Total (sin canceladas) = Sin empezar + En proceso +
+ * Completadas. «En proceso» es el conteo agrupado de la API (en progreso + en revisión) y filtra `estado=en_proceso`.
  */
-export function statusCards(porEstado: Record<string, number>, total: number): StatusCard[] {
-  const card = (estado: string, label: string): StatusCard => {
-    const value = porEstado[estado] ?? 0
-    return { estado, label, value, pct: total ? value / total : null }
-  }
+export function statusCards(
+  s: Pick<DashboardSummary, 'por_estado' | 'en_proceso'> & { indicadores: { total: number } },
+): StatusCard[] {
+  const total = s.indicadores.total
+  const card = (estado: string, label: string, value: number): StatusCard => ({
+    estado,
+    label,
+    value,
+    pct: total ? value / total : null,
+  })
   return [
     { estado: null, label: 'Total', value: total, pct: null },
-    card('pendiente', 'Sin empezar'),
-    card('en_progreso', 'En progreso'),
+    card('pendiente', 'Sin empezar', s.por_estado.pendiente ?? 0),
+    card('en_proceso', IN_PROCESS_LABEL, s.en_proceso),
+    card('completada', 'Completadas', s.por_estado.completada ?? 0),
   ]
 }
 
@@ -296,11 +346,16 @@ export function dayOfPlanText(c: Countdown): string | null {
   return `Día ${c.dia} de ${c.total_dias}`
 }
 
-/** Texto del conteo regresivo. */
+/** "Faltan 5 días", "Finaliza hoy", "Finalizó hace 2 días" (días enteros que calcula la API o `dates.ts`). */
+export function daysLeftText(dias: number): string {
+  if (dias === 0) return 'Finaliza hoy'
+  if (dias < 0) return `Finalizó hace ${-dias} ${dias === -1 ? 'día' : 'días'}`
+  return dias === 1 ? 'Falta 1 día' : `Faltan ${dias} días`
+}
+
+/** Texto del conteo regresivo (lo que oye el lector de pantalla). */
 export function countdownText(c: Countdown): string {
-  if (c.dias === 0) return 'Finaliza hoy'
-  if (c.dias < 0) return `Finalizó hace ${-c.dias} ${c.dias === -1 ? 'día' : 'días'}`
-  return `${c.dias === 1 ? 'Falta 1 día' : `Faltan ${c.dias} días`}`
+  return daysLeftText(c.dias)
 }
 
 export function usePlanDashboard(planId: number, filters: DashboardFilters) {
@@ -311,10 +366,19 @@ export function usePlanDashboard(planId: number, filters: DashboardFilters) {
   })
 }
 
-export function useScopeDashboard(departmentId: number | null, filters: DashboardFilters, enabled: boolean) {
+/** Tablero de áreas o de infraestructura (tipo del departamento, reglas-negocio §4.1). */
+export type DashboardKind = 'areas' | 'infraestructura'
+
+export function useScopeDashboard(
+  departmentId: number | null,
+  filters: DashboardFilters,
+  enabled: boolean,
+  tipo?: DashboardKind,
+) {
   const extra: Record<string, string> = departmentId ? { departamento_id: String(departmentId) } : {}
+  if (tipo) extra.tipo = tipo
   return useQuery({
-    queryKey: ['indicadores', 'tablero', departmentId, filters],
+    queryKey: ['indicadores', 'tablero', departmentId, tipo ?? null, filters],
     queryFn: () => api<ScopeDashboard>(`/api/v1/tablero${filtersQuery(filters, extra)}`),
     placeholderData: (prev) => prev,
     enabled,

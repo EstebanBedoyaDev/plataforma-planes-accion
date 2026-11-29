@@ -1,6 +1,6 @@
 # Reglas de negocio
 
-Estado: **v0.12** (v0.2: decisiones de la reunión con el cliente; v0.3: decisiones de diseño que cierran los
+Estado: **v0.13** (v0.2: decisiones de la reunión con el cliente; v0.3: decisiones de diseño que cierran los
 pendientes de v0.2; ambas registradas el 2026-10-15; v0.4: el cliente decide quién crea acciones y el nombre
 visible "Aprobador", 2026-11-10; v0.5: umbral de "por vencer" e indicadores, 2026-11-11; v0.6: evidencias y archivo original, 2026-11-15; v0.7: gerencia abre las evidencias, conservación y tipos confirmados por el
 cliente, y vistas de solo lectura de la fase 6 (§10), 2026-11-16; v0.8: avisos por correo y en la app (§5), 2026-11-19; v0.9: el jefe puede ser responsable de sus acciones, campos
@@ -8,7 +8,9 @@ distrito/finca/categoría, fecha de finalización del plan, tableros y formato d
 2026-11-24/25; v0.10: ajustes del tablero pedidos por el cliente — tarjetas por estado y condición, área y filtro
 "Área", desgloses solo con datos, 2026-11-26; v0.11: cambiar la propia contraseña y restablecer la de otra persona
 (§8), 2026-11-28; v0.12: el cliente decide que el Aprobador marca las acciones como cumplidas, sin evidencias, que
-quedan apagadas (§2.2.1), 2026-11-28). El proyecto se organiza
+quedan apagadas (§2.2.1), 2026-11-28; v0.13: rediseño pedido por el cliente — dos tableros por tipo de departamento,
+tarjetas por condición, cuenta regresiva hasta las 23:59:59 de la planta y lista de usuarios sin administradores para
+quien no lo es (§2.1, §4.1), 2026-11-29). El proyecto se organiza
 en **9 fases** (fase 9 = exportar, despliegue, datos reales y piloto) (fase N = antiguo sprint N−1; las referencias "S1"… de este documento son históricas). Los puntos marcados ❓ siguen abiertos; los marcados
 **PENDIENTE** los debe decidir el cliente: no se implementa una solución propia (como mucho, la propuesta por
 defecto o el valor provisional que se indique). La numeración de secciones se conserva porque el código cita `§8`.
@@ -83,6 +85,14 @@ filtro "Área" de los tableros (§4.1).
   necesario: pueden contener datos personales). Si necesita ver un plan para dar soporte, se le asigna la
   membresía `consulta` en ese departamento, y esa asignación queda en `audit_log` como cualquier cambio de rol.
 - **Usuario inactivo: ningún permiso** (ni ver, ni gestionar, ni ser responsable de acciones nuevas).
+- **Cuentas de administrador (decidido por el cliente, 2026-11-29):** la API **no devuelve** cuentas `admin` a quien no
+  es administrador: no salen en la lista de Usuarios del coordinador de planta y cualquier petición sobre una (ver,
+  editar, desactivar, restablecer…) responde **404** (`users.get_user`, regla del servicio). La lista de Usuarios
+  muestra por defecto solo los **activos** (también con invitación pendiente); el filtro de estado deja ver los
+  inactivos.
+  Límite conocido: al crear un usuario con un correo ya registrado (también el de un admin) la API responde «Ya existe un
+  usuario con el correo…»; el correo es único y ese aviso es necesario para el alta, así que confirma que el correo
+  existe, sin mostrar la cuenta.
 - **Gestión de usuarios:** el admin crea, edita y desactiva a cualquier usuario. El coordinador de planta solo a
   usuarios con `global_role` = `usuario`, nunca a un admin, a gerencia ni a otro coordinador de planta. No se
   puede desactivar ni degradar al **último admin activo**, y **nadie se desactiva a sí mismo** (guarda del
@@ -320,6 +330,33 @@ solo para mostrar.
 ### 4.1 Tableros (fase 8, decidido por el cliente 2026-11-25: para todos los departamentos)
 Solo lectura, calculados en el servidor en cada respuesta con "hoy" de la planta (`app/domain/dashboard.py`,
 `app/services/dashboards.py`); nada se guarda y no dejan `audit_log`.
+
+**Rediseño (decidido por el cliente, 2026-11-29):**
+- **Dos tableros por tipo de departamento:** «Indicadores – Áreas» (RH, SSO, RSE, Agronomía…: sin filtros ni
+  gráficas de distrito, finca y categoría) e «Indicadores – Infraestructura» (con ellos). El tipo es un atributo del
+  departamento (`departments.kind`, API `tipo`: `areas` o `infraestructura`, por defecto `areas`) que **solo el admin**
+  cambia en Departamentos (con diff en `audit_log`); nunca se deduce de nombres ni códigos. `GET /api/v1/tablero?tipo=`
+  reduce el alcance a los departamentos de ese tipo (sin `tipo`, todo lo visible). `/auth/me` entrega
+  `permisos.ver_tablero_areas` / `ver_tablero_infraestructura` (ve algún departamento activo de ese tipo) para el menú
+  y los accesos del inicio. El tablero de un plan oculta distrito, finca y categoría si su departamento es de áreas.
+- **Tarjetas «Por condición»:** Vencida, Por vencer y **Cumplida = todas las completadas** (cumplida + cumplida
+  tarde; al pulsarla filtra por estado completada). Cancelada solo si hay. Sin «Al día», «Cumplida tarde» ni «En
+  revisión». El % sigue siendo sobre el total sin canceladas. Los chips de cada acción siguen distinguiendo «Cumplida»
+  y «Cumplida tarde», y la **oportunidad** no cambia.
+- **Filtro «en proceso»** (`estado=en_proceso`): en progreso o en revisión. Lo usan la tarjeta «En proceso» del inicio,
+  la del tablero y el filtro de estado. En toda la interfaz el estado `en_progreso` se llama **«En proceso»**, como lo
+  llama el cliente (el código y la API no cambian).
+- **Tarjetas «Por estado»** (como el inicio): Total (sin canceladas) = Sin empezar + En proceso + Completadas.
+- **Lista de acciones del plan** (escritorio y celular): cada fila muestra solo la acción principal («Marcar cumplida»
+  o «Reabrir»); «Cancelar acción» y las demás transiciones van a un menú «⋯» de la fila, con la misma confirmación y
+  comentario, y siguen todas en el detalle. El menú sale de `transiciones_disponibles` (sin permisos nuevos).
+- **Cuenta regresiva:** hasta las **23:59:59 de la fecha meta en la zona de la planta**. La API entrega `fin` (ese
+  instante en UTC) y el `plan` de esa fecha (empate: el de menor id); el navegador solo resta instantes, nunca usa su
+  zona horaria. Círculos Días · Horas · Minutos · Segundos (rojo si es urgente), la barra «Día X de Y» y «Plan
+  finalizado» al pasar (sin negativos). También en el inicio.
+- **Inicio:** tarjetas de entrada del alcance de cada usuario (N.º de actividades sin canceladas, completadas, en
+  proceso, sin empezar y atrasadas = condición vencida), una fila por tipo de tablero que ve, cada una enlazada a su
+  tablero con el filtro; cumplimiento a la fecha como KPI principal. Sin semáforo por departamento.
 - **Por plan** (`GET /api/v1/plans/{id}/tablero`, quien ve el plan): totales por estado y por condición, indicadores
   (cumplimiento a la fecha, avance), conteo regresivo, desgloses por prioridad, categoría, distrito, finca y área
   (cantidad, completadas y % de avance; canceladas fuera) y la **curva semanal** acumulada de cumplidas frente a

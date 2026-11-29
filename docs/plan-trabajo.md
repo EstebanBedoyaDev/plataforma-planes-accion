@@ -218,8 +218,11 @@ rechaza:
     avance 0–99 % para jefes y responsables, evidencias apagadas por bandera (`EVIDENCIAS_HABILITADAS`), migración
     `actions.completion_note`. El e2e corre con las evidencias apagadas, como producción (`completion.spec.ts`; el
     flujo con evidencias, con `EVIDENCIAS_HABILITADAS=true make e2e`).
-  - Siguiente: rediseño visual pedido por el cliente (inicio por rol, "Gestión de actividades" con tarjetas,
-    cuenta regresiva con círculos), ajustado a la regla nueva.
+  - Hecho: **rediseño visual pedido por el cliente** (2026-11-29): inicio por rol con tarjetas de entrada y accesos
+    rápidos, «Gestión de actividades» con tarjetas, dos tableros («Áreas» e «Infraestructura», tipo de departamento
+    editable por el admin), cuenta regresiva con círculos, Inter y Public Sans autoalojadas, usuarios sin cuentas de
+    administrador para quien no lo es. Paso manual al desplegar: marcar Infraestructura como tipo
+    «infraestructura» (`docs/despliegue.md`).
   - Hecho: **pruebas de punta a punta automáticas** (`make e2e`, job `E2E` en cada PR, ver `docs/desarrollo.md`):
     login por rol, planes, evidencias, avisos y correos, importador, tableros, calendario, cronograma y 390 px, con
     capturas como artefacto. Seed con una consulta activa (`consulta.rh@example.com`).

@@ -35,15 +35,17 @@ import {
   useUsers,
 } from '../users'
 
-type StatusFilter = 'activo' | 'inactivo' | 'pendiente'
+type StatusFilter = 'activos' | 'activo' | 'inactivo' | 'pendiente'
 
 const STATUS_OPTIONS: { value: StatusFilter; label: string }[] = [
+  { value: 'activos', label: 'Activos (con invitación pendiente)' },
   { value: 'activo', label: 'Activo' },
   { value: 'pendiente', label: 'Invitación pendiente' },
   { value: 'inactivo', label: 'Inactivo' },
 ]
 
 function matchesStatus(u: User, s: StatusFilter): boolean {
+  if (s === 'activos') return u.activo
   if (s === 'inactivo') return !u.activo
   if (s === 'pendiente') return u.activo && u.invitacion_pendiente
   return u.activo && !u.invitacion_pendiente
@@ -88,7 +90,8 @@ export function UsersPage() {
   const [search, setSearch] = useState('')
   const [roleFilter, setRoleFilter] = useState<string | null>(null)
   const [deptFilter, setDeptFilter] = useState<string | null>(null)
-  const [statusFilter, setStatusFilter] = useState<string | null>(null)
+  // Por defecto solo los activos (decisión del cliente, 2026-11-29); «Inactivo» o vaciar el filtro los muestra
+  const [statusFilter, setStatusFilter] = useState<string | null>('activos')
   const [editing, setEditing] = useState<User | 'new' | null>(null)
   const [confirming, setConfirming] = useState<User | null>(null)
   // invitation null = emitiéndose (o falló: el error está en `reissue`)

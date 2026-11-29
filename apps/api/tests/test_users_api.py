@@ -86,8 +86,10 @@ def test_coordinator_creates_usuario_with_department_roles(db, org, login_as):
 
 def test_coordinator_cannot_edit_or_deactivate_an_admin(db, org, login_as):
     c = login_as(org["coord"])
-    assert c.patch(f"/api/v1/users/{org['admin'].id}", json={"nombre": "X"}).status_code == 403
-    assert c.post(f"/api/v1/users/{org['admin'].id}/desactivar").status_code == 403
+    # Las cuentas de administrador no existen para quien no es administrador (404, decisión del 2026-11-29)
+    assert c.patch(f"/api/v1/users/{org['admin'].id}", json={"nombre": "X"}).status_code == 404
+    assert c.post(f"/api/v1/users/{org['admin'].id}/desactivar").status_code == 404
+    assert c.patch(f"/api/v1/users/{org['gerencia'].id}", json={"nombre": "X"}).status_code == 403
     assert c.patch(f"/api/v1/users/{org['resp'].id}", json={"rol_global": "gerencia"}).status_code == 403
 
 
@@ -101,7 +103,8 @@ def test_list_and_detail(db, org, login_as):
     c = login_as(org["coord"])
     r = c.get("/api/v1/users")
     assert r.status_code == 200
-    assert {u["id"] for u in r.json()} == {u.id for k, u in org.items() if k not in {"rh", "sso"}}
+    # sin cuentas de administrador para quien no es administrador
+    assert {u["id"] for u in r.json()} == {u.id for k, u in org.items() if k not in {"rh", "sso", "admin"}}
     assert "password_hash" not in r.text
     assert c.get(f"/api/v1/users/{org['jefe'].id}").json()["departamentos"][0]["rol"] == "jefe"
     assert c.get("/api/v1/users/9999").status_code == 404
@@ -159,6 +162,8 @@ PERMISOS = {
         "gestionar_usuarios": True,
         "roles_globales_asignables": ["admin", "coordinador_planta", "gerencia", "usuario"],
         "roles_departamento_asignables": ["jefe", "responsable", "consulta"],
+        "ver_tablero_areas": False,
+        "ver_tablero_infraestructura": False,
     },
     "coord": {
         "ver_planes": True,
@@ -167,6 +172,8 @@ PERMISOS = {
         "gestionar_usuarios": True,
         "roles_globales_asignables": [],
         "roles_departamento_asignables": ["jefe", "responsable", "consulta"],
+        "ver_tablero_areas": True,
+        "ver_tablero_infraestructura": False,
     },
     "gerencia": {
         "ver_planes": True,
@@ -175,6 +182,8 @@ PERMISOS = {
         "gestionar_usuarios": False,
         "roles_globales_asignables": [],
         "roles_departamento_asignables": [],
+        "ver_tablero_areas": True,
+        "ver_tablero_infraestructura": False,
     },
     "resp": {
         "ver_planes": True,
@@ -183,6 +192,8 @@ PERMISOS = {
         "gestionar_usuarios": False,
         "roles_globales_asignables": [],
         "roles_departamento_asignables": [],
+        "ver_tablero_areas": True,
+        "ver_tablero_infraestructura": False,
     },
 }
 
@@ -199,12 +210,13 @@ def test_gestionable_depends_on_who_asks(db, org, login_as):
     assert all(as_admin.values())
     as_coord = {u["id"]: u["gestionable"] for u in login_as(org["coord"]).get("/api/v1/users").json()}
     assert as_coord[org["resp"].id] and as_coord[org["jefe"].id]
-    assert not any(as_coord[org[k].id] for k in ("admin", "gerencia", "coord"))
+    assert not any(as_coord[org[k].id] for k in ("gerencia", "coord"))
+    assert org["admin"].id not in as_coord
 
 
 def test_gestionable_in_detail_and_create_responses(db, org, login_as):
     c = login_as(org["coord"])
-    assert c.get(f"/api/v1/users/{org['admin'].id}").json()["gestionable"] is False
+    assert c.get(f"/api/v1/users/{org['gerencia'].id}").json()["gestionable"] is False
     r = c.post("/api/v1/users", json=_new_user(departamentos=[{"departamento_id": org["sso"].id, "rol": "jefe"}]))
     assert r.status_code == 201 and r.json()["usuario"]["gestionable"] is True
 
@@ -214,5 +226,5 @@ def test_desactivable_is_false_for_own_row(db, org, login_as):
     assert rows[org["admin"].id]["gestionable"] and not rows[org["admin"].id]["desactivable"]
     assert rows[org["resp"].id]["desactivable"]
     rows = {u["id"]: u for u in login_as(org["coord"]).get("/api/v1/users").json()}
-    assert not rows[org["coord"].id]["desactivable"] and not rows[org["admin"].id]["desactivable"]
+    assert not rows[org["coord"].id]["desactivable"] and not rows[org["gerencia"].id]["desactivable"]
     assert rows[org["jefe"].id]["desactivable"]

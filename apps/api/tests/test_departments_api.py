@@ -65,6 +65,7 @@ def test_admin_creates_department_with_audit(db, org, login_as):
         "sede": "Planta Norte",
         "dias_aviso": 15,  # sin dias_aviso: el umbral por defecto de la API (reglas-negocio §3)
         "activo": True,
+        "tipo": "areas",
     }
     log = db.scalars(select(AuditLog).where(AuditLog.entity == "department")).one()
     assert (log.event, log.entity_id, log.user_id) == ("create", r.json()["id"], org["admin"].id)

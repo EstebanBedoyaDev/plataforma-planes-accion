@@ -64,7 +64,7 @@ def test_coordinator_creates_plan_and_actions(db, org, login_as, fixed_today):
         "fecha_fin": "2027-01-22",
         "auditoria_id": None,
         "estado": "activo",
-        "departamento": {"id": org["sso"].id, "codigo": "SSO", "nombre": "Departamento SSO"},
+        "departamento": {"id": org["sso"].id, "codigo": "SSO", "nombre": "Departamento SSO", "tipo": "areas"},
         "transiciones_disponibles": [{"destino": "cerrado", "motivo_obligatorio": False}],
         "editable": True,
         "acciones_creables": True,

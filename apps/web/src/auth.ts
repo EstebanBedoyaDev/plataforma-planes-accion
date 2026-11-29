@@ -20,6 +20,9 @@ export interface Permisos {
   gestionar_usuarios: boolean
   roles_globales_asignables: GlobalRole[]
   roles_departamento_asignables: DeptRole[]
+  /** Tableros que la API ofrece (ve algún departamento activo de ese tipo). */
+  ver_tablero_areas: boolean
+  ver_tablero_infraestructura: boolean
 }
 
 /** Funciones encendidas en este despliegue: la UI solo oculta lo apagado. */

@@ -7,10 +7,12 @@ from app.config import evidences_enabled, get_settings
 from app.db import get_db
 from app.deps import SESSION_INVALID, current_user, optional_session
 from app.domain import permissions as p
+from app.domain.departments import DepartmentKind
 from app.domain.permissions import DeptRole, GlobalRole
 from app.models import User, UserSession
 from app.security import clear_session_cookie, create_token, set_session_cookie
 from app.services import auth as auth_service
+from app.services import dashboards as dashboards_service
 from app.services.actors import actor_of
 from app.services.sessions import revoke_session
 
@@ -42,11 +44,15 @@ class PermisosOut(BaseModel):
     gestionar_usuarios: bool
     roles_globales_asignables: list[GlobalRole]
     roles_departamento_asignables: list[DeptRole]
+    # Tableros que ofrece la web (reglas-negocio §4.1): ve algún departamento activo de ese tipo
+    ver_tablero_areas: bool
+    ver_tablero_infraestructura: bool
 
     @classmethod
-    def of(cls, user: User) -> "PermisosOut":
+    def of(cls, user: User, db: Session) -> "PermisosOut":
         a = actor_of(user)
         globales, de_departamento = p.assignable_global_roles(a), p.assignable_dept_roles(a)
+        kinds = dashboards_service.visible_kinds(db, user)
         return cls(
             ver_planes=p.can_view_any_department(a),
             gestionar_planes=p.can_manage_plans(a),
@@ -54,6 +60,8 @@ class PermisosOut(BaseModel):
             gestionar_usuarios=p.can_manage_users(a),
             roles_globales_asignables=[r for r in GlobalRole if r in globales],  # orden de declaración
             roles_departamento_asignables=[r for r in DeptRole if r in de_departamento],
+            ver_tablero_areas=DepartmentKind.AREAS in kinds,
+            ver_tablero_infraestructura=DepartmentKind.INFRAESTRUCTURA in kinds,
         )
 
 
@@ -73,7 +81,7 @@ class MeOut(BaseModel):
     funciones: FuncionesOut
 
     @classmethod
-    def of(cls, user: User) -> "MeOut":
+    def of(cls, user: User, db: Session) -> "MeOut":
         return cls(
             id=user.id,
             nombre=user.full_name,
@@ -83,7 +91,7 @@ class MeOut(BaseModel):
                 DepartmentRoleOut(id=m.department.id, codigo=m.department.code, nombre=m.department.name, rol=m.role)
                 for m in sorted(user.memberships, key=lambda m: m.department.code)
             ],
-            permisos=PermisosOut.of(user),
+            permisos=PermisosOut.of(user, db),
             funciones=FuncionesOut(evidencias=evidences_enabled()),
         )
 
@@ -103,7 +111,7 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
     except auth_service.InvalidCredentials as e:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, INVALID_CREDENTIALS) from e
     set_session_cookie(response, create_token(user.id, session.id, session.expires_at))
-    return MeOut.of(user)
+    return MeOut.of(user, db)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
@@ -152,5 +160,5 @@ def change_password(
 
 
 @router.get("/me")
-def me(user: User = Depends(current_user)) -> MeOut:
-    return MeOut.of(user)
+def me(user: User = Depends(current_user), db: Session = Depends(get_db)) -> MeOut:
+    return MeOut.of(user, db)
