@@ -173,7 +173,7 @@ export function ActionTable({ actions, onOpen }: { actions: Action[]; onOpen: (a
               <ProgressCell action={a} />
             </Table.Td>
             <Table.Td>
-              <ActionStatusButtons action={a} />
+              <ActionStatusButtons action={a} row />
             </Table.Td>
           </Table.Tr>
         ))}
@@ -213,7 +213,7 @@ export function ActionCard({ action, onOpen }: { action: Action | ActionWithPlan
         <ProgressControl action={action} />
         <ExpectedProgress action={action} />
         <Group justify="space-between" gap="xs">
-          <ActionStatusButtons action={action} />
+          <ActionStatusButtons action={action} row />
           {onOpen ? (
             <Button size="xs" variant="subtle" onClick={onOpen}>
               Ver detalle

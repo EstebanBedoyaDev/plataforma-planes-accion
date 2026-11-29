@@ -347,6 +347,9 @@ Solo lectura, calculados en el servidor en cada respuesta con "hoy" de la planta
   la del tablero y el filtro de estado. En toda la interfaz el estado `en_progreso` se llama **«En proceso»**, como lo
   llama el cliente (el código y la API no cambian).
 - **Tarjetas «Por estado»** (como el inicio): Total (sin canceladas) = Sin empezar + En proceso + Completadas.
+- **Lista de acciones del plan** (escritorio y celular): cada fila muestra solo la acción principal («Marcar cumplida»
+  o «Reabrir»); «Cancelar acción» y las demás transiciones van a un menú «⋯» de la fila, con la misma confirmación y
+  comentario, y siguen todas en el detalle. El menú sale de `transiciones_disponibles` (sin permisos nuevos).
 - **Cuenta regresiva:** hasta las **23:59:59 de la fecha meta en la zona de la planta**. La API entrega `fin` (ese
   instante en UTC) y el `plan` de esa fecha (empate: el de menor id); el navegador solo resta instantes, nunca usa su
   zona horaria. Círculos Días · Horas · Minutos · Segundos (rojo si es urgente), la barra «Día X de Y» y «Plan

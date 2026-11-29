@@ -1,8 +1,10 @@
-import { Button, Group, Modal, Stack, Text, Textarea } from '@mantine/core'
+import { ActionIcon, Button, Group, Menu, Modal, Stack, Text, Textarea } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
+import { IconDots } from '@tabler/icons-react'
 import { useState } from 'react'
 
 import { useEvidencesEnabled } from '../auth'
+import { splitTransitions } from '../completion'
 import { fieldErrors } from '../fieldErrors'
 import { ACTION_STATUS_LABEL, isDestructiveTransition, labelOf, transitionLabel } from '../labels'
 import { type Action, useTransition } from '../plans'
@@ -20,9 +22,18 @@ const HELP: Record<string, string> = {
   Reactivar: 'La acción vuelve a «Pendiente».',
 }
 
-/** Un botón por transición que la API ofrece para el usuario actual; confirmación con comentario, o fecha y nota
- * al marcarla cumplida (`pide_cumplimiento`). */
-export function ActionStatusButtons({ action, size = 'xs' }: { action: Action; size?: 'xs' | 'sm' }) {
+/** Las transiciones que la API ofrece al usuario actual; confirmación con comentario, o fecha y nota al marcarla
+ * cumplida (`pide_cumplimiento`). En el detalle, un botón por transición; en una fila de la lista (`row`), solo la
+ * principal («Marcar cumplida» o «Reabrir») y las demás en el menú «⋯», con la misma confirmación. */
+export function ActionStatusButtons({
+  action,
+  size = 'xs',
+  row = false,
+}: {
+  action: Action
+  size?: 'xs' | 'sm'
+  row?: boolean
+}) {
   const transition = useTransition()
   const evidences = useEvidencesEnabled()
   const fullScreen = useMediaQuery('(max-width: 36em)')
@@ -40,11 +51,14 @@ export function ActionStatusButtons({ action, size = 'xs' }: { action: Action; s
 
   const label = (t: Option) => transitionLabel(action.estado, t.destino, { markDone: t.pide_cumplimiento, evidences })
   const markDone = option?.pide_cumplimiento === true
+  const split = splitTransitions(action.estado, action.transiciones_disponibles)
+  const shown = row ? (split.primary ? [split.primary] : []) : action.transiciones_disponibles
+  const inMenu = row ? split.rest : []
 
   return (
     <>
-      <Group gap={6}>
-        {action.transiciones_disponibles.map((t) => (
+      <Group gap={6} wrap="nowrap">
+        {shown.map((t) => (
           <Button
             key={t.destino}
             size={size}
@@ -55,6 +69,27 @@ export function ActionStatusButtons({ action, size = 'xs' }: { action: Action; s
             {label(t)}
           </Button>
         ))}
+        {inMenu.length > 0 && (
+          <Menu position="bottom-end" withinPortal>
+            <Menu.Target>
+              <ActionIcon variant="subtle" color="gray" size="md" aria-label={`Más acciones de la acción n.º ${action.seq}`}>
+                <IconDots size={18} aria-hidden />
+              </ActionIcon>
+            </Menu.Target>
+            <Menu.Dropdown>
+              {inMenu.map((t) => (
+                <Menu.Item
+                  key={t.destino}
+                  // rojo 9: texto pequeño sobre blanco con contraste AA (el rojo 6 por defecto no llega)
+                  color={isDestructiveTransition(action.estado, t.destino) ? 'red.9' : undefined}
+                  onClick={() => setOption(t)}
+                >
+                  {label(t)}
+                </Menu.Item>
+              ))}
+            </Menu.Dropdown>
+          </Menu>
+        )}
       </Group>
       <CompleteActionModal action={action} opened={markDone} onClose={close} />
       <Modal

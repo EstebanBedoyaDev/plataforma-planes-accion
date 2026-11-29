@@ -41,3 +41,14 @@ export function showReview(evidences: boolean, ...counts: number[]): boolean {
 export function withoutReview<T extends { value: string }>(options: T[], show: boolean): T[] {
   return show ? options : options.filter((o) => o.value !== 'en_revision')
 }
+
+/**
+ * Botones de una fila de la lista (rediseño, 2026-11-29): solo la acción principal a la vista, «Marcar cumplida»
+ * (o «Aprobar», con evidencias) o «Reabrir»; las demás transiciones van al menú «⋯» (y siguen en el detalle). Solo
+ * reparte lo que la API ofrece (`transiciones_disponibles`): no decide permisos.
+ */
+export function splitTransitions<T extends { destino: string }>(estado: string, options: T[]): { primary: T | null; rest: T[] } {
+  const isPrimary = (t: T) => t.destino === 'completada' || (estado === 'completada' && t.destino === 'en_progreso')
+  const primary = options.find(isPrimary) ?? null
+  return { primary, rest: options.filter((t) => t !== primary) }
+}

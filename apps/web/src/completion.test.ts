@@ -6,6 +6,7 @@ import {
   offersMarkDone,
   progressMax,
   showReview,
+  splitTransitions,
   wantsMarkDone,
   withoutReview,
 } from './completion'
@@ -57,6 +58,20 @@ describe('marcar cumplida', () => {
     expect(transitionLabel('en_revision', 'en_progreso', { evidences: false })).toBe('Devolver')
     expect(transitionLabel('en_revision', 'en_progreso', { evidences: true })).toBe('Rechazar')
     expect(transitionLabel('completada', 'en_progreso', { evidences: false })).toBe('Reabrir')
+  })
+})
+
+describe('botones de la fila', () => {
+  it('solo la acción principal a la vista; el resto al menú', () => {
+    const coord = [opt('completada', true), opt('cancelada')]
+    expect(splitTransitions('en_progreso', coord)).toEqual({ primary: coord[0], rest: [coord[1]] })
+    const done = [opt('en_progreso')]
+    expect(splitTransitions('completada', done)).toEqual({ primary: done[0], rest: [] }) // Reabrir
+    const cancelled = [opt('pendiente')]
+    expect(splitTransitions('cancelada', cancelled)).toEqual({ primary: null, rest: cancelled }) // Reactivar al menú
+    const resp = [opt('en_progreso')]
+    expect(splitTransitions('pendiente', resp)).toEqual({ primary: null, rest: resp }) // Iniciar al menú
+    expect(splitTransitions('en_progreso', [])).toEqual({ primary: null, rest: [] })
   })
 })
 
