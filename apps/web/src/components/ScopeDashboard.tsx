@@ -10,6 +10,8 @@ import type { DepartmentRef } from '../plans'
 import { ConditionBadge } from './ConditionBadge'
 import { ErrorAlert } from './ConflictDetails'
 import { NO_BASE } from './IndicatorCards'
+import { useEvidencesEnabled } from '../auth'
+import { showReview } from '../completion'
 import { DashboardView } from './Dashboard'
 
 
@@ -18,7 +20,9 @@ export default function ScopeDashboard({ departments }: { departments: (Departme
   const warnDays = new Map(departments.map((d) => [d.id, d.dias_aviso]))
   const [filters, setFilters] = useState<DashboardFilters>({})
   const dash = useScopeDashboard(null, filters, departments.length > 0)
+  const evidences = useEvidencesEnabled()
   if (!departments.length) return null
+  const review = showReview(evidences, ...(dash.data?.departamentos ?? []).map((r) => r.indicadores.en_revision))
   const filtered = hasFilters(filters)
 
   return (
@@ -55,7 +59,7 @@ export default function ScopeDashboard({ departments }: { departments: (Departme
                       <Table.Th ta="right">Acciones</Table.Th>
                       <Table.Th ta="right">Vencidas</Table.Th>
                       <Table.Th ta="right">Por vencer</Table.Th>
-                      <Table.Th ta="right">En revisión</Table.Th>
+                      {review && <Table.Th ta="right">En revisión</Table.Th>}
                       <Table.Th ta="right">Cumplimiento a la fecha</Table.Th>
                       <Table.Th>Finalización más próxima</Table.Th>
                       <Table.Th />
@@ -82,7 +86,7 @@ export default function ScopeDashboard({ departments }: { departments: (Departme
                         <Table.Td ta="right" c={r.indicadores.por_vencer ? 'orange.8' : undefined}>
                           {r.indicadores.por_vencer}
                         </Table.Td>
-                        <Table.Td ta="right">{r.indicadores.en_revision}</Table.Td>
+                        {review && <Table.Td ta="right">{r.indicadores.en_revision}</Table.Td>}
                         <Table.Td ta="right">
                           {r.indicadores.cumplimiento_a_la_fecha === null ? (
                             <Text size="xs" c="dimmed">

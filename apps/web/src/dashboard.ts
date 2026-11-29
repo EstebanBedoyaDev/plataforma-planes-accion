@@ -187,11 +187,13 @@ export interface ConditionCard {
   color: string
 }
 
-/** Una tarjeta por condición, en orden fijo (también en 0); canceladas al final y solo si hay. */
-export function conditionCards(porCondicion: Record<string, number>): ConditionCard[] {
+/** Una tarjeta por condición, en orden fijo (también en 0); canceladas al final y solo si hay. Sin `review`
+ * (evidencias apagadas y ninguna en revisión: `showReview`), sin la tarjeta «En revisión». */
+export function conditionCards(porCondicion: Record<string, number>, review = true): ConditionCard[] {
   const n = (c: string) => porCondicion[c] ?? 0
   const total = CONDITION_ORDER.reduce((acc, c) => acc + n(c), 0)
-  const keys = n('cancelada') > 0 ? [...CONDITION_ORDER, 'cancelada'] : CONDITION_ORDER
+  const order = review ? CONDITION_ORDER : CONDITION_ORDER.filter((c) => c !== 'en_revision')
+  const keys = n('cancelada') > 0 ? [...order, 'cancelada'] : order
   return keys.map((c) => ({
     condicion: c,
     label: labelOf(CONDITION_LABEL, c),

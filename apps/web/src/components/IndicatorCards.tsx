@@ -1,6 +1,8 @@
 import { Card, Group, Progress, SimpleGrid, Stack, Text } from '@mantine/core'
 import type { ReactNode } from 'react'
 
+import { useEvidencesEnabled } from '../auth'
+import { showReview } from '../completion'
 import { formatPct } from '../labels'
 import type { Indicators } from '../plans'
 
@@ -68,6 +70,7 @@ function ratio(value: number | null, empty: string) {
 
 /** Tarjetas KPI del plan: cumplimiento a la fecha como principal y los secundarios al lado. */
 export function IndicatorCards({ ind, cutoff }: { ind: Indicators; cutoff: string }) {
+  const review = showReview(useEvidencesEnabled(), ind.en_revision)
   return (
     <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing="sm">
       <Card withBorder padding="sm">
@@ -86,10 +89,10 @@ export function IndicatorCards({ ind, cutoff }: { ind: Indicators; cutoff: strin
         value={ratio(ind.oportunidad, 'Sin completadas todavía')}
         hint={`${ind.completadas_a_tiempo} de ${ind.completadas} a tiempo`}
       />
-      <SimpleGrid cols={3} spacing="xs">
+      <SimpleGrid cols={review ? 3 : 2} spacing="xs">
         <Stat label="Vencidas" value={ind.vencidas} color={ind.vencidas ? 'red.8' : undefined} />
         <Stat label="Por vencer" value={ind.por_vencer} color={ind.por_vencer ? 'orange.8' : undefined} />
-        <Stat label="En revisión" value={ind.en_revision} />
+        {review && <Stat label="En revisión" value={ind.en_revision} />}
       </SimpleGrid>
     </SimpleGrid>
   )

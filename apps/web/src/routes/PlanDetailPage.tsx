@@ -4,10 +4,11 @@ import { lazy, Suspense, useMemo, useState } from 'react'
 import { Link, useOutletContext, useParams, useSearchParams } from 'react-router'
 
 import { ApiError } from '../api'
-import type { Me } from '../auth'
+import { type Me, useEvidencesEnabled } from '../auth'
 import { ActionForm } from '../components/ActionForm'
 import { ActionCard, ActionDetail, ActionTable } from '../components/ActionViews'
 import { ErrorAlert } from '../components/ConflictDetails'
+import { showReview, withoutReview } from '../completion'
 import { originalFilePath, useDownload } from '../evidences'
 import { IndicatorCards } from '../components/IndicatorCards'
 import { NoAccess } from '../components/NoAccess'
@@ -70,6 +71,8 @@ export function PlanDetailPage() {
   const [editing, setEditing] = useState<number | 'new' | null>(null)
   const [editingPlan, setEditingPlan] = useState(false)
   const [condition, setCondition] = useState<string | null>(null)
+  const evidences = useEvidencesEnabled()
+  const review = showReview(evidences, (plan.data?.acciones ?? []).filter((a) => a.condicion === 'en_revision').length)
   // Orden por defecto: primero las vencidas (más atraso primero) y las por vencer
   const shown = useMemo(
     () => (plan.data?.acciones ?? []).filter((a) => !condition || a.condicion === condition).sort(byUrgency),
@@ -172,7 +175,7 @@ export function PlanDetailPage() {
               placeholder="Todas"
               clearable
               w={180}
-              data={CONDITION_OPTIONS}
+              data={withoutReview(CONDITION_OPTIONS, review || condition === 'en_revision')}
               value={condition}
               onChange={setCondition}
             />

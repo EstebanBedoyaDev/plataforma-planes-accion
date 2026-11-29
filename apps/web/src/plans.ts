@@ -101,8 +101,12 @@ export interface Action {
   estado: ActionStatus
   avance: number | null
   fecha_envio: string | null
+  /** Fecha de cumplimiento: la que cuenta para "a tiempo / tarde". */
   fecha_cierre: string | null
-  transiciones_disponibles: { destino: ActionStatus; comentario_obligatorio: boolean }[]
+  /** «Cómo se verificó»; null si no hay o si el usuario no la puede ver (como las evidencias). */
+  nota_cumplimiento: string | null
+  /** `pide_cumplimiento`: «Marcar cumplida» (fecha de cumplimiento y nota). */
+  transiciones_disponibles: { destino: ActionStatus; comentario_obligatorio: boolean; pide_cumplimiento: boolean }[]
   editable: boolean
   avance_editable: boolean
   responsable_editable: boolean
@@ -299,10 +303,21 @@ export function useUpdateProgress() {
 export function useTransition() {
   const invalidate = useInvalidate()
   return useMutation({
-    mutationFn: ({ id, destino, comentario }: { id: number; destino: ActionStatus; comentario?: string }) =>
+    mutationFn: ({
+      id,
+      destino,
+      comentario,
+      cumplimiento,
+    }: {
+      id: number
+      destino: ActionStatus
+      comentario?: string
+      /** Solo al marcar cumplida (`completionBody`). */
+      cumplimiento?: { fecha_cumplimiento?: string; nota?: string }
+    }) =>
       api<Action>(`/api/v1/actions/${id}/transicion`, {
         method: 'POST',
-        body: JSON.stringify({ destino, ...(comentario ? { comentario } : {}) }),
+        body: JSON.stringify({ destino, ...(comentario ? { comentario } : {}), ...cumplimiento }),
       }),
     onSuccess: (a) => invalidate(a.plan_id),
   })

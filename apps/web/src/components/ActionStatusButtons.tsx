@@ -2,9 +2,11 @@ import { Button, Group, Modal, Stack, Text, Textarea } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
 import { useState } from 'react'
 
+import { useEvidencesEnabled } from '../auth'
 import { fieldErrors } from '../fieldErrors'
 import { ACTION_STATUS_LABEL, isDestructiveTransition, labelOf, transitionLabel } from '../labels'
 import { type Action, useTransition } from '../plans'
+import { CompleteActionModal } from './CompleteActionModal'
 import { ErrorAlert } from './ConflictDetails'
 
 type Option = Action['transiciones_disponibles'][number]
@@ -12,14 +14,17 @@ type Option = Action['transiciones_disponibles'][number]
 const HELP: Record<string, string> = {
   Aprobar: 'La evidencia pendiente queda aprobada y la acción, completada.',
   Rechazar: 'La evidencia pendiente queda rechazada y la acción vuelve a «En progreso». Explica qué falta.',
-  'Cancelar acción': 'La acción deja de contar en los indicadores. Si tiene evidencia pendiente, queda rechazada.',
+  Devolver: 'La acción vuelve a «En progreso». Explica qué falta.',
+  'Cancelar acción': 'La acción deja de contar en los indicadores.',
   Reabrir: 'La acción vuelve a «En progreso» y deja de contar como completada.',
   Reactivar: 'La acción vuelve a «Pendiente».',
 }
 
-/** Un botón por transición que la API ofrece para el usuario actual; confirmación con comentario. */
+/** Un botón por transición que la API ofrece para el usuario actual; confirmación con comentario, o fecha y nota
+ * al marcarla cumplida (`pide_cumplimiento`). */
 export function ActionStatusButtons({ action, size = 'xs' }: { action: Action; size?: 'xs' | 'sm' }) {
   const transition = useTransition()
+  const evidences = useEvidencesEnabled()
   const fullScreen = useMediaQuery('(max-width: 36em)')
   const [option, setOption] = useState<Option | null>(null)
   const [comment, setComment] = useState('')
@@ -33,7 +38,8 @@ export function ActionStatusButtons({ action, size = 'xs' }: { action: Action; s
     transition.reset()
   }
 
-  const label = (t: Option) => transitionLabel(action.estado, t.destino)
+  const label = (t: Option) => transitionLabel(action.estado, t.destino, { markDone: t.pide_cumplimiento, evidences })
+  const markDone = option?.pide_cumplimiento === true
 
   return (
     <>
@@ -50,7 +56,13 @@ export function ActionStatusButtons({ action, size = 'xs' }: { action: Action; s
           </Button>
         ))}
       </Group>
-      <Modal opened={option !== null} onClose={close} title={option ? label(option) : ''} fullScreen={fullScreen}>
+      <CompleteActionModal action={action} opened={markDone} onClose={close} />
+      <Modal
+        opened={option !== null && !markDone}
+        onClose={close}
+        title={option ? label(option) : ''}
+        fullScreen={fullScreen}
+      >
         {option && (
           <Stack gap="sm">
             <Text size="sm">
@@ -59,6 +71,7 @@ export function ActionStatusButtons({ action, size = 'xs' }: { action: Action; s
             <Text size="sm">
               Pasará de «{labelOf(ACTION_STATUS_LABEL, action.estado)}» a «
               {labelOf(ACTION_STATUS_LABEL, option.destino)}». {HELP[label(option)] ?? ''}
+              {evidences && option.destino === 'cancelada' ? ' Si tiene evidencia pendiente, queda rechazada.' : ''}
             </Text>
             <Textarea
               label={option.comentario_obligatorio ? 'Comentario' : 'Comentario (opcional)'}

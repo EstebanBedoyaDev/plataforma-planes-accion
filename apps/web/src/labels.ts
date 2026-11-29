@@ -142,12 +142,17 @@ export function formatPct(ratio: number): string {
   return `${Math.round(ratio * 100)} %`
 }
 
-/** Nombre del botón de un cambio de estado de la acción. Cuáles se ofrecen lo decide la API. */
-export function transitionLabel(from: string, to: string): string {
+/** Nombre del botón de un cambio de estado de la acción. Cuáles se ofrecen lo decide la API: `markDone` es su
+ * `pide_cumplimiento` y `evidences`, `funciones.evidencias` de `/auth/me`. */
+export function transitionLabel(
+  from: string,
+  to: string,
+  { markDone = false, evidences = true }: { markDone?: boolean; evidences?: boolean } = {},
+): string {
   if (to === 'cancelada') return 'Cancelar acción'
-  if (to === 'completada') return 'Aprobar'
+  if (to === 'completada') return markDone ? 'Marcar cumplida' : 'Aprobar'
   if (to === 'en_revision') return 'Enviar a revisión'
-  if (from === 'en_revision' && to === 'en_progreso') return 'Rechazar'
+  if (from === 'en_revision' && to === 'en_progreso') return evidences ? 'Rechazar' : 'Devolver'
   if (from === 'completada' && to === 'en_progreso') return 'Reabrir'
   if (from === 'cancelada' && to === 'pendiente') return 'Reactivar'
   if (from === 'pendiente' && to === 'en_progreso') return 'Iniciar'
