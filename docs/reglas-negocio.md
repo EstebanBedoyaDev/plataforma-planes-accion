@@ -343,7 +343,10 @@ Solo lectura, calculados en el servidor en cada respuesta con "hoy" de la planta
   tarde; al pulsarla filtra por estado completada). Cancelada solo si hay. Sin «Al día», «Cumplida tarde» ni «En
   revisión». El % sigue siendo sobre el total sin canceladas. Los chips de cada acción siguen distinguiendo «Cumplida»
   y «Cumplida tarde», y la **oportunidad** no cambia.
-- **Filtro «en proceso»** (`estado=en_proceso`): en progreso o en revisión. Lo usa la tarjeta «En proceso» del inicio.
+- **Filtro «en proceso»** (`estado=en_proceso`): en progreso o en revisión. Lo usan la tarjeta «En proceso» del inicio,
+  la del tablero y el filtro de estado. En toda la interfaz el estado `en_progreso` se llama **«En proceso»**, como lo
+  llama el cliente (el código y la API no cambian).
+- **Tarjetas «Por estado»** (como el inicio): Total (sin canceladas) = Sin empezar + En proceso + Completadas.
 - **Cuenta regresiva:** hasta las **23:59:59 de la fecha meta en la zona de la planta**. La API entrega `fin` (ese
   instante en UTC) y el `plan` de esa fecha (empate: el de menor id); el navegador solo resta instantes, nunca usa su
   zona horaria. Círculos Días · Horas · Minutos · Segundos (rojo si es urgente), la barra «Día X de Y» y «Plan

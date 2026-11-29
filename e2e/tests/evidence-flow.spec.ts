@@ -81,7 +81,7 @@ test('evidencia: enviar, rechazar con comentario, reenviar y aprobar', async ({ 
   await confirm.getByRole('button', { name: 'Volver' }).click()
   expect((await apiTransition(api, id, 'en_progreso')).status()).toBe(422)
   await transition(approver, 'Rechazar', 'Falta la firma del supervisor (comentario de prueba)')
-  await expect(detailOf(approver)).toContainText('En progreso')
+  await expect(detailOf(approver)).toContainText('En proceso')
 
   await responsible.reload()
   await expect(detail).toContainText('Falta la firma del supervisor')

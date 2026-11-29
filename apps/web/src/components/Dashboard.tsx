@@ -70,10 +70,10 @@ const PENDING = '#adb5bd' // neutro: lo que falta (con etiqueta y tabla, nunca s
 const PLANNED = '#1c7ed6'
 
 const PRIORITY_OPTIONS = Object.entries(PRIORITY_LABEL).map(([value, label]) => ({ value, label }))
-const STATUS_OPTIONS = [
-  ...Object.entries(ACTION_STATUS_LABEL).map(([value, label]) => ({ value, label })),
-  { value: 'en_proceso', label: IN_PROCESS_LABEL }, // agrupado: tarjeta «En proceso» del inicio
-]
+// «En proceso» filtra el grupo de la API (en progreso + en revisión), igual que la tarjeta del inicio y la de estado
+const STATUS_OPTIONS = Object.entries(ACTION_STATUS_LABEL).map(([value, label]) =>
+  value === 'en_progreso' ? { value: 'en_proceso', label: IN_PROCESS_LABEL } : { value, label },
+)
 const CONDITION_OPTIONS = Object.keys(CONDITION_URGENCY)
   .sort((a, b) => CONDITION_URGENCY[a] - CONDITION_URGENCY[b])
   .map((c) => ({ value: c, label: CONDITION_LABEL[c] }))
@@ -280,9 +280,9 @@ function CardRow({ title, children }: { title: string; children: ReactNode }) {
 }
 
 function StatusCards({ s, filters, onFilters }: CardProps) {
-  const cards = statusCards(s.por_estado, s.indicadores.total)
+  const cards = statusCards(s)
   return (
-    <SimpleGrid cols={{ base: 2, sm: 3 }} spacing="xs">
+    <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="xs">
       {cards.map((c) => (
         <PickCard
           key={c.estado ?? 'total'}

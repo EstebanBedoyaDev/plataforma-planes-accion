@@ -91,3 +91,18 @@ for (const vp of VIEWPORTS) {
     }
   })
 }
+
+test('barra superior a 390 px: nombre completo y «Salir» como botón de ícono', async ({ pageAs }) => {
+  const page = await pageAs('aprobador', { viewport: { width: 390, height: 844 } })
+  await page.goto('/')
+  const header = page.locator('header')
+  const name = header.getByText('Agroaceite en Acción', { exact: true })
+  await expect(name).toBeVisible()
+  // sin recortar: el texto cabe en su caja y la barra no desborda
+  expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  expect(await header.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  const exit = header.getByRole('button', { name: 'Salir' })
+  await expect(exit).toBeVisible()
+  await exit.click()
+  await expect(page).toHaveURL(/\/login/)
+})

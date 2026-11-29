@@ -13,10 +13,10 @@ type Option = Action['transiciones_disponibles'][number]
 
 const HELP: Record<string, string> = {
   Aprobar: 'La evidencia pendiente queda aprobada y la acción, completada.',
-  Rechazar: 'La evidencia pendiente queda rechazada y la acción vuelve a «En progreso». Explica qué falta.',
-  Devolver: 'La acción vuelve a «En progreso». Explica qué falta.',
+  Rechazar: 'La evidencia pendiente queda rechazada y la acción vuelve a «En proceso». Explica qué falta.',
+  Devolver: 'La acción vuelve a «En proceso». Explica qué falta.',
   'Cancelar acción': 'La acción deja de contar en los indicadores.',
-  Reabrir: 'La acción vuelve a «En progreso» y deja de contar como completada.',
+  Reabrir: 'La acción vuelve a «En proceso» y deja de contar como completada.',
   Reactivar: 'La acción vuelve a «Pendiente».',
 }
 

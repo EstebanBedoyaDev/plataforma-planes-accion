@@ -22,7 +22,7 @@ export const PLAN_STATUS_LABEL: Record<string, string> = {
 
 export const ACTION_STATUS_LABEL: Record<string, string> = {
   pendiente: 'Pendiente',
-  en_progreso: 'En progreso',
+  en_progreso: 'En proceso', // así lo llama el cliente (2026-11-29); el código y la API siguen con en_progreso
   en_revision: 'En revisión',
   completada: 'Completada',
   cancelada: 'Cancelada',

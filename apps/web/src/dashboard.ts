@@ -257,18 +257,24 @@ export interface StatusCard {
 }
 
 /**
- * Fila "Por estado": Total (sin canceladas), Sin empezar y En progreso. En revisión y completadas no van aquí: ya
- * están en la fila de condición (ningún número repetido en pantalla).
+ * Fila "Por estado" (igual que el inicio, 2026-11-29): Total (sin canceladas) = Sin empezar + En proceso +
+ * Completadas. «En proceso» es el conteo agrupado de la API (en progreso + en revisión) y filtra `estado=en_proceso`.
  */
-export function statusCards(porEstado: Record<string, number>, total: number): StatusCard[] {
-  const card = (estado: string, label: string): StatusCard => {
-    const value = porEstado[estado] ?? 0
-    return { estado, label, value, pct: total ? value / total : null }
-  }
+export function statusCards(
+  s: Pick<DashboardSummary, 'por_estado' | 'en_proceso'> & { indicadores: { total: number } },
+): StatusCard[] {
+  const total = s.indicadores.total
+  const card = (estado: string, label: string, value: number): StatusCard => ({
+    estado,
+    label,
+    value,
+    pct: total ? value / total : null,
+  })
   return [
     { estado: null, label: 'Total', value: total, pct: null },
-    card('pendiente', 'Sin empezar'),
-    card('en_progreso', 'En progreso'),
+    card('pendiente', 'Sin empezar', s.por_estado.pendiente ?? 0),
+    card('en_proceso', IN_PROCESS_LABEL, s.en_proceso),
+    card('completada', 'Completadas', s.por_estado.completada ?? 0),
   ]
 }
 

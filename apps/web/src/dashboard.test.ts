@@ -101,14 +101,21 @@ describe('tablero', () => {
     expect(daysLeftText(-3)).toBe('Finalizó hace 3 días')
   })
 
-  it('tarjetas por estado: total, sin empezar y en progreso (sin repetir las de condición)', () => {
-    const cards = statusCards({ pendiente: 3, en_progreso: 1, en_revision: 2, completada: 4, cancelada: 1 }, 10)
+  it('tarjetas por estado: total = sin empezar + en proceso + completadas (como el inicio)', () => {
+    const s = {
+      por_estado: { pendiente: 3, en_progreso: 1, en_revision: 2, completada: 4, cancelada: 1 },
+      en_proceso: 3, // lo calcula la API (en progreso + en revisión)
+      indicadores: { total: 10 },
+    }
+    const cards = statusCards(s)
     expect(cards.map((c) => [c.estado, c.label, c.value, c.pct])).toEqual([
       [null, 'Total', 10, null],
       ['pendiente', 'Sin empezar', 3, 0.3],
-      ['en_progreso', 'En progreso', 1, 0.1],
+      ['en_proceso', 'En proceso', 3, 0.3],
+      ['completada', 'Completadas', 4, 0.4],
     ])
-    expect(statusCards({}, 0)[1].pct).toBeNull()
+    expect(cards.slice(1).reduce((n, c) => n + c.value, 0)).toBe(cards[0].value)
+    expect(statusCards({ por_estado: {}, en_proceso: 0, indicadores: { total: 0 } })[1].pct).toBeNull()
   })
 
   it('barras de avance de distrito y finca: orden de la API, sin grupos sin dato', () => {

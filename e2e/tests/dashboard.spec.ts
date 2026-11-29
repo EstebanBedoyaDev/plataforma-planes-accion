@@ -41,6 +41,14 @@ test('Indicadores – Áreas: tarjetas por condición, cuenta regresiva y sin di
   }
   await expect(page.getByRole('combobox', { name: 'Distrito', exact: true })).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Avance por distrito' })).toHaveCount(0)
+  // Por estado, como el inicio: Total = Sin empezar + En proceso + Completadas
+  const states = page.getByRole('region', { name: 'Por estado' })
+  const value = async (label: string) => {
+    const name = await states.getByRole('button', { name: new RegExp(`^${label}: \\d+`) }).getAttribute('aria-label')
+    return Number(/: (\d+)/.exec(name ?? '')?.[1])
+  }
+  const parts = await Promise.all(['Sin empezar', 'En proceso', 'Completadas'].map(value))
+  expect(parts.reduce((a, b) => a + b, 0)).toBe(await value('Total'))
   // Cuenta regresiva: círculos ocultos al lector y «Faltan N días» como texto
   const countdown = page.locator('[data-countdown-card]')
   await expect(countdown.locator('[data-countdown]')).toBeVisible()

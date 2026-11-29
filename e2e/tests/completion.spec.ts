@@ -86,7 +86,7 @@ for (const viewport of [
     await reopen.getByLabel(/^Comentario/).fill('El hallazgo volvió a aparecer (comentario de prueba)')
     await reopen.getByRole('button', { name: 'Reabrir', exact: true }).click()
     await expect(reopen).toBeHidden()
-    await expect(detail).toContainText('En progreso')
+    await expect(detail).toContainText('En proceso')
     await expect(detail).not.toContainText(NOTE)
   })
 }
