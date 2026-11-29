@@ -12,8 +12,8 @@ import { CountdownCard } from '../components/CountdownCard'
 import { KpiCard } from '../components/KpiCard'
 import { NavCard } from '../components/NavCard'
 import { type DashboardKind, filtersToSearch, useScopeDashboard } from '../dashboard'
-import { entryCards, formatToday, upcomingDue, upcomingRange } from '../home'
-import { byUrgency, DASHBOARD_TITLE, DEPARTMENT_KIND_LABEL, formatDate, formatPct } from '../labels'
+import { type EntryCard, entryCards, formatToday, upcomingDue, upcomingRange } from '../home'
+import { byUrgency, DASHBOARD_TITLE, DEPARTMENT_KIND_LABEL, formatDate, formatPct, formatRatio } from '../labels'
 import {
   type ActionWithPlan,
   type DepartmentIndicators,
@@ -21,8 +21,6 @@ import {
   useIndicators,
   useMyActions,
 } from '../plans'
-
-const NO_BASE_SHORT = 'Sin exigibles'
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -64,12 +62,29 @@ function ActionSection({
   )
 }
 
-/** Una fila de tarjetas de entrada por tipo de tablero: cumplimiento a la fecha (KPI principal) y los conteos del
- * alcance del usuario, cada uno enlazado a su tablero con el filtro. */
+/** Tarjeta de conteo del inicio: enlaza al tablero de su tipo con el filtro (visible y que se puede quitar). */
+function EntryKpi({ c, base, title }: { c: EntryCard; base: string; title: string }) {
+  const qs = filtersToSearch(c.filter).toString()
+  return (
+    <KpiCard
+      label={c.label}
+      value={c.value}
+      color={c.color && c.value > 0 ? c.color : undefined}
+      to={qs ? `${base}?${qs}` : base}
+      linkLabel={`${c.label} en ${title}: ${c.value}. Ver en el tablero`}
+    />
+  )
+}
+
+/** Una fila de tarjetas de entrada por tipo de tablero: N.º de actividades, cumplimiento a la fecha (KPI principal,
+ * completadas / total) y los demás conteos del alcance del usuario, cada uno enlazado a su tablero con el filtro. */
 function EntryRow({ tipo, showTitle }: { tipo: DashboardKind; showTitle: boolean }) {
   const dash = useScopeDashboard(null, {}, true, tipo)
   const base = `/indicadores/${tipo}`
   const title = DEPARTMENT_KIND_LABEL[tipo]
+  // Primero el N.º de actividades y después el cumplimiento (ajustes del cliente, 2026-11-29)
+  const [total, ...rest] = dash.data ? entryCards(dash.data.resumen) : []
+  const ratio = dash.data?.resumen.indicadores.cumplimiento_a_la_fecha ?? null
   return (
     <Stack gap="xs" component="section" aria-label={`Resumen de ${title}`}>
       {showTitle && (
@@ -79,37 +94,19 @@ function EntryRow({ tipo, showTitle }: { tipo: DashboardKind; showTitle: boolean
       )}
       {dash.isPending && <Loader size="sm" aria-label="Cargando" />}
       {dash.isError && <ErrorAlert error={dash.error} />}
-      {dash.data && (
+      {total && (
         <SimpleGrid cols={{ base: 2, sm: 3, lg: 6 }} spacing="xs">
+          <EntryKpi c={total} base={base} title={title} />
           <KpiCard
             label="Cumplimiento a la fecha"
-            value={
-              dash.data.resumen.indicadores.cumplimiento_a_la_fecha === null
-                ? '—'
-                : formatPct(dash.data.resumen.indicadores.cumplimiento_a_la_fecha)
-            }
-            progress={dash.data.resumen.indicadores.cumplimiento_a_la_fecha}
-            hint={
-              dash.data.resumen.indicadores.cumplimiento_a_la_fecha === null
-                ? NO_BASE_SHORT
-                : `${dash.data.resumen.indicadores.exigibles_completadas} de ${dash.data.resumen.indicadores.exigibles} exigibles`
-            }
+            value={formatRatio(ratio)}
+            progress={ratio}
             to={base}
-            linkLabel={`Cumplimiento a la fecha en ${title}: abrir ${DASHBOARD_TITLE[tipo]}`}
+            linkLabel={`Cumplimiento a la fecha en ${title}: ${formatRatio(ratio)}. Abrir ${DASHBOARD_TITLE[tipo]}`}
           />
-          {entryCards(dash.data.resumen).map((c) => {
-            const qs = filtersToSearch(c.filter).toString()
-            return (
-              <KpiCard
-                key={c.key}
-                label={c.label}
-                value={c.value}
-                color={c.color && c.value > 0 ? c.color : undefined}
-                to={qs ? `${base}?${qs}` : base}
-                linkLabel={`${c.label} en ${title}: ${c.value}. Ver en el tablero`}
-              />
-            )
-          })}
+          {rest.map((c) => (
+            <EntryKpi key={c.key} c={c} base={base} title={title} />
+          ))}
         </SimpleGrid>
       )}
     </Stack>
@@ -126,7 +123,7 @@ function DepartmentRow({ d }: { d: DepartmentIndicators }) {
           {d.departamento.nombre}
         </Text>
         <Text fw={700} ff="heading" style={{ whiteSpace: 'nowrap' }}>
-          {value === null ? NO_BASE_SHORT : formatPct(value)}
+          {formatRatio(value)}
         </Text>
       </Group>
       <Progress
@@ -134,7 +131,7 @@ function DepartmentRow({ d }: { d: DepartmentIndicators }) {
         color="verde.7"
         size="sm"
         mt={6}
-        aria-label={`Cumplimiento a la fecha de ${d.departamento.nombre}: ${value === null ? NO_BASE_SHORT : formatPct(value)}`}
+        aria-label={`Cumplimiento a la fecha de ${d.departamento.nombre}: ${value === null ? 'sin acciones' : formatPct(value)}`}
       />
       <Group justify="space-between" mt={6} gap="xs">
         <Text size="sm">
@@ -257,7 +254,7 @@ export function HomePage() {
         </Grid.Col>
         {scope.data?.conteo_regresivo && (
           <Grid.Col span={{ base: 12, md: 5 }}>
-            <CountdownCard c={scope.data.conteo_regresivo} label="Hasta la finalización más próxima" compact showPlan />
+            <CountdownCard c={scope.data.conteo_regresivo} compact />
           </Grid.Col>
         )}
       </Grid>

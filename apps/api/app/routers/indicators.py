@@ -22,13 +22,10 @@ class IndicatorsOut(BaseModel):
     total: int
     completadas: int
     completadas_a_tiempo: int
-    exigibles: int  # fecha límite <= hoy
-    exigibles_completadas: int
     vencidas: int
     por_vencer: int
     en_revision: int
-    cumplimiento_a_la_fecha: float | None  # KPI principal
-    avance_plan: float | None
+    cumplimiento_a_la_fecha: float | None  # KPI principal: completadas / total (2026-11-29)
     oportunidad: float | None
 
     @classmethod
@@ -37,13 +34,10 @@ class IndicatorsOut(BaseModel):
             total=c.total,
             completadas=c.completadas,
             completadas_a_tiempo=c.completadas_a_tiempo,
-            exigibles=c.exigibles,
-            exigibles_completadas=c.exigibles_completadas,
             vencidas=c.vencidas,
             por_vencer=c.por_vencer,
             en_revision=c.en_revision,
             cumplimiento_a_la_fecha=c.cumplimiento_a_la_fecha,
-            avance_plan=c.avance_plan,
             oportunidad=c.oportunidad,
         )
 

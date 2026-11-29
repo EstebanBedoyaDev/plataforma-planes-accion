@@ -18,11 +18,17 @@ test('aprobador: dos filas de tarjetas, accesos con Importar y sin «Por revisar
   await page.goto('/')
   await expect(page.getByRole('heading', { level: 1, name: /^Bienvenido/ })).toBeVisible()
   await expect(page.getByText(/^Hoy, \S+ \d+ de \S+ de \d{4}$/)).toBeVisible()
-  await expect(page.locator('[data-countdown-card]')).toContainText('Hasta la finalización más próxima')
+  // Cuenta regresiva mínima (ajustes del cliente, 2026-11-29): círculos y «Faltan N días · fecha», sin título ni plan
+  const countdown = page.getByRole('region', { name: 'Cuenta regresiva' })
+  await expect(countdown.locator('[data-countdown]')).toBeVisible()
+  await expect(countdown).not.toContainText('Hasta la finalización')
+  await expect(countdown).not.toContainText(/Día \d+ de \d+|del tiempo/)
   for (const tipo of ['Áreas', 'Infraestructura']) {
     const row = page.getByRole('region', { name: `Resumen de ${tipo}` })
-    await expect(row.getByText('Cumplimiento a la fecha')).toBeVisible()
-    for (const label of ENTRY) await expect(row.getByText(label, { exact: true })).toBeVisible()
+    // Primero «N.º de actividades» y después «Cumplimiento a la fecha»; sin textos de apoyo
+    const labels = await row.getByRole('link').evaluateAll((els) => els.map((el) => el.firstElementChild?.textContent))
+    expect(labels).toEqual(['N.º de actividades', 'Cumplimiento a la fecha', ...ENTRY.slice(1)])
+    await expect(row).not.toContainText(/exigibles/i)
   }
   for (const name of ['Indicadores – Áreas', 'Indicadores – Infraestructura', 'Calendario', 'Importar']) {
     await expect(quick(page).getByRole('link', { name: new RegExp(name) })).toBeVisible()

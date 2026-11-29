@@ -112,7 +112,7 @@ def test_plan_dashboard_totals_breakdowns_and_countdown(db, org, login_as):
     s = body["resumen"]
     assert s["por_estado"] == {"pendiente": 2, "completada": 1, "cancelada": 1}
     assert s["por_condicion"] == {"vencida": 1, "por_vencer": 1, "cumplida": 1, "cancelada": 1}
-    assert s["indicadores"]["total"] == 3 and s["indicadores"]["cumplimiento_a_la_fecha"] == 0.5
+    assert s["indicadores"]["total"] == 3 and s["indicadores"]["cumplimiento_a_la_fecha"] == pytest.approx(1 / 3)
     assert s["por_prioridad"] == [
         {"valor": "alta", "total": 2, "completadas": 0, "avance": 0.0},
         {"valor": "baja", "total": 1, "completadas": 1, "avance": 1.0},

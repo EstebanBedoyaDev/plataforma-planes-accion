@@ -1,6 +1,6 @@
 # Reglas de negocio
 
-Estado: **v0.13** (v0.2: decisiones de la reunión con el cliente; v0.3: decisiones de diseño que cierran los
+Estado: **v0.14** (v0.2: decisiones de la reunión con el cliente; v0.3: decisiones de diseño que cierran los
 pendientes de v0.2; ambas registradas el 2026-10-15; v0.4: el cliente decide quién crea acciones y el nombre
 visible "Aprobador", 2026-11-10; v0.5: umbral de "por vencer" e indicadores, 2026-11-11; v0.6: evidencias y archivo original, 2026-11-15; v0.7: gerencia abre las evidencias, conservación y tipos confirmados por el
 cliente, y vistas de solo lectura de la fase 6 (§10), 2026-11-16; v0.8: avisos por correo y en la app (§5), 2026-11-19; v0.9: el jefe puede ser responsable de sus acciones, campos
@@ -10,7 +10,9 @@ distrito/finca/categoría, fecha de finalización del plan, tableros y formato d
 (§8), 2026-11-28; v0.12: el cliente decide que el Aprobador marca las acciones como cumplidas, sin evidencias, que
 quedan apagadas (§2.2.1), 2026-11-28; v0.13: rediseño pedido por el cliente — dos tableros por tipo de departamento,
 tarjetas por condición, cuenta regresiva hasta las 23:59:59 de la planta y lista de usuarios sin administradores para
-quien no lo es (§2.1, §4.1), 2026-11-29). El proyecto se organiza
+quien no lo es (§2.1, §4.1), 2026-11-29; v0.14: ajustes del cliente — cumplimiento a la fecha = completadas /
+total, una sola tarjeta, cuenta regresiva mínima, filtros por tablero y barras por departamento en Áreas (§4, §4.1),
+2026-11-29). El proyecto se organiza
 en **9 fases** (fase 9 = exportar, despliegue, datos reales y piloto) (fase N = antiguo sprint N−1; las referencias "S1"… de este documento son históricas). Los puntos marcados ❓ siguen abiertos; los marcados
 **PENDIENTE** los debe decidir el cliente: no se implementa una solución propia (como mucho, la propuesta por
 defecto o el valor provisional que se indique). La numeración de secciones se conserva porque el código cita `§8`.
@@ -312,13 +314,17 @@ la planta (`PLANT_TZ`); "hoy" = `plant_today()`. Las marcas de tiempo técnicas 
 solo para mostrar.
 
 ## 4. Indicadores
-- **Cumplimiento a la fecha** (KPI principal) = completadas con vencimiento ≤ hoy / acciones con vencimiento ≤ hoy.
-- **Avance del plan** = completadas / total.
-- **Oportunidad** = completadas a tiempo / completadas.
+- **Cumplimiento a la fecha** (único KPI principal; **decidido por el cliente, 2026-11-29**) = completadas / total
+  sin canceladas. Es lo que antes se llamaba "avance del plan": desaparecen ese nombre y la base de "exigibles"
+  (vencimiento ≤ hoy), que dejaba en "Sin exigibles" un plan sin acciones vencidas (Infraestructura: 12 completadas
+  de 166 sin ninguna vencida = 7 %). El mismo cálculo en API (`Compliance.cumplimiento_a_la_fecha`), web (inicio,
+  tableros, tabla por departamento, cabecera del plan y Gestión de actividades) y resúmenes por correo.
+- **Oportunidad** = completadas a tiempo / completadas (sin cambios).
 - Canceladas se excluyen de todo.
-- **Completada tarde (decidido, 2026-11-11):** cuenta como cumplida en cumplimiento a la fecha y en avance del
-  plan, y **no** en oportunidad. Una completada importada sin fecha de cierre tampoco suma en oportunidad.
-- Sin base (denominador 0) el indicador es `null`, nunca 0 %: la interfaz muestra "Sin acciones exigibles todavía".
+- **Completada tarde (decidido, 2026-11-11):** cuenta como cumplida en cumplimiento a la fecha y **no** en
+  oportunidad. Una completada importada sin fecha de cierre tampoco suma en oportunidad.
+- Sin base (denominador 0) el indicador es `null`, nunca 0 %. Cumplimiento a la fecha sin acciones: la interfaz y
+  los correos muestran "—", sin texto de apoyo (oportunidad conserva el suyo).
 - **Alcance (decidido):** cada plan trae sus indicadores (`compute_compliance` con el umbral de su departamento).
   Los de un **departamento** se calculan con las acciones de sus planes **activos** (ni borrador ni cerrados).
   `GET /api/v1/indicadores` devuelve un bloque por departamento activo que el actor puede ver
@@ -330,6 +336,28 @@ solo para mostrar.
 ### 4.1 Tableros (fase 8, decidido por el cliente 2026-11-25: para todos los departamentos)
 Solo lectura, calculados en el servidor en cada respuesta con "hoy" de la planta (`app/domain/dashboard.py`,
 `app/services/dashboards.py`); nada se guarda y no dejan `audit_log`.
+
+**Ajustes del cliente (v0.14, 2026-11-29; prevalecen sobre lo que digan los puntos de abajo):**
+- **Tarjetas:** donde aparecen juntas, primero «N.º de actividades» (total sin canceladas) y después «Cumplimiento a
+  la fecha» (con su barra), en el inicio, los tableros y la cabecera del detalle del plan. Ya no hay tarjeta
+  «Avance»/«Avance del plan» ni textos de apoyo («Sin exigibles», «N de M exigibles», «Sin canceladas»). En los
+  tableros, «Por estado» no repite el total: Sin empezar, En proceso y Completadas, que suman el N.º de actividades.
+- **Cuenta regresiva** (inicio, tableros y tablero del plan): solo los círculos Días · Horas · Minutos · Segundos y
+  «Faltan N días · dd/mm/aaaa» (o «Plan finalizado»); sin título, sin nombre del plan y sin la barra «Día X de Y» (la
+  API los sigue entregando). Sin fecha meta: en los tableros, «Sin fecha de finalización ni acciones abiertas»; en
+  el inicio no se muestra.
+- **Filtros por tablero:** «Indicadores – Áreas», solo «Área»; «Indicadores – Infraestructura», Área, Distrito,
+  Finca, Categoría y Prioridad; tablero de un plan, Área y, si el departamento es de infraestructura, Distrito,
+  Finca, Categoría y Prioridad. **Estado y condición no son listas**: los aplican las tarjetas «Por estado»/«Por
+  condición» y los enlaces del inicio, y siempre quedan a la vista como chip «Filtrado por: …» que se quita (o con
+  «Quitar todos»), con la tarjeta marcada y la lista de esas acciones. Un enlace con un filtro que el tablero no
+  ofrece (p. ej. prioridad en Áreas) no lo aplica: nunca un filtro oculto activo. La lista de acciones del plan
+  (filtro «Condición») y el Calendario no cambian. La API conserva todos los filtros.
+- **Áreas:** sin «Avance por prioridad» (tampoco en el tablero de un plan de áreas). En su lugar, «Avance por
+  departamento» (% completadas sobre el total sin canceladas, como distrito y finca; orden por %, empate: más
+  acciones, nombre) y «Por departamento: completadas y sin completar» (barras apiladas con «Ver como tabla», como
+  categoría), con las filas por departamento que ya entrega la API (respetan los filtros; sin departamentos sin
+  acciones). Clic en un departamento = filtro «Área» con ese departamento.
 
 **Rediseño (decidido por el cliente, 2026-11-29):**
 - **Dos tableros por tipo de departamento:** «Indicadores – Áreas» (RH, SSO, RSE, Agronomía…: sin filtros ni
@@ -343,22 +371,23 @@ Solo lectura, calculados en el servidor en cada respuesta con "hoy" de la planta
   tarde; al pulsarla filtra por estado completada). Cancelada solo si hay. Sin «Al día», «Cumplida tarde» ni «En
   revisión». El % sigue siendo sobre el total sin canceladas. Los chips de cada acción siguen distinguiendo «Cumplida»
   y «Cumplida tarde», y la **oportunidad** no cambia.
-- **Filtro «en proceso»** (`estado=en_proceso`): en progreso o en revisión. Lo usan la tarjeta «En proceso» del inicio,
-  la del tablero y el filtro de estado. En toda la interfaz el estado `en_progreso` se llama **«En proceso»**, como lo
+- **Filtro «en proceso»** (`estado=en_proceso`): en progreso o en revisión. Lo usan la tarjeta «En proceso» del inicio
+  y la del tablero (desde v0.14 la web no tiene lista de estado; la API acepta el filtro). En toda la interfaz el estado `en_progreso` se llama **«En proceso»**, como lo
   llama el cliente (el código y la API no cambian).
-- **Tarjetas «Por estado»** (como el inicio): Total (sin canceladas) = Sin empezar + En proceso + Completadas.
+- **Tarjetas «Por estado»:** Sin empezar + En proceso + Completadas = N.º de actividades (v0.14: sin tarjeta Total,
+  el N.º va arriba).
 - **Lista de acciones del plan** (escritorio y celular): cada fila muestra solo la acción principal («Marcar cumplida»
   o «Reabrir»); «Cancelar acción» y las demás transiciones van a un menú «⋯» de la fila, con la misma confirmación y
   comentario, y siguen todas en el detalle. El menú sale de `transiciones_disponibles` (sin permisos nuevos).
 - **Cuenta regresiva:** hasta las **23:59:59 de la fecha meta en la zona de la planta**. La API entrega `fin` (ese
   instante en UTC) y el `plan` de esa fecha (empate: el de menor id); el navegador solo resta instantes, nunca usa su
-  zona horaria. Círculos Días · Horas · Minutos · Segundos (rojo si es urgente), la barra «Día X de Y» y «Plan
-  finalizado» al pasar (sin negativos). También en el inicio.
+  zona horaria. Círculos Días · Horas · Minutos · Segundos (rojo si es urgente) y «Plan finalizado» al pasar (sin
+  negativos). También en el inicio. Desde v0.14, sin título, sin nombre del plan y sin la barra «Día X de Y».
 - **Inicio:** tarjetas de entrada del alcance de cada usuario (N.º de actividades sin canceladas, completadas, en
   proceso, sin empezar y atrasadas = condición vencida), una fila por tipo de tablero que ve, cada una enlazada a su
   tablero con el filtro; cumplimiento a la fecha como KPI principal. Sin semáforo por departamento.
 - **Por plan** (`GET /api/v1/plans/{id}/tablero`, quien ve el plan): totales por estado y por condición, indicadores
-  (cumplimiento a la fecha, avance), conteo regresivo, desgloses por prioridad, categoría, distrito, finca y área
+  (cumplimiento a la fecha = completadas / total y oportunidad), conteo regresivo, desgloses por prioridad, categoría, distrito, finca y área
   (cantidad, completadas y % de avance; canceladas fuera) y la **curva semanal** acumulada de cumplidas frente a
   planeadas.
 - **Por departamento y de planta** (`GET /api/v1/tablero[?departamento_id=][&areas=…]`): lo mismo con las acciones
@@ -369,7 +398,8 @@ Solo lectura, calculados en el servidor en cada respuesta con "hoy" de la planta
   403. El total de planta de `/indicadores` (§4) no cambia. Con `departamento_id`, ese departamento (404 si no lo
   ve). Incluye la lista de acciones del grupo filtrado (máx. 50, por fecha límite) para la lista al hacer clic.
 - **Filtros:** distrito, finca, categoría, área (en el plan), prioridad, **estado** y condición; se aplican después
-  de la visibilidad (nunca la amplían). Las opciones de cada filtro salen de lo que el actor ve, antes de filtrar.
+  de la visibilidad (nunca la amplían). En la web, desde v0.14, cada tablero muestra solo algunos como lista (arriba)
+  y estado y condición solo por tarjetas, con chip visible. Las opciones de cada filtro salen de lo que el actor ve, antes de filtrar.
 - **Filtro "Área" (fase 8b) de planta y departamentos:** selección múltiple que lista **cada departamento visible**
   y, dentro de él, sus áreas (de sus planes activos), p. ej. "Infraestructura · Ingeniería". Cada opción es un
   departamento entero (`areas=5`) o un área de un departamento (`areas=5:Ingeniería`); varias se suman (unión). Sin
@@ -390,11 +420,11 @@ Solo lectura, calculados en el servidor en cada respuesta con "hoy" de la planta
   los planes activos que **aún no pasó** (si todas pasaron, la más reciente: muestra los días de atraso). Es
   **urgente** (la web lo muestra en rojo, siempre con el número) cuando faltan ≤ días de aviso del departamento (§3;
   en la planta, 15).
-- **Día X de Y (tiempo transcurrido):** junto al conteo, "Día X de Y" del plan cuya fecha meta se muestra: Y = días
+- **Día X de Y (tiempo transcurrido; la API lo sigue entregando, la web no lo muestra desde v0.14):** junto al conteo, "Día X de Y" del plan cuya fecha meta se muestra: Y = días
   del inicio del plan a la meta (ambos incluidos), X = días desde el inicio hasta hoy contando el inicio como día 1
   (0 antes de empezar; nunca más que Y), con una barra de X / Y. Lo calcula el servidor con "hoy" inyectado
   (`dashboard.countdown`); sin inicio válido (posterior a la meta) no se muestra.
-- **Tarjetas (fase 8b, en lugar de la dona):** dos filas con título. **"Por estado":** Total (sin canceladas), Sin
+- **Tarjetas (fase 8b, en lugar de la dona; histórico: lo vigente es el rediseño y v0.14 de arriba):** dos filas con título. **"Por estado":** Total (sin canceladas), Sin
   empezar (`pendiente`) y En progreso; clic = filtro por estado (en Total, lo quita). **"Por condición":** vencidas,
   por vencer, al día, en revisión, cumplidas y cumplidas tarde (también en 0), más canceladas solo si hay; cada una
   con número, % sobre el total sin canceladas (canceladas: "fuera del total", sin %) y el color de su etiqueta de

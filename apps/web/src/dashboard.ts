@@ -28,6 +28,8 @@ export interface Countdown {
 export interface Group {
   /** null = sin dato (solo prioridad: distrito, finca, categoría y área nunca lo traen). */
   valor: string | null
+  /** Etiqueta visible si no es el propio valor (departamentos: valor = id para el filtro "Área"). */
+  nombre?: string
   total: number
   completadas: number
   /** 0..1 o null sin base. */
@@ -164,6 +166,56 @@ export function filtersFromSearch(params: URLSearchParams): DashboardFilters {
   return out
 }
 
+/** Tablero general (planta/departamentos, filtro múltiple "Área") o de un plan. */
+export type DashboardScope = 'general' | 'plan'
+
+/**
+ * Listas de la barra de filtros de cada tablero (ajustes del cliente, 2026-11-29, reglas-negocio §4.1). Áreas: solo
+ * el filtro múltiple "Área" (en el plan, su área). Infraestructura: además distrito, finca, categoría y prioridad.
+ * Estado y condición nunca son listas: los aplican las tarjetas y quedan a la vista como chip que se puede quitar.
+ */
+export function filterSelects(kind: DashboardKind, scope: DashboardScope): FilterKey[] {
+  const area: FilterKey[] = scope === 'plan' ? ['area'] : [] // en el general, el área va en el filtro múltiple
+  const infra: FilterKey[] = kind === 'infraestructura' ? ['distrito', 'finca', 'categoria', 'prioridad'] : []
+  return [...area, ...infra]
+}
+
+/** Quita de un enlace los filtros que el tablero no ofrece (ni como lista ni como tarjeta): nunca uno oculto activo. */
+export function sanitizeFilters(f: DashboardFilters, kind: DashboardKind, scope: DashboardScope): DashboardFilters {
+  const allowed = new Set<FilterKey>([...filterSelects(kind, scope), 'estado', 'condicion'])
+  const out: DashboardFilters = {}
+  for (const k of FILTER_KEYS) if (allowed.has(k) && f[k]) out[k] = f[k]
+  if (scope === 'general' && f.areas?.length) out.areas = f.areas
+  return out
+}
+
+interface DepartmentRowLike {
+  departamento: { id: number; codigo: string; nombre: string }
+  indicadores: { total: number; completadas: number }
+}
+
+/** Barras por departamento del tablero de Áreas: % completadas sobre el total sin canceladas, de las filas que ya
+ * trae la API (respetan los filtros). Sin departamentos vacíos; orden como distrito y finca (% de avance, más
+ * acciones, nombre). `valor` = id: al pulsar, filtro "Área" con ese departamento. */
+export function departmentGroups(rows: DepartmentRowLike[]): Group[] {
+  const live = rows.filter((r) => r.indicadores.total > 0)
+  // El nombre no es único en la BD (el código sí): dos homónimos llevan su código para no fundirse en el gráfico
+  const seen = new Map<string, number>()
+  for (const r of live) seen.set(r.departamento.nombre, (seen.get(r.departamento.nombre) ?? 0) + 1)
+  return live
+    .map((r) => ({
+      valor: String(r.departamento.id),
+      nombre:
+        (seen.get(r.departamento.nombre) ?? 0) > 1
+          ? `${r.departamento.codigo} · ${r.departamento.nombre}`
+          : r.departamento.nombre,
+      total: r.indicadores.total,
+      completadas: r.indicadores.completadas,
+      avance: r.indicadores.completadas / r.indicadores.total,
+    }))
+    .sort((a, b) => b.avance - a.avance || b.total - a.total || a.nombre.localeCompare(b.nombre, 'es'))
+}
+
 export function filtersToSearch(f: DashboardFilters): URLSearchParams {
   return new URLSearchParams(filtersQuery(f).slice(1))
 }
@@ -248,11 +300,10 @@ export function conditionCards(porCondicion: Record<string, number>): ConditionC
 }
 
 export interface StatusCard {
-  /** null = Total (quita el filtro de estado). */
-  estado: string | null
+  estado: string
   label: string
   value: number
-  /** Sobre el total sin canceladas (0..1); null en Total o sin acciones. */
+  /** Sobre el total sin canceladas (0..1); null sin acciones. */
   pct: number | null
 }
 
@@ -271,7 +322,6 @@ export function statusCards(
     pct: total ? value / total : null,
   })
   return [
-    { estado: null, label: 'Total', value: total, pct: null },
     card('pendiente', 'Sin empezar', s.por_estado.pendiente ?? 0),
     card('en_proceso', IN_PROCESS_LABEL, s.en_proceso),
     card('completada', 'Completadas', s.por_estado.completada ?? 0),
@@ -280,6 +330,7 @@ export function statusCards(
 
 export interface ProgressRow {
   valor: string
+  nombre: string
   /** 0..1 (completadas / total sin canceladas). */
   avance: number
   completadas: number
@@ -290,7 +341,13 @@ export interface ProgressRow {
 export function progressRows(groups: Group[]): ProgressRow[] {
   return groups
     .filter((g): g is Group & { valor: string } => g.valor !== null && g.total > 0)
-    .map((g) => ({ valor: g.valor, avance: g.completadas / g.total, completadas: g.completadas, total: g.total }))
+    .map((g) => ({
+      valor: g.valor,
+      nombre: g.nombre ?? g.valor,
+      avance: g.completadas / g.total,
+      completadas: g.completadas,
+      total: g.total,
+    }))
 }
 
 /** Opciones del filtro "Área": cada departamento visible y, debajo, sus áreas ("Infraestructura · Ingeniería"). */
@@ -314,7 +371,7 @@ export interface BarRow {
 export function groupBars(groups: Group[], max = 12): { rows: BarRow[]; hidden: number } {
   const rows = groups.slice(0, max).map((g) => ({
     valor: g.valor,
-    nombre: g.valor ?? NO_DATA,
+    nombre: g.nombre ?? g.valor ?? NO_DATA,
     Completadas: g.completadas,
     Pendientes: g.total - g.completadas,
     avance: g.avance,
@@ -337,13 +394,6 @@ export function weeklyPoints(weeks: Week[]): WeekPoint[] {
     Planeadas: w.planeadas,
     Cumplidas: w.cumplidas,
   }))
-}
-
-/** "Día X de Y" del plan (null si la API no lo envía). */
-export function dayOfPlanText(c: Countdown): string | null {
-  if (c.dia === null || c.total_dias === null) return null
-  if (c.dia === 0) return `Aún no empieza · ${c.total_dias} días en total`
-  return `Día ${c.dia} de ${c.total_dias}`
 }
 
 /** "Faltan 5 días", "Finaliza hoy", "Finalizó hace 2 días" (días enteros que calcula la API o `dates.ts`). */

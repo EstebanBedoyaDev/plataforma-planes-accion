@@ -142,6 +142,11 @@ export function formatPct(ratio: number): string {
   return `${Math.round(ratio * 100)} %`
 }
 
+/** Cumplimiento y demás razones de la API: «—» sin base (total 0), nunca 0 % ni texto de apoyo (2026-11-29). */
+export function formatRatio(ratio: number | null): string {
+  return ratio === null ? '—' : formatPct(ratio)
+}
+
 /** Nombre del botón de un cambio de estado de la acción. Cuáles se ofrecen lo decide la API: `markDone` es su
  * `pide_cumplimiento` y `evidences`, `funciones.evidencias` de `/auth/me`. */
 export function transitionLabel(

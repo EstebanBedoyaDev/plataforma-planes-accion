@@ -65,6 +65,8 @@ test('Gestión de actividades: tarjetas enteras clicables con cumplimiento y dí
   await expect(page.getByRole('heading', { level: 1, name: 'Gestión de actividades' })).toBeVisible()
   const card = page.getByRole('link', { name: `${PLANS.sso} (Seguridad y Salud Ocupacional)` })
   await expect(card).toContainText('Cumplimiento a la fecha')
+  await expect(card).toContainText(/\d+ %|—/)
+  await expect(card).not.toContainText(/exigibles/i)
   await expect(card).toContainText('Atrasadas')
   await expect(card).toContainText(/Faltan \d+ días|Falta 1 día|Finaliza hoy|Finalizó hace/)
   await card.click()

@@ -679,9 +679,7 @@ def parse_workbook(
         "total": len(actions),
         "por_condicion": by_cond,
         "por_status_excel": by_status_excel,
-        "avance_plan": comp.avance_plan,
         "cumplimiento_a_la_fecha": comp.cumplimiento_a_la_fecha,
-        "exigibles": comp.exigibles,
         "proximo_vencimiento": min(
             (a.due_date for a in dated if a.condition in ("al_dia", "por_vencer")), default=None
         ),

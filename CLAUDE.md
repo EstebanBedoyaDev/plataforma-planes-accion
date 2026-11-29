@@ -74,8 +74,9 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
    plantilla oficial (encabezados normalizados `N° · Hallazgo · Acción · Evidencia · Responsable · Fecha inicio ·
    Fecha límite · Estado`, con Hallazgo opcional; mapeo fijo por encabezados exactos).
 6. `due_date` cambia solo con motivo; `original_due_date` no cambia nunca (mide reprogramaciones).
-7. Indicadores: `cumplimiento_a_la_fecha` (completadas exigibles / exigibles) es el KPI principal.
-   `avance_plan` y `oportunidad` son secundarios. Canceladas no cuentan.
+7. Indicadores: `cumplimiento_a_la_fecha` = completadas / total sin canceladas (decisión del cliente, 2026-11-29; el
+   antiguo "avance del plan", ya no hay "exigibles") es el único KPI principal, igual en API, web y correos; sin
+   acciones, `null` ("—"). `oportunidad` es secundario. Canceladas no cuentan.
 
 ## Convenciones
 - Estado actual del repo: dominio puro (`condition.py`, `workflow.py`, `permissions.py`, `dates.py`), importador, modelos, configuración (`app/config.py`, pydantic-settings,
@@ -133,7 +134,11 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
   (`POST /auth/contrasena`, `auth.change_own_password`: mismo cerrojo y conteo que el login, conserva la sesión actual
   con `revoke_all_sessions(except_session_id=…)`; web `/mi-cuenta`) y «Restablecer contraseña» desde Usuarios
   (`POST /users/{id}/restablecer-contrasena`, `users.reset_password`, `permissions.can_reset_password`: hash nulo,
-  sesiones revocadas y enlace de invitación nuevo; motivo en `audit_log`). `sql/schema_mysql.sql` es solo referencia.
+  sesiones revocadas y enlace de invitación nuevo; motivo en `audit_log`). Ajustes del cliente (2026-11-29): una sola
+  tarjeta «Cumplimiento a la fecha» tras «N.º de actividades» (`formatRatio`), sin textos de exigibles, «Por estado» sin
+  «Total», cuenta regresiva solo con círculos y «Faltan N días · fecha», filtros por tablero (`filterSelects`,
+  `sanitizeFilters`: estado y condición solo por tarjetas, con chip visible) y barras por departamento en Áreas
+  (`departmentGroups`). `sql/schema_mysql.sql` es solo referencia.
 - El rol `coordinador_planta` se muestra al usuario como **"Aprobador"** (`labels.ts` y mensajes de la API); el
   código, la API y la BD conservan `coordinador_planta`. Crear acciones: `can_create_action` (coordinador de planta
   o jefe del departamento del plan); editarlas sigue en `can_edit_action`; planes e importación, `can_manage_plans`.

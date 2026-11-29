@@ -13,13 +13,11 @@ export interface Indicators {
   total: number
   completadas: number
   completadas_a_tiempo: number
-  exigibles: number
-  exigibles_completadas: number
   vencidas: number
   por_vencer: number
   en_revision: number
+  /** KPI principal: completadas / total sin canceladas (decisión del cliente, 2026-11-29). */
   cumplimiento_a_la_fecha: number | null
-  avance_plan: number | null
   oportunidad: number | null
 }
 

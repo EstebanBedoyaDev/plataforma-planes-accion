@@ -1,40 +1,27 @@
-import { Card, Group, Progress, SimpleGrid, Stack, Text } from '@mantine/core'
+import { Card, Progress, SimpleGrid, Stack, Text } from '@mantine/core'
 import type { ReactNode } from 'react'
 
 import { useEvidencesEnabled } from '../auth'
 import { showReview } from '../completion'
-import { formatPct } from '../labels'
+import { formatPct, formatRatio } from '../labels'
 import type { Indicators } from '../plans'
 
-export const NO_BASE = 'Sin acciones exigibles todavía'
-
-/** Cumplimiento a la fecha (KPI principal): barra y "X de Y exigibles"; sin base, el texto en lugar de 0 %. */
-export function ComplianceSummary({ ind, size = 'lg' }: { ind: Indicators; size?: 'lg' | 'md' }) {
+/** Cumplimiento a la fecha (KPI principal: completadas / total sin canceladas, 2026-11-29) con su barra; «—» sin
+ * acciones. Sin texto de apoyo (pedido del cliente). */
+function ComplianceSummary({ ind }: { ind: Indicators }) {
   const value = ind.cumplimiento_a_la_fecha
-  if (value === null) {
-    return (
-      <Text size="sm" c="dimmed">
-        {NO_BASE}
-      </Text>
-    )
-  }
   return (
     <Stack gap={4}>
-      <Group justify="space-between" align="baseline" wrap="nowrap">
-        <Text fw={700} fz={size === 'lg' ? 32 : 24} lh={1}>
-          {formatPct(value)}
-        </Text>
-        <Text size="sm" c="dimmed">
-          {ind.exigibles_completadas} de {ind.exigibles} exigibles
-        </Text>
-      </Group>
+      <Text fw={700} fz={32} lh={1}>
+        {formatRatio(value)}
+      </Text>
       <Progress
-        value={value * 100}
+        value={(value ?? 0) * 100}
         size="lg"
         // Verde con significado (cumplimiento), fijo: no sigue al color de marca. Sin semáforo: el cliente aún no fija
         // umbrales para este indicador
         color="verde.7"
-        aria-label={`Cumplimiento a la fecha ${formatPct(value)}`}
+        aria-label={`Cumplimiento a la fecha ${value === null ? 'sin acciones' : formatPct(value)}`}
       />
     </Stack>
   )
@@ -68,22 +55,18 @@ function ratio(value: number | null, empty: string) {
   )
 }
 
-/** Tarjetas KPI del plan: cumplimiento a la fecha como principal y los secundarios al lado. */
+/** Tarjetas KPI del plan: N.º de actividades, cumplimiento a la fecha (principal) y los secundarios al lado. */
 export function IndicatorCards({ ind, cutoff }: { ind: Indicators; cutoff: string }) {
   const review = showReview(useEvidencesEnabled(), ind.en_revision)
   return (
-    <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing="sm">
+    <SimpleGrid cols={{ base: 2, lg: 4 }} spacing="sm">
+      <Stat label="N.º de actividades" value={ind.total} />
       <Card withBorder padding="sm">
         <Text size="xs" c="dimmed" fw={500} mb={6}>
           Cumplimiento a la fecha · {cutoff}
         </Text>
         <ComplianceSummary ind={ind} />
       </Card>
-      <Stat
-        label="Avance del plan"
-        value={ratio(ind.avance_plan, 'Sin acciones')}
-        hint={`${ind.completadas} de ${ind.total} completadas`}
-      />
       <Stat
         label="Oportunidad"
         value={ratio(ind.oportunidad, 'Sin completadas todavía')}

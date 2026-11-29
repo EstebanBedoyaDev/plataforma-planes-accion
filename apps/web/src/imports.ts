@@ -50,7 +50,6 @@ export interface ImportPreview {
     por_vencer: number
     por_condicion: Record<string, number>
     cumplimiento_a_la_fecha: number | null
-    avance_plan: number | null
   }
   filas: PreviewRow[]
   advertencias: string[]
