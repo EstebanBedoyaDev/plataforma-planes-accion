@@ -100,21 +100,15 @@ class Compliance:
     total: int  # sin canceladas
     completadas: int
     completadas_a_tiempo: int
-    exigibles: int  # con fecha límite <= hoy
-    exigibles_completadas: int
     vencidas: int
     por_vencer: int
     en_revision: int
 
     @property
-    def avance_plan(self) -> float | None:
-        """% del plan cerrado (completadas / total)."""
-        return self.completadas / self.total if self.total else None
-
-    @property
     def cumplimiento_a_la_fecha(self) -> float | None:
-        """De lo que ya debía estar hecho, cuánto lo está. Indicador recomendado para gerencia."""
-        return self.exigibles_completadas / self.exigibles if self.exigibles else None
+        """KPI principal: completadas / total sin canceladas (decisión del cliente, 2026-11-29; antes "avance del
+        plan"). Sin acciones, None (la interfaz muestra "—", nunca 0 %)."""
+        return self.completadas / self.total if self.total else None
 
     @property
     def oportunidad(self) -> float | None:
@@ -129,7 +123,7 @@ def sum_compliance(items: Iterable[Compliance]) -> Compliance:
 
 
 def compute_compliance(actions: Iterable[ActionDates], today: date, warn_days: int = DEFAULT_WARN_DAYS) -> Compliance:
-    total = completadas = a_tiempo = exigibles = exig_comp = vencidas = por_vencer = en_rev = 0
+    total = completadas = a_tiempo = vencidas = por_vencer = en_rev = 0
     for a in actions:
         cond = compute_condition(a, today, warn_days)
         if cond == Condition.CANCELADA:
@@ -141,11 +135,7 @@ def compute_compliance(actions: Iterable[ActionDates], today: date, warn_days: i
             # Sin fecha de cierre (p. ej. importada) no se puede afirmar que fue a tiempo.
             if cond == Condition.CUMPLIDA and a.completed_at is not None:
                 a_tiempo += 1
-        if a.due_date <= today:
-            exigibles += 1
-            if done:
-                exig_comp += 1
         vencidas += cond == Condition.VENCIDA
         por_vencer += cond == Condition.POR_VENCER
         en_rev += cond == Condition.EN_REVISION
-    return Compliance(total, completadas, a_tiempo, exigibles, exig_comp, vencidas, por_vencer, en_rev)
+    return Compliance(total, completadas, a_tiempo, vencidas, por_vencer, en_rev)

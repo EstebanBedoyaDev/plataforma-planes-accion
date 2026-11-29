@@ -100,7 +100,6 @@ class SummaryOut(BaseModel):
     por_vencer: int
     por_condicion: dict[str, int]
     cumplimiento_a_la_fecha: float | None
-    avance_plan: float | None
 
 
 class PreviewOut(BaseModel):
@@ -151,7 +150,6 @@ class PreviewOut(BaseModel):
                 por_vencer=by_cond.get("por_vencer", 0),
                 por_condicion=by_cond,
                 cumplimiento_a_la_fecha=s["cumplimiento_a_la_fecha"],
-                avance_plan=s["avance_plan"],
             ),
             filas=[PreviewRowOut.of(a) for a in p.actions],
             advertencias=p.warnings,

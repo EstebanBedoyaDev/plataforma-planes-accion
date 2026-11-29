@@ -158,25 +158,33 @@ def test_plan_indicators_in_list_and_detail(db, org, login_as):
     for plan in (detail, listed):
         assert plan["hoy_planta"] == AS_OF.isoformat()
         ind = plan["indicadores"]
-        assert {k: ind[k] for k in ("total", "completadas", "exigibles", "vencidas", "por_vencer", "en_revision")} == {
+        assert {k: ind[k] for k in ("total", "completadas", "vencidas", "por_vencer", "en_revision")} == {
             "total": 4,
             "completadas": 2,
-            "exigibles": 3,
             "vencidas": 1,
             "por_vencer": 1,
             "en_revision": 0,
         }
-        # la completada tarde cuenta en cumplimiento, no en oportunidad; la cancelada en nada
-        assert ind["cumplimiento_a_la_fecha"] == pytest.approx(2 / 3)
-        assert ind["avance_plan"] == pytest.approx(0.5)
+        # completadas / total (2026-11-29): la tarde cuenta en cumplimiento, no en oportunidad; la cancelada en nada
+        assert ind["cumplimiento_a_la_fecha"] == pytest.approx(0.5)
+        assert "avance_plan" not in ind and "exigibles" not in ind
         assert ind["oportunidad"] == pytest.approx(0.5)
 
 
-def test_plan_without_base_has_null_ratios(db, org, login_as):
-    _act(db, org, due=d(40))  # no exigible todavía
+def test_plan_with_future_due_dates_counts_in_compliance(db, org, login_as):
+    """Sin acciones vencidas el cumplimiento ya se calcula (antes "Sin exigibles"): 1 de 2 completadas."""
+    _act(db, org, due=d(40))
+    _act(db, org, Status.COMPLETADA, due=d(40), submitted=d(-1), completed=d(-1))
     ind = _detail(login_as(org["coord"]), org["plan"].id)["indicadores"]
-    assert ind["total"] == 1 and ind["exigibles"] == 0
-    assert (ind["cumplimiento_a_la_fecha"], ind["avance_plan"], ind["oportunidad"]) == (None, 0.0, None)
+    assert ind["total"] == 2 and ind["vencidas"] == 0
+    assert ind["cumplimiento_a_la_fecha"] == 0.5
+
+
+def test_plan_without_actions_has_null_ratios(db, org, login_as):
+    _act(db, org, Status.CANCELADA, due=d(40))  # las canceladas no cuentan: total 0
+    ind = _detail(login_as(org["coord"]), org["plan"].id)["indicadores"]
+    assert ind["total"] == 0
+    assert (ind["cumplimiento_a_la_fecha"], ind["oportunidad"]) == (None, None)
 
 
 def test_plan_list_has_no_per_row_queries(db, org, login_as):
@@ -244,7 +252,7 @@ def test_department_indicators_only_count_active_plans(db, plant, login_as):
     assert sso["indicadores"]["cumplimiento_a_la_fecha"] == 0.0
     assert by_code["RH"]["indicadores"]["cumplimiento_a_la_fecha"] == 1.0
     planta = body["planta"]
-    assert (planta["total"], planta["exigibles"], planta["vencidas"]) == (2, 2, 1)
+    assert (planta["total"], planta["completadas"], planta["vencidas"]) == (2, 1, 1)
     assert planta["cumplimiento_a_la_fecha"] == pytest.approx(0.5)
 
 

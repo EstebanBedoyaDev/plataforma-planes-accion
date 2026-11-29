@@ -80,18 +80,40 @@ def test_compliance_indicators():
     ]
     c = compute_compliance(actions, TODAY)
     assert c.total == 4
-    assert c.avance_plan == 0.5
-    assert c.exigibles == 3
-    assert c.cumplimiento_a_la_fecha == pytest.approx(2 / 3)
+    # Cumplimiento a la fecha = completadas / total sin canceladas (decisión del cliente, 2026-11-29)
+    assert c.cumplimiento_a_la_fecha == 0.5
     assert c.oportunidad == 0.5
     assert c.vencidas == 1
 
 
-def test_due_today_is_enforceable_and_por_vencer():
-    """Vence hoy: ya es exigible (resta en cumplimiento a la fecha) pero aún no está vencida (§4)."""
+def test_due_today_is_por_vencer_and_counts_in_total():
+    """Vence hoy: aún no está vencida (§3) y, abierta, resta en cumplimiento a la fecha como cualquier otra."""
     c = compute_compliance([a(due=TODAY)], TODAY)
-    assert (c.exigibles, c.exigibles_completadas, c.por_vencer, c.vencidas) == (1, 0, 1, 0)
+    assert (c.total, c.completadas, c.por_vencer, c.vencidas) == (1, 0, 1, 0)
     assert c.cumplimiento_a_la_fecha == 0
+
+
+def test_compliance_counts_future_due_dates():
+    """Caso real de Infraestructura (2026-11-29): 166 acciones sin ninguna vencida y 12 completadas. Antes salía
+    "Sin exigibles"; ahora 12 / 166 ≈ 7 %."""
+    done = [a(Status.COMPLETADA, due=date(2026, 12, 15), completed_at=date(2026, 10, 1)) for _ in range(12)]
+    open_ = [a(due=date(2026, 12, 15)) for _ in range(154)]
+    c = compute_compliance(done + open_, TODAY)
+    assert (c.total, c.completadas, c.vencidas) == (166, 12, 0)
+    assert c.cumplimiento_a_la_fecha == pytest.approx(12 / 166)
+    assert round(c.cumplimiento_a_la_fecha * 100) == 7
+
+
+def test_late_completion_counts_in_compliance_not_in_timeliness():
+    c = compute_compliance(
+        [a(Status.COMPLETADA, due=date(2026, 10, 1), completed_at=date(2026, 10, 3)), a(due=date(2026, 12, 1))], TODAY
+    )
+    assert c.cumplimiento_a_la_fecha == 0.5 and c.oportunidad == 0
+
+
+def test_only_cancelled_is_none():
+    c = compute_compliance([a(Status.CANCELADA)], TODAY)
+    assert c.total == 0 and c.cumplimiento_a_la_fecha is None
 
 
 def test_completed_on_due_date_counts_as_on_time():
@@ -101,7 +123,7 @@ def test_completed_on_due_date_counts_as_on_time():
 
 def test_compliance_empty_is_none_not_zero_division():
     c = compute_compliance([], TODAY)
-    assert c.avance_plan is None and c.cumplimiento_a_la_fecha is None
+    assert c.cumplimiento_a_la_fecha is None
 
 
 def test_imported_completed_without_date_not_counted_as_on_time():
@@ -113,10 +135,10 @@ def test_sum_compliance_adds_counters_and_recomputes_ratios():
     rh = compute_compliance([a(Status.COMPLETADA, due=date(2026, 10, 1), completed_at=date(2026, 9, 30))], TODAY)
     sso = compute_compliance([a(due=date(2026, 10, 5)), a(due=date(2026, 10, 20))], TODAY, warn_days=15)
     total = sum_compliance([rh, sso])
-    assert total.total == 3 and total.completadas == 1 and total.exigibles == 2
+    assert total.total == 3 and total.completadas == 1
     assert total.vencidas == 1 and total.por_vencer == 1
-    assert total.cumplimiento_a_la_fecha == 0.5
+    assert total.cumplimiento_a_la_fecha == pytest.approx(1 / 3)
 
 
 def test_sum_compliance_empty():
-    assert sum_compliance([]) == Compliance(0, 0, 0, 0, 0, 0, 0, 0)
+    assert sum_compliance([]) == Compliance(0, 0, 0, 0, 0, 0)

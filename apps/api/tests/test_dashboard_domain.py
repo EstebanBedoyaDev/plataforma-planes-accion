@@ -190,7 +190,11 @@ def test_summarize_counts_and_compliance_with_each_threshold():
     s = d.summarize(rows, today=AS_OF, series_start=date(2026, 9, 1), series_end=date(2026, 12, 31))
     assert s.by_status == {"pendiente": 2, "completada": 1, "cancelada": 1}
     assert s.by_condition == {"por_vencer": 1, "al_dia": 1, "cumplida": 1, "cancelada": 1}
-    assert (s.compliance.total, s.compliance.por_vencer, s.compliance.cumplimiento_a_la_fecha) == (3, 1, 1.0)
+    assert (s.compliance.total, s.compliance.por_vencer, s.compliance.cumplimiento_a_la_fecha) == (
+        3,
+        1,
+        pytest.approx(1 / 3),
+    )
     assert set(s.groups) == {"priority", "category", "district", "farm", "area"}
 
 

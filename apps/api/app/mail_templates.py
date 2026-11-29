@@ -53,7 +53,7 @@ def fmt_date(d: date | None) -> str:
 
 
 def fmt_pct(value: float | None) -> str:
-    return "Sin acciones exigibles todavía" if value is None else f"{round(value * 100)} %"
+    return "—" if value is None else f"{round(value * 100)} %"
 
 
 def days_text(days: int | None) -> str:

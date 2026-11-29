@@ -152,8 +152,7 @@ def test_preview_sso_synthetic(db, org, coord):
         "vencidas": 1,
         "por_vencer": 1,
         "por_condicion": None,
-        "cumplimiento_a_la_fecha": 0.0,
-        "avance_plan": pytest.approx(1 / 3),
+        "cumplimiento_a_la_fecha": pytest.approx(1 / 3),
     }
     assert body["sin_resolver"] == ["Ana", "Pedro"]
     assert body["duplicado"] is None and body["filas_omitidas"] == []

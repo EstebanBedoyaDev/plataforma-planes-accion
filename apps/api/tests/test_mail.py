@@ -120,7 +120,8 @@ def test_summaries_render_department_and_plant():
     msg = render_digest(Digest(departments=[dept], plant=plant), sender=SENDER, to=TO)
     text, html = _parts(msg)
     assert msg["Subject"] == "Agroaceite en Acción: 2 avisos nuevos"
-    assert "Sin acciones exigibles todavía" in text and "75 %" in text and "Total de planta" in text
+    assert "SSO: cumplimiento — ·" in text and "75 %" in text and "Total de planta" in text
+    assert "exigibles" not in text and "exigibles" not in html
     assert "Responsable Uno" in html and "Sin responsable" in html
 
 
