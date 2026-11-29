@@ -30,6 +30,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from app.domain.condition import DEFAULT_WARN_DAYS, Status
+from app.domain.departments import DepartmentKind
 
 
 class Base(DeclarativeBase):
@@ -64,6 +65,12 @@ class Department(TimestampMixin, Base):
     # base: el valor por defecto lo pone la aplicación (DEFAULT_WARN_DAYS).
     warn_days: Mapped[int] = mapped_column(Integer, default=DEFAULT_WARN_DAYS)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Tablero donde salen sus planes (reglas-negocio §4.1): áreas (RH, SSO…) o infraestructura. Lo cambia el admin.
+    kind: Mapped[str] = mapped_column(
+        Enum(*[k.value for k in DepartmentKind], name="department_kind"),
+        default=DepartmentKind.AREAS.value,
+        server_default=DepartmentKind.AREAS.value,
+    )
 
 
 class User(TimestampMixin, Base):

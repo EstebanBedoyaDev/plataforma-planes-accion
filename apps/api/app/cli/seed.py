@@ -237,6 +237,7 @@ INFRA_PRIORITIES = ("alta", "media", "baja")
 INFRA_AREAS = ("Obra civil (prueba)", "Mantenimiento (prueba)")  # fase 8b: filtro "Área" del tablero
 
 
+INFRA_KIND = "infraestructura"
 SEED_NOTE = "Confirmado por correo (dato de prueba)"
 
 
@@ -295,7 +296,11 @@ def run(db: Session, password: str, today: date) -> dict[str, int]:
     admin = create_console_user(
         db, email=ADMIN[0], full_name=ADMIN[1], password=password, global_role="admin", actor_id=None
     )
-    depts = {code: departments.create(db, admin, code=code, name=name) for code, name in DEPARTMENTS}
+    # El de infraestructura sale en "Indicadores – Infraestructura" (tipo del departamento, reglas-negocio §4.1)
+    depts = {
+        code: departments.create(db, admin, code=code, name=name, kind=INFRA_KIND if code == "INF" else "areas")
+        for code, name in DEPARTMENTS
+    }
 
     globals_ = {email: _create_user(db, admin, password, email, name, role, {}) for email, name, role in GLOBAL_USERS}
     titular = globals_["coordinacion.titular@example.com"]

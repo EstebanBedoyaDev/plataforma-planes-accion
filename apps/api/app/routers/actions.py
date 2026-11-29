@@ -66,10 +66,11 @@ class DepartmentRefOut(BaseModel):
     id: int
     codigo: str
     nombre: str
+    tipo: str  # "areas" o "infraestructura": en qué tablero salen sus planes (reglas-negocio §4.1)
 
     @classmethod
     def of(cls, d: Department) -> "DepartmentRefOut":
-        return cls(id=d.id, codigo=d.code, nombre=d.name)
+        return cls(id=d.id, codigo=d.code, nombre=d.name, tipo=d.kind)
 
 
 class EvidenceOut(BaseModel):

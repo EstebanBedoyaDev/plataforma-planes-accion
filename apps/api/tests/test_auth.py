@@ -85,6 +85,8 @@ def test_login_ok_sets_httponly_cookie_and_me_works(db, user):
             "gestionar_usuarios": False,
             "roles_globales_asignables": [],
             "roles_departamento_asignables": [],
+            "ver_tablero_areas": True,
+            "ver_tablero_infraestructura": False,
         },
         "funciones": {"evidencias": False},
     }

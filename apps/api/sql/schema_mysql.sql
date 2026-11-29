@@ -22,6 +22,7 @@ CREATE TABLE departments (
 	site VARCHAR(120), 
 	warn_days INTEGER NOT NULL, 
 	active BOOL NOT NULL, 
+	kind ENUM('areas','infraestructura') NOT NULL DEFAULT 'areas', 
 	created_at DATETIME NOT NULL DEFAULT (now()), 
 	updated_at DATETIME NOT NULL DEFAULT (now()), 
 	CONSTRAINT pk_departments PRIMARY KEY (id), 

@@ -1,3 +1,5 @@
+from typing import Literal
+
 from fastapi import APIRouter, Depends, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -11,7 +13,16 @@ from app.services import departments as service
 router = APIRouter(prefix="/api/v1/departments", tags=["departamentos"])
 
 # Nombre del campo en la API -> columna del modelo
-API_FIELDS = {"codigo": "code", "nombre": "name", "sede": "site", "dias_aviso": "warn_days", "activo": "active"}
+API_FIELDS = {
+    "codigo": "code",
+    "nombre": "name",
+    "sede": "site",
+    "dias_aviso": "warn_days",
+    "activo": "active",
+    "tipo": "kind",
+}
+# Tablero donde salen sus planes (reglas-negocio §4.1); lo cambia el admin
+Kind = Literal["areas", "infraestructura"]
 
 
 class DepartmentOut(BaseModel):
@@ -21,10 +32,13 @@ class DepartmentOut(BaseModel):
     sede: str | None
     dias_aviso: int
     activo: bool
+    tipo: Kind
 
     @classmethod
     def of(cls, d: Department) -> "DepartmentOut":
-        return cls(id=d.id, codigo=d.code, nombre=d.name, sede=d.site, dias_aviso=d.warn_days, activo=d.active)
+        return cls(
+            id=d.id, codigo=d.code, nombre=d.name, sede=d.site, dias_aviso=d.warn_days, activo=d.active, tipo=d.kind
+        )
 
 
 class DepartmentIn(BaseModel):
@@ -32,6 +46,7 @@ class DepartmentIn(BaseModel):
     nombre: str = Field(min_length=1, max_length=120)
     sede: str | None = Field(None, max_length=120)
     dias_aviso: int = Field(DEFAULT_WARN_DAYS, ge=0, le=365)  # umbral "por vencer" (reglas-negocio §3)
+    tipo: Kind = "areas"
 
 
 class DepartmentPatch(BaseModel):
@@ -40,6 +55,7 @@ class DepartmentPatch(BaseModel):
     sede: str | None = Field(None, max_length=120)
     dias_aviso: int | None = Field(None, ge=0, le=365)
     activo: bool | None = None
+    tipo: Kind | None = None
 
 
 @router.get("")
@@ -51,7 +67,9 @@ def list_departments(user: User = Depends(current_user), db: Session = Depends(g
 def create_department(
     body: DepartmentIn, user: User = Depends(current_user), db: Session = Depends(get_db)
 ) -> DepartmentOut:
-    dept = service.create(db, user, code=body.codigo, name=body.nombre, site=body.sede, warn_days=body.dias_aviso)
+    dept = service.create(
+        db, user, code=body.codigo, name=body.nombre, site=body.sede, warn_days=body.dias_aviso, kind=body.tipo
+    )
     return DepartmentOut.of(dept)
 
 

@@ -1,13 +1,14 @@
 """Tableros (fase 8, reglas-negocio §4). Router delgado: visibilidad y agregados en app/services/dashboards.py."""
 
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import AfterValidator, BaseModel, StringConstraints
 from sqlalchemy.orm import Session
 
+from app.config import plant_end_of_day_utc
 from app.db import get_db
 from app.deps import current_user, plant_today_dep
 from app.domain import dashboard as dash
@@ -21,7 +22,9 @@ router = APIRouter(tags=["tableros"])
 
 PriorityQ = Literal["alta", "media", "baja"]
 ConditionQ = Literal["al_dia", "por_vencer", "vencida", "en_revision", "cumplida", "cumplida_tarde", "cancelada"]
-StatusQ = Literal["pendiente", "en_progreso", "en_revision", "completada", "cancelada"]
+# "en_proceso" = en progreso o en revisión (tarjeta "En proceso" del inicio; dash.STATUS_GROUPS)
+StatusQ = Literal["pendiente", "en_progreso", "en_revision", "completada", "cancelada", "en_proceso"]
+KindQ = Literal["areas", "infraestructura"]
 MAX_SCOPES = 200
 BAD_SCOPE = "Cada área debe ser el id del departamento o 'id:área'"
 
@@ -63,8 +66,15 @@ def filters_dep(
     )
 
 
+class CountdownPlanOut(BaseModel):
+    id: int
+    titulo: str
+
+
 class CountdownOut(BaseModel):
     fecha: date
+    fin: datetime  # 23:59:59 de `fecha` en la planta, en UTC: el navegador solo resta instantes (§4.1)
+    plan: CountdownPlanOut | None  # plan cuya fecha meta se muestra
     dias: int  # negativo = la fecha ya pasó
     urgente: bool  # faltan pocos (días <= días de aviso): la web lo destaca en rojo, con el número visible
     inicio: date | None  # inicio del plan (para "Día X de Y")
@@ -78,6 +88,8 @@ class CountdownOut(BaseModel):
             return None
         return cls(
             fecha=c.target,
+            fin=plant_end_of_day_utc(c.target),
+            plan=CountdownPlanOut(id=c.plan_id, titulo=c.plan_title or "") if c.plan_id is not None else None,
             dias=c.days,
             urgente=c.urgent,
             inicio=c.start,
@@ -117,6 +129,10 @@ class SummaryOut(BaseModel):
     por_finca: list[GroupOut]
     por_area: list[GroupOut]  # sin grupo "sin dato"; vacío si nadie usa el área
     serie_semanal: list[WeekOut]
+    # Estados agrupados (filtro `estado`): "en_proceso" = en progreso o en revisión. La web los usa tal cual (conteo
+    # del inicio y lista filtrada del plan): la regla vive solo en dash.STATUS_GROUPS.
+    grupos_estado: dict[str, list[str]]
+    en_proceso: int
 
     @classmethod
     def of(cls, s: dash.Summary) -> "SummaryOut":
@@ -136,6 +152,8 @@ class SummaryOut(BaseModel):
             por_finca=groups("farm"),
             por_area=groups("area"),
             serie_semanal=[WeekOut(semana=w.start, planeadas=w.planeadas, cumplidas=w.cumplidas) for w in s.weekly],
+            grupos_estado={k: list(v) for k, v in dash.STATUS_GROUPS.items()},
+            en_proceso=sum(s.by_status.get(st, 0) for st in dash.STATUS_GROUPS["en_proceso"]),
         )
 
 
@@ -210,6 +228,7 @@ class ScopeDashboardOut(BaseModel):
 @router.get("/api/v1/tablero")
 def scope_dashboard(
     departamento_id: int | None = None,
+    tipo: KindQ | None = None,  # tablero de áreas o de infraestructura (§4.1); sin él, todo lo visible
     areas: Annotated[list[ScopeToken], Query(max_length=MAX_SCOPES)] = [],  # noqa: B006 (FastAPI lo copia)
     filters: dash.Filters = Depends(filters_dep),
     user: User = Depends(current_user),
@@ -220,7 +239,7 @@ def scope_dashboard(
     departamentos). Con él: ese departamento. `areas` (repetible): "id" o "id:área"; unión, solo reduce."""
     if areas:
         filters = replace(filters, scopes=frozenset(cast(list[tuple[int, str | None]], areas)))
-    d = service.for_scope(db, user, department_id=departamento_id, today=today, filters=filters)
+    d = service.for_scope(db, user, department_id=departamento_id, today=today, filters=filters, kind=tipo)
     return ScopeDashboardOut(
         hoy_planta=today,
         alcance=d.scope,  # type: ignore[arg-type]

@@ -60,6 +60,11 @@ class Week:
     cumplidas: int | None  # acumuladas: completadas hasta el domingo; None en semanas futuras
 
 
+# Filtro de estado que agrupa varios: "en proceso" = en progreso o en revisión (acciones de antes de apagar las
+# evidencias). Tarjeta "En proceso" del inicio (rediseño, 2026-11-29).
+STATUS_GROUPS: dict[str, tuple[str, ...]] = {"en_proceso": (Status.EN_PROGRESO.value, Status.EN_REVISION.value)}
+
+
 @dataclass(frozen=True)
 class Countdown:
     target: date
@@ -69,6 +74,8 @@ class Countdown:
     day: int | None = None  # X: 0 antes del inicio; nunca más que Y
     total_days: int | None = None  # Y: del inicio a la meta, ambos días incluidos
     elapsed: float | None = None  # X / Y (0..1), redondeado a 2 decimales
+    plan_id: int | None = None  # plan cuya fecha meta se muestra (enlace a su tablero)
+    plan_title: str | None = None
 
 
 @dataclass(frozen=True)
@@ -101,7 +108,7 @@ class Filters:
             wanted = getattr(self, field)
             if wanted is not None and getattr(r, field) != wanted:
                 return False
-        if self.status is not None and r.status.value != self.status:
+        if self.status is not None and r.status.value not in STATUS_GROUPS.get(self.status, (self.status,)):
             return False
         if self.scopes is not None and not any(
             dept == r.department_id and (area is None or area == r.area) for dept, area in self.scopes
@@ -179,17 +186,26 @@ def weekly_series(rows: Sequence[Row], *, start: date, end: date, today: date) -
     return out
 
 
-def countdown(target: date | None, today: date, warn_days: int, *, start: date | None = None) -> Countdown | None:
+def countdown(
+    target: date | None,
+    today: date,
+    warn_days: int,
+    *,
+    start: date | None = None,
+    plan_id: int | None = None,
+    plan_title: str | None = None,
+) -> Countdown | None:
     """Días hasta la meta y, con `start` (inicio del plan), "Día X de Y": hoy es el día X contando el inicio como
     día 1; antes del inicio, 0; después de la meta, Y. Sin inicio, o con inicio posterior a la meta, sin día."""
     if target is None:
         return None
     days = (target - today).days
+    plan = {"plan_id": plan_id, "plan_title": plan_title}
     if start is None or start > target:
-        return Countdown(target, days, days <= warn_days)
+        return Countdown(target, days, days <= warn_days, **plan)
     total = (target - start).days + 1
     day = min(max((today - start).days + 1, 0), total)
-    return Countdown(target, days, days <= warn_days, start, day, total, round(day / total, 2))
+    return Countdown(target, days, days <= warn_days, start, day, total, round(day / total, 2), **plan)
 
 
 def plan_target(end_date: date | None, rows: Sequence[Row]) -> date | None:
