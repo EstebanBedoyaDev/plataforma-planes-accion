@@ -31,7 +31,7 @@ from app.services.indicators import dates_of
 MAX_LISTED = 50  # acciones del grupo elegido en el tablero de departamento o planta
 
 
-def _row(a: Action, warn_days: int, department_id: int | None = None) -> dash.Row:
+def row_of(a: Action, warn_days: int, department_id: int | None = None) -> dash.Row:
     return dash.Row(
         dates=dates_of(a),
         original_due_date=a.original_due_date,
@@ -71,7 +71,7 @@ class PlanDashboard:
 def for_plan(db: Session, actor: User, plan_id: int, *, today: date, filters: dash.Filters) -> PlanDashboard:
     plan = plans_svc.get(db, actor, plan_id)
     warn = plan.department.warn_days
-    rows = [_row(a, warn) for a in plan.actions]
+    rows = [row_of(a, warn) for a in plan.actions]
     target = dash.plan_target(plan.end_date, rows)
     shown = [r for r in rows if filters.match(r, today)]
     start, end = _series_bounds(rows, plan.start_date, target, today)
@@ -170,15 +170,12 @@ def visible_kinds(db: Session, actor: User) -> set[str]:
     return {d.kind for d in depts if p.can_view_department(a, d.id)}
 
 
-def for_scope(
-    db: Session,
-    actor: User,
-    *,
-    department_id: int | None,
-    today: date,
-    filters: dash.Filters,
-    kind: str | None = None,
-) -> ScopeDashboard:
+def scope_plans(
+    db: Session, actor: User, *, department_id: int | None, filters: dash.Filters, kind: str | None = None
+) -> tuple[Department | None, str, list[Department], set[int], list[Plan]]:
+    """Alcance de un tablero de departamento o planta: departamento pedido (o None), alcance, departamentos visibles,
+    ids de los elegidos por el filtro "Área" y planes **activos** de los visibles (con sus acciones). Lo comparten el
+    tablero y su evolución (§4.2)."""
     dept, scope, depts = _departments(db, actor, department_id, kind)
     by_id = {d.id: d for d in depts}
     if filters.scopes is not None and any(d not in by_id for d, _ in filters.scopes):
@@ -196,11 +193,25 @@ def for_scope(
         if by_id
         else []
     )
+    return dept, scope, depts, chosen, list(plans)
+
+
+def for_scope(
+    db: Session,
+    actor: User,
+    *,
+    department_id: int | None,
+    today: date,
+    filters: dash.Filters,
+    kind: str | None = None,
+) -> ScopeDashboard:
+    dept, scope, depts, chosen, plans = scope_plans(db, actor, department_id=department_id, filters=filters, kind=kind)
+    by_id = {d.id: d for d in depts}
     plan_rows: dict[int, list[tuple[Action, dash.Row]]] = {}
     plan_targets: dict[int, dash.Countdown | None] = {}
     for plan in plans:
         warn = by_id[plan.department_id].warn_days
-        pairs = [(a, _row(a, warn, plan.department_id)) for a in plan.actions]
+        pairs = [(a, row_of(a, warn, plan.department_id)) for a in plan.actions]
         plan_rows[plan.id] = pairs
         target = dash.plan_target(plan.end_date, [r for _, r in pairs])
         plan_targets[plan.id] = dash.countdown(

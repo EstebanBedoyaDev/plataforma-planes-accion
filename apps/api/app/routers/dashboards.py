@@ -16,6 +16,7 @@ from app.models import User
 from app.routers.actions import DepartmentRefOut, PersonOut
 from app.routers.indicators import IndicatorsOut
 from app.services import dashboards as service
+from app.services import progress_history as history
 from app.validation_errors import ReglaInvalida
 
 router = APIRouter(tags=["tableros"])
@@ -276,3 +277,75 @@ def scope_dashboard(
         ],
         acciones_total=d.actions_total,
     )
+
+
+# ---------- evolución del cumplimiento (§4.2) ----------
+
+
+class EvolutionPointOut(BaseModel):
+    fecha: date
+    dia_plan: int | None  # día N del plan (el inicio es el día 1); null antes del inicio
+    total: int  # sin canceladas, ese día
+    cumplimiento: float | None  # completadas / total (0..1)
+    avance_reportado: float | None  # promedio del % de avance (completadas = 100 %)
+    esperado: float | None  # promedio del avance esperado por fechas de ese día
+
+
+class EvolutionOut(BaseModel):
+    hoy_planta: date
+    inicio_plan: date | None
+    desde: date  # primer punto
+    completa: bool  # false: la historia de alguna acción empieza después de su creación (o aún no hay fotos)
+    filtros_ignorados: list[str]  # estado y condición no se aplican a la evolución
+    puntos: list[EvolutionPointOut]  # el último es hoy, calculado en vivo
+
+
+def _evolution_out(e, today: date, filters: dash.Filters) -> EvolutionOut:
+    return EvolutionOut(
+        hoy_planta=today,
+        inicio_plan=e.plan_start,
+        desde=e.points[0].day,
+        completa=e.complete,
+        filtros_ignorados=[n for n, v in (("estado", filters.status), ("condicion", filters.condition)) if v],
+        puntos=[
+            EvolutionPointOut(
+                fecha=p.day,
+                dia_plan=p.plan_day,
+                total=p.total,
+                cumplimiento=p.cumplimiento,
+                avance_reportado=p.avance_reportado,
+                esperado=p.esperado,
+            )
+            for p in e.points
+        ],
+    )
+
+
+@router.get("/api/v1/plans/{plan_id}/tablero/evolucion")
+def plan_evolution(
+    plan_id: int,
+    filters: dash.Filters = Depends(filters_dep),
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+    today: date = Depends(plant_today_dep),
+) -> EvolutionOut:
+    """Evolución diaria del plan con los filtros de datos del tablero (estado y condición no se aplican)."""
+    e = history.for_plan(db, user, plan_id, today=today, filters=filters)
+    return _evolution_out(e, today, filters)
+
+
+@router.get("/api/v1/tablero/evolucion")
+def scope_evolution(
+    departamento_id: int | None = None,
+    tipo: KindQ | None = None,
+    areas: Annotated[list[ScopeToken], Query(max_length=MAX_SCOPES)] = [],  # noqa: B006 (FastAPI lo copia)
+    filters: dash.Filters = Depends(filters_dep),
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+    today: date = Depends(plant_today_dep),
+) -> EvolutionOut:
+    """Evolución del tablero de departamento o planta: mismo alcance y filtros de datos que `GET /tablero`."""
+    if areas:
+        filters = replace(filters, scopes=frozenset(cast(list[tuple[int, str | None]], areas)))
+    e = history.for_scope(db, user, department_id=departamento_id, today=today, filters=filters, kind=tipo)
+    return _evolution_out(e, today, filters)

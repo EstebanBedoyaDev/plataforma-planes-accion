@@ -4,15 +4,18 @@ import { Alert, Loader, Stack, Text, Title } from '@mantine/core'
 import { useState } from 'react'
 
 import { type DashboardFilters, hasFilters, matchesFilters, usePlanDashboard } from '../dashboard'
+import { usePlanEvolution } from '../evolution'
 import { byUrgency } from '../labels'
 import type { Action, PlanDetail } from '../plans'
 import { ActionCard, ActionTable } from './ActionViews'
 import { ErrorAlert } from './ConflictDetails'
 import { DashboardView } from './Dashboard'
+import { ProgressEvolution } from './ProgressEvolution'
 
 export default function PlanDashboard({ plan, onOpen }: { plan: PlanDetail; onOpen: (a: Action) => void }) {
   const [filters, setFilters] = useState<DashboardFilters>({})
   const dash = usePlanDashboard(plan.id, filters)
+  const evolution = usePlanEvolution(plan.id, filters)
   if (dash.isPending) return <Loader aria-label="Cargando el tablero" />
   if (dash.isError) return <ErrorAlert error={dash.error} />
   const d = dash.data
@@ -27,6 +30,7 @@ export default function PlanDashboard({ plan, onOpen }: { plan: PlanDetail; onOp
       onFilters={setFilters}
       hoy={d.hoy_planta}
       kind={plan.departamento.tipo}
+      evolution={<ProgressEvolution query={evolution} />}
     >
       {!d.fecha_fin && (
         <Alert color="yellow" variant="light">

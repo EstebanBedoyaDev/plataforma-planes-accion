@@ -1,5 +1,8 @@
 """Job de avisos contra MySQL real: ejecuciones simultáneas no duplican avisos ni correos (reglas-negocio §5.4).
 
+También las fotos de la evolución (§4.2): `snapshot_runs.snapshot_for` único impide que dos ejecuciones escriban el
+mismo día.
+
 Dos capas: el cerrojo con nombre (`GET_LOCK`) deja pasar a una sola ejecución, y aun sin él (generación directa a la
 vez) el único de `notifications.dedupe_key` y de `alert_runs.generated_for` impide duplicados.
 """
@@ -17,15 +20,17 @@ from app.config import Settings, utcnow
 from app.domain.condition import Status
 from app.models import (
     Action,
+    ActionSnapshot,
     AlertRun,
     AuditLog,
     Department,
     Notification,
     Plan,
+    SnapshotRun,
     User,
     UserDepartment,
 )
-from app.services import alerts
+from app.services import alerts, progress_history
 
 pytestmark = pytest.mark.mysql
 
@@ -44,7 +49,18 @@ def factory(engine, alembic_cfg):
 
     def _clean():
         with factory() as s:
-            for model in (AuditLog, Notification, AlertRun, Action, Plan, UserDepartment, User, Department):
+            for model in (
+                AuditLog,
+                Notification,
+                AlertRun,
+                ActionSnapshot,
+                SnapshotRun,
+                Action,
+                Plan,
+                UserDepartment,
+                User,
+                Department,
+            ):
                 s.execute(delete(model))
             s.commit()
 
@@ -154,3 +170,32 @@ def test_concurrent_generation_without_lock_does_not_duplicate(factory):
     assert total == distinct and markers == 1
     assert sum(created) == total  # solo la ejecución que confirmó cuenta sus avisos (el resto: 0 o error)
     assert len(created) + len(errors) == THREADS  # un error (p. ej. interbloqueo de InnoDB) no deja nada escrito
+
+
+def test_concurrent_snapshots_without_lock_write_each_day_once(factory):
+    """Fotos tomadas a la vez sin el cerrojo: confirma una sola ejecución; las otras no dejan nada."""
+    barrier = threading.Barrier(THREADS)
+    rows: list[int] = []
+    errors: list[Exception] = []
+
+    def worker() -> None:
+        with factory() as s:
+            barrier.wait()
+            try:
+                rows.append(progress_history.take(s, today=TODAY, now=utcnow()).rows)
+            except Exception as e:  # p. ej. un interbloqueo de InnoDB: esa ejecución no deja nada
+                s.rollback()
+                errors.append(e)
+
+    threads = [threading.Thread(target=worker) for _ in range(THREADS)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert len(rows) + len(errors) == THREADS
+    assert sorted(rows) == [0] * (len(rows) - 1) + [16]
+    with factory() as s:
+        assert s.scalar(select(func.count()).select_from(ActionSnapshot)) == 16
+        assert s.scalar(select(func.count(SnapshotRun.id))) == 1
+        assert s.scalar(select(func.count(AuditLog.id)).where(AuditLog.entity == "snapshot_run")) == 1

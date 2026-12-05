@@ -283,6 +283,11 @@ sudo install -m 644 infra/logrotate.d/planes /etc/logrotate.d/planes
 
 El cron (en UTC, ver `infra/cron.d/planes`) deja sus salidas en `/var/log/planes/`:
 - `alertas.log`: solo conteos e ids. Un código 1 significa que Gmail detuvo el envío (contraseña o cuota).
+- El mismo job toma las **fotos diarias de la evolución del cumplimiento** (reglas-negocio §4.2): la línea «Fotos de
+  la evolución: N día(s), M fila(s)». La **primera** ejecución tras desplegar la versión con la migración
+  `d5b8f2a6c4e1` reconstruye los días anteriores desde `audit_log` (sin paso manual; `--simular` muestra cuántos días
+  y filas escribiría). Si algún plan no se pudo reconstruir, su id queda en `audit_log` (`snapshot_run`) y su
+  evolución empieza el día anterior a esa primera ejecución (normalmente, el del despliegue).
 - `respaldos.log`.
 
 ### 4.9 Paso 8 — Prueba de humo desde tu PC
