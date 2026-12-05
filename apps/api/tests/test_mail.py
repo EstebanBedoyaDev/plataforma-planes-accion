@@ -103,6 +103,17 @@ def test_days_and_dates_formats():
     assert "3 acción(es) a tu cargo" in text
 
 
+def test_rescheduled_in_bulk_shows_count_and_new_date_without_action_text():
+    line = _line(
+        kind=NoticeKind.FECHAS_CAMBIADAS, seq=None, due_date=date(2027, 1, 22), condition=None, days=None, count=4
+    )
+    text, html = _parts(render_digest(Digest(lines=[line]), sender=SENDER, to=TO))
+    assert "Fechas límite reprogramadas" in text and "Fechas límite reprogramadas" in html
+    assert "4 acción(es) a tu cargo · nueva fecha límite 22/01/2027" in text
+    assert "nueva fecha límite 22/01/2027" in html
+    assert "N.º" not in text
+
+
 def test_summaries_render_department_and_plant():
     dept = DepartmentSummary(
         department="RH",

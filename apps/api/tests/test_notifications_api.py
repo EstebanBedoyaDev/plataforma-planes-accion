@@ -1,6 +1,6 @@
 """Campana (reglas-negocio §5.5): solo los propios, marcar leídos, 401 sin sesión y texto solo si aún la ve."""
 
-from datetime import timedelta
+from datetime import date, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -125,6 +125,20 @@ def test_plan_activation_notice_links_to_plan(db, org, login_as):
         "asignadas_plan",
         f"/planes/{draft.id}",
         2,
+        None,
+    )
+
+
+def test_bulk_reschedule_notice_shows_count_and_new_date(db, org, login_as):
+    a1, a2 = _assign(db, org), _assign(db, org, text="Capacitar al personal")
+    actions_svc.reschedule(db, org["coord"], org["plan"].id, [a1.id, a2.id], date(2027, 1, 22), reason="Contratista")
+    items = login_as(org["resp"]).get(URL).json()["avisos"]
+    item = next(i for i in items if i["tipo"] == "fechas_cambiadas")
+    assert (item["enlace"], item["cantidad"], item["fecha_limite"], item["seq"], item["texto_accion"]) == (
+        f"/planes/{org['plan'].id}",
+        2,
+        "2027-01-22",
+        None,
         None,
     )
 

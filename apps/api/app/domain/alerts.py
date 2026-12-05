@@ -24,6 +24,7 @@ class NoticeKind(StrEnum):
     ASIGNADA = "asignada"
     ASIGNADAS_PLAN = "asignadas_plan"  # plan que pasa a activo: un aviso por responsable con sus acciones
     FECHA_CAMBIADA = "fecha_cambiada"
+    FECHAS_CAMBIADAS = "fechas_cambiadas"  # reprogramar en bloque: un aviso por responsable con sus acciones
     POR_REVISAR = "por_revisar"
     RECHAZADA = "rechazada"
     APROBADA = "aprobada"
@@ -52,7 +53,14 @@ SUMMARY_KINDS = frozenset({NoticeKind.RESUMEN_DEPARTAMENTO, NoticeKind.RESUMEN_P
 # 2026-11-28; `EVIDENCIAS_HABILITADAS`).
 REVIEW_KINDS = frozenset({NoticeKind.POR_REVISAR, NoticeKind.APROBADA, NoticeKind.RECHAZADA})
 # Avisos que solo valen mientras el destinatario siga siendo el responsable de una acción abierta de un plan activo.
-RESPONSIBLE_KINDS = DEADLINE_KINDS | {NoticeKind.ASIGNADA, NoticeKind.ASIGNADAS_PLAN, NoticeKind.FECHA_CAMBIADA}
+RESPONSIBLE_KINDS = DEADLINE_KINDS | {
+    NoticeKind.ASIGNADA,
+    NoticeKind.ASIGNADAS_PLAN,
+    NoticeKind.FECHA_CAMBIADA,
+    NoticeKind.FECHAS_CAMBIADAS,
+}
+# Avisos de un plan con varias acciones (`data.acciones`), sin `action_id`.
+PLAN_KINDS = frozenset({NoticeKind.ASIGNADAS_PLAN, NoticeKind.FECHAS_CAMBIADAS})
 
 # Aviso adicional antes del vencimiento: no cambia la condición (§3).
 EXTRA_WARNING_DAYS = 3

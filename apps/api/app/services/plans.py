@@ -39,6 +39,12 @@ def can_create_actions(actor: User, plan: Plan) -> bool:
     return plan.status != PlanStatus.CERRADO and p.can_create_action(actor_of(actor), plan.department_id)
 
 
+def can_reschedule(actor: User, plan: Plan) -> bool:
+    """«Reprogramar» en bloque (2026-12-05): quien edita acciones (`can_manage_plans`), si el plan no está cerrado.
+    Las acciones que entran las decide `can_edit_action` de cada una (no las propias)."""
+    return plan.status != PlanStatus.CERRADO and can_manage(actor)
+
+
 def responsible_required(actor: User, plan: Plan) -> bool:
     """Si al crear una acción en el plan el responsable es obligatorio para el actor
     (`must_assign_responsible_on_create`)."""

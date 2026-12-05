@@ -377,6 +377,39 @@ def test_assigned_discarded_after_reassignment(db, org):
     assert statuses == {org["resp"].id: "descartado", org["resp2"].id: "enviado"}
 
 
+def test_bulk_reschedule_sends_one_email_per_responsible(db, org, smtp):
+    a1 = _action(db, org, "resp", days=10)
+    a2 = _action(db, org, "resp", days=12)
+    a3 = _action(db, org, "resp2", days=10)
+    ids = [a1.id, a2.id, a3.id]
+    actions_svc.reschedule(db, org["coord"], org["plan"].id, ids, date(2027, 1, 22), reason=SECRET)
+    r = _run(db, generate=False)
+    assert r.sent == 2
+    assert {n.user_id: n.email_status for n in _notes(db, kind="fechas_cambiadas")} == {
+        org["resp"].id: "enviado",
+        org["resp2"].id: "enviado",
+    }
+    bodies = "\n".join(_bodies(smtp))
+    assert "2 acción(es) a tu cargo · nueva fecha límite 22/01/2027" in bodies
+    assert SECRET not in bodies  # el motivo nunca va en correos
+
+
+def test_bulk_reschedule_discarded_when_nothing_still_applies(db, org):
+    keep = _action(db, org, "resp", days=10)
+    moved_again = _action(db, org, "resp2", days=10)
+    done = _action(db, org, "resp2", days=10)
+    actions_svc.reschedule(
+        db, org["coord"], org["plan"].id, [keep.id, moved_again.id, done.id], date(2027, 1, 22), reason="Motivo"
+    )
+    # resp2: una se volvió a mover a mano y la otra se completó: su aviso ya no aplica.
+    actions_svc.update(db, org["coord"], moved_again.id, {"due_date": date(2027, 2, 5)}, reason="Otra fecha")
+    done.status = Status.COMPLETADA
+    db.commit()
+    _run(db, generate=False)
+    statuses = {n.user_id: n.email_status for n in _notes(db, kind="fechas_cambiadas")}
+    assert statuses == {org["resp"].id: "enviado", org["resp2"].id: "descartado"}
+
+
 # ---------- resúmenes semanales ----------
 
 
