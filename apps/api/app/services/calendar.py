@@ -1,7 +1,7 @@
 """Calendario de fechas límite (fase 6, docs/reglas-negocio.md §10). Solo lectura: no registra en audit_log.
 
 Una entrada por acción de planes **activos** de los departamentos que el actor ve (misma visibilidad que Planes:
-`can_view_department`; un admin sin membresía no ve nada). La condición se calcula con el `today` que entrega el
+`can_view_department`; el admin, como el Aprobador, ve todos). La condición se calcula con el `today` que entrega el
 router (`plant_today_dep`) y nunca se guarda.
 """
 

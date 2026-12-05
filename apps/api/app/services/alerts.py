@@ -256,6 +256,7 @@ def _summaries(db: Session, today: date, existing: set[str]) -> int:
             select(User)
             .where(
                 User.active.is_(True),
+                # Nunca el admin, aunque actúe como aprobador (cuenta de soporte, 2026-12-05)
                 User.global_role.in_([p.GlobalRole.COORDINADOR_PLANTA, p.GlobalRole.GERENCIA]),
             )
             .order_by(User.id)

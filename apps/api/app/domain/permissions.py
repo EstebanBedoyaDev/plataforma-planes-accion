@@ -1,18 +1,21 @@
 """Permisos por rol (docs/reglas-negocio.md §2.1 y §9). Puro, sin BD: el servicio arma el `Actor`.
 
-- Coordinador de planta (global; en la interfaz, "Aprobador"): ve todos los departamentos, gestiona planes y
-  acciones (salvo las propias), crea usuarios y asigna solo roles de departamento. Es el único que descarga el
-  archivo original del importador.
+- Aprobadores (`is_approver`): el coordinador de planta (global; en la interfaz, "Aprobador") y, desde la decisión
+  del cliente del 2026-12-05, el admin. Ven todos los departamentos, gestionan planes, importan, crean y editan
+  acciones (salvo las propias), marcan cumplidas, aprueban, rechazan, cancelan, reabren y reactivan (workflow.py),
+  descargan el archivo original y ven evidencias y la nota «Cómo se verificó».
+- Coordinador de planta: además crea usuarios y asigna solo roles de departamento, y puede ser responsable de
+  acciones en cualquier departamento.
 - Gerencia (global): consulta todos los departamentos.
-- Admin (global): gestiona departamentos y usuarios y asigna cualquier rol; ve los planes de un departamento
-  solo si tiene membresía en él (para soporte se le da "consulta", que queda en audit_log). No aprueba (ver
-  workflow.py) ni puede ser responsable de acciones.
+- Admin (global): todo lo de un aprobador y además gestiona departamentos y usuarios y asigna cualquier rol. Es la
+  cuenta de soporte: nunca es responsable de acciones (así no sube ni retira evidencias ni recibe avisos de
+  responsable) y los avisos de aprobadores y los resúmenes van solo a coordinadores de planta y gerencia.
 - Roles de departamento (jefe, responsable, consulta): ven su departamento. El jefe además crea acciones en los
   planes de su departamento (`can_create_action`), pero no las edita después; al crearla puede elegirse a sí mismo
   como responsable (`can_self_assign`).
 - Evidencias (§2.4): sube solo el responsable actual, con el plan activo y la acción pendiente o en progreso.
-  Descargan (y ven el nombre del archivo) los coordinadores de planta, el responsable actual, quien la subió y el
-  jefe del departamento, siempre que vean el departamento; el admin nunca. Los demás que ven el plan solo ven cuántas
+  Descargan (y ven el nombre del archivo) los aprobadores, gerencia, el responsable actual, quien la subió y el
+  jefe del departamento, siempre que vean el departamento. Los demás que ven el plan solo ven cuántas
   hay, su fecha y su estado. Retira una evidencia pendiente quien la subió, antes de enviarla a revisión.
 Un actor inactivo no tiene ningún permiso.
 """
@@ -52,7 +55,14 @@ COORDINATOR_ASSIGNABLE_DEPT_ROLES = frozenset({DeptRole.RESPONSABLE, DeptRole.JE
 
 
 def is_plant_coordinator(a: Actor) -> bool:
+    """Solo el rol `coordinador_planta`: gestión de usuarios limitada y responsable en cualquier departamento."""
     return a.active and a.global_role == GlobalRole.COORDINADOR_PLANTA
+
+
+def is_approver(a: Actor) -> bool:
+    """Quien actúa como Aprobador: el coordinador de planta y el admin (acceso total, decisión del cliente,
+    2026-12-05). Nunca sobre sus propias acciones (`actor_is_responsible`, workflow.py)."""
+    return a.active and a.global_role in (GlobalRole.COORDINADOR_PLANTA, GlobalRole.ADMIN)
 
 
 def _is_admin(a: Actor) -> bool:
@@ -60,8 +70,8 @@ def _is_admin(a: Actor) -> bool:
 
 
 def can_view_all_departments(a: Actor) -> bool:
-    """Lectura de todos los departamentos (y del total de planta en indicadores): coordinador de planta y gerencia."""
-    return a.active and a.global_role in (GlobalRole.COORDINADOR_PLANTA, GlobalRole.GERENCIA)
+    """Lectura de todos los departamentos (y del total de planta en indicadores): aprobadores y gerencia."""
+    return is_approver(a) or (a.active and a.global_role == GlobalRole.GERENCIA)
 
 
 def can_view_department(a: Actor, department_id: int) -> bool:
@@ -76,16 +86,15 @@ def can_view_any_department(a: Actor) -> bool:
 
 
 def can_manage_plans(a: Actor) -> bool:
-    """Crear y editar planes, editar acciones e importar: solo el coordinador de planta (decidido, §2.1)."""
-    return is_plant_coordinator(a)
+    """Crear y editar planes, editar acciones e importar: los aprobadores (§2.1; el admin desde 2026-12-05)."""
+    return is_approver(a)
 
 
 def can_create_action(a: Actor, department_id: int) -> bool:
-    """Crear acciones en un plan del departamento: el coordinador de planta (en cualquiera) o el jefe de ese
-    departamento. El admin nunca, aunque tenga membresía de jefe (puede darse cualquier membresía)."""
-    if not a.active or a.global_role == GlobalRole.ADMIN:
+    """Crear acciones en un plan del departamento: un aprobador (en cualquiera) o el jefe de ese departamento."""
+    if not a.active:
         return False
-    return is_plant_coordinator(a) or a.memberships.get(department_id) == DeptRole.JEFE
+    return is_approver(a) or a.memberships.get(department_id) == DeptRole.JEFE
 
 
 def can_self_assign(a: Actor, department_id: int) -> bool:
@@ -98,7 +107,7 @@ def can_self_assign(a: Actor, department_id: int) -> bool:
 
 
 def can_download_original_file(a: Actor) -> bool:
-    return is_plant_coordinator(a)
+    return is_approver(a)
 
 
 def can_manage_departments(a: Actor) -> bool:
@@ -152,7 +161,7 @@ def can_assign_dept_role(a: Actor, role: DeptRole) -> bool:
 def can_be_responsible(candidate: Actor, department_id: int) -> bool:
     """Ser responsable no es un rol: miembro activo del departamento (cualquier rol) o coordinador de planta.
 
-    El admin nunca, aunque tenga membresía: la de soporte es solo de consulta.
+    El admin nunca, aunque tenga membresía (cualquier rol) y aunque actúe como Aprobador: es la cuenta de soporte.
     """
     if candidate.global_role == GlobalRole.ADMIN:
         return False
@@ -160,13 +169,13 @@ def can_be_responsible(candidate: Actor, department_id: int) -> bool:
 
 
 def can_edit_action(a: Actor, *, actor_is_responsible: bool) -> bool:
-    """Editar campos y reasignar. Las acciones propias del coordinador de planta las gestiona otro coordinador."""
+    """Editar campos y reasignar: un aprobador. Las propias de un coordinador de planta las gestiona otro aprobador."""
     return can_manage_plans(a) and not actor_is_responsible
 
 
 def must_assign_responsible_on_create(a: Actor) -> bool:
     """El responsable es obligatorio al crear para quien no podrá editar la acción después (el jefe): si no, la
-    acción quedaría sin responsable hasta que un coordinador de planta la asigne. Para este es opcional (§2.1)."""
+    acción quedaría sin responsable hasta que un aprobador la asigne. Para los aprobadores es opcional (§2.1)."""
     return not can_edit_action(a, actor_is_responsible=False)
 
 
@@ -194,14 +203,14 @@ def can_upload_evidence(
 
 
 def can_download_evidence(a: Actor, *, department_id: int, actor_is_responsible: bool, actor_is_uploader: bool) -> bool:
-    """Descargar el archivo y ver su nombre: coordinador de planta, gerencia (decisión del cliente, 2026-11-16),
-    responsable actual, quien la subió o jefe del departamento, y siempre que vea el departamento (quien perdió la
-    membresía ya no). El admin nunca, aunque haya sido responsable o la haya subido. Consulta y otros miembros no
-    (mínimo necesario: salud, maternidad)."""
-    if a.global_role == GlobalRole.ADMIN or not can_view_department(a, department_id):
+    """Descargar el archivo y ver su nombre: aprobadores (también el admin desde 2026-12-05), gerencia (decisión del
+    cliente, 2026-11-16), responsable actual, quien la subió o jefe del departamento, y siempre que vea el
+    departamento (quien perdió la membresía ya no). Consulta y otros miembros no (mínimo necesario: salud,
+    maternidad)."""
+    if not can_view_department(a, department_id):
         return False
     return (
-        is_plant_coordinator(a)
+        is_approver(a)
         or a.global_role == GlobalRole.GERENCIA
         or actor_is_responsible
         or actor_is_uploader
@@ -210,8 +219,8 @@ def can_download_evidence(a: Actor, *, department_id: int, actor_is_responsible:
 
 
 def can_view_completion_note(a: Actor, *, department_id: int, actor_is_responsible: bool) -> bool:
-    """La nota "Cómo se verificó" (decisión del cliente, 2026-11-28) se ve como las evidencias (§2.4): coordinador de
-    planta, gerencia, responsable actual y jefe del departamento, si ven el departamento; nunca el admin. Puede colarse
+    """La nota "Cómo se verificó" (decisión del cliente, 2026-11-28) se ve como las evidencias (§2.4): aprobadores,
+    gerencia, responsable actual y jefe del departamento, si ven el departamento. Puede colarse
     un dato personal pese al aviso del formulario: mínimo necesario."""
     return can_download_evidence(
         a, department_id=department_id, actor_is_responsible=actor_is_responsible, actor_is_uploader=False

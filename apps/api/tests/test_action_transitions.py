@@ -143,8 +143,8 @@ def test_optional_comment_on_approval_is_saved(db, org):
     assert (log.diff["comentario"], log.diff["comment_id"]) == ("Buen trabajo", c.id)
 
 
-@pytest.mark.parametrize("who", ["admin", "admin_sso", "gerencia", "jefe", "resp2"])
-def test_only_plant_coordinator_approves(db, org, who):
+@pytest.mark.parametrize("who", ["gerencia", "jefe", "resp2"])
+def test_only_approvers_approve(db, org, who):
     a, ev = _in_review(db, org)
     with pytest.raises((Forbidden, NotFound)):
         _go(db, org, who, a, Status.COMPLETADA)
@@ -153,10 +153,20 @@ def test_only_plant_coordinator_approves(db, org, who):
     assert _evidence(db, ev.id).review_status == "pendiente"
 
 
-def test_admin_with_membership_gets_403(db, org):
+@pytest.mark.parametrize("who", ["admin", "admin_sso"])
+def test_admin_approves_like_an_approver_with_or_without_membership(db, org, who):
+    """Acceso total (decisión del cliente, 2026-12-05)."""
+    a, ev = _in_review(db, org)
+    _go(db, org, who, a, Status.COMPLETADA)
+    assert a.status == Status.COMPLETADA
+    assert _evidence(db, ev.id).review_status == "aprobada"
+
+
+def test_admin_who_uploaded_evidence_does_not_review(db, org):
     a, _ = _in_review(db, org)
-    with pytest.raises(Forbidden, match="Solo un aprobador"):
-        _go(db, org, "admin_sso", a, Status.COMPLETADA)
+    f.evidence(db, a, org["admin"], review_status="rechazada")  # p. ej. de antes, cuando el admin pudo subir
+    with pytest.raises(Forbidden, match="subió evidencia"):
+        _go(db, org, "admin", a, Status.COMPLETADA)
 
 
 def test_coordinator_does_not_approve_own_action(db, org):
@@ -279,7 +289,7 @@ def test_responsible_does_not_reopen_or_cancel_own(db, org):
         _go(db, org, "resp", b, Status.CANCELADA, comment="Ya no aplica")
 
 
-@pytest.mark.parametrize("who", ["jefe", "gerencia", "admin_sso", "resp2"])
+@pytest.mark.parametrize("who", ["jefe", "gerencia", "resp2"])
 @pytest.mark.parametrize(
     ("status", "target"),
     [
@@ -288,12 +298,12 @@ def test_responsible_does_not_reopen_or_cancel_own(db, org):
         (Status.COMPLETADA, Status.EN_PROGRESO),
     ],
 )
-def test_only_plant_coordinator_cancels_reopens_reactivates(db, org, who, status, target):
+def test_only_approvers_cancel_reopen_reactivate(db, org, who, status, target):
     a = _action(db, org, status)
     with pytest.raises(Forbidden):
         _go(db, org, who, a, target, comment="Motivo")
-    with pytest.raises(NotFound):
-        _go(db, org, "admin", a, target, comment="Motivo")
+    _go(db, org, "admin", a, target, comment="Motivo")  # el admin, como un aprobador (2026-12-05)
+    assert a.status == target
 
 
 @pytest.mark.parametrize(
@@ -365,9 +375,8 @@ def test_plan_not_active_is_conflict(db, org, plan_status):
 
 def test_not_visible_is_not_found(db, org):
     a = _action(db, org)
-    for who in ("resp_rh", "admin"):
-        with pytest.raises(NotFound):
-            _go(db, org, who, a, Status.EN_PROGRESO)
+    with pytest.raises(NotFound):
+        _go(db, org, "resp_rh", a, Status.EN_PROGRESO)
     with pytest.raises(NotFound):
         svc.transition(db, org["coord"], 999_999, Status.EN_PROGRESO, comment=None, today=AS_OF)
 
@@ -417,11 +426,11 @@ def test_api_errors(db, org, login_as):
     assert login_as(org["resp_rh"]).post(_url(a), json={"destino": "en_progreso"}).status_code == 404
 
 
-def test_api_admin_cannot_approve(db, org, login_as):
+def test_api_admin_approves(db, org, login_as):
     a, _ = _in_review(db, org)
-    r = login_as(org["admin_sso"]).post(_url(a), json={"destino": "completada"})
-    assert r.status_code == 403
-    assert login_as(org["admin"]).post(_url(a), json={"destino": "completada"}).status_code == 404
+    r = login_as(org["admin"]).post(_url(a), json={"destino": "completada"})
+    assert r.status_code == 200, r.text
+    assert r.json()["estado"] == "completada"
 
 
 # ---------- cancelar con evidencia pendiente y responsable al reactivar ----------

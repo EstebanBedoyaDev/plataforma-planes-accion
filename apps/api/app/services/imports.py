@@ -1,7 +1,7 @@
 """Importador de Excel (docs/reglas-negocio.md §9): vista previa → confirmación humana → commit transaccional.
 
-- Solo el coordinador de planta importa (`can_manage_plans`). "Hoy" lo pasa el router (`plant_today_dep`): la API no
-  acepta otra fecha de corte; `as_of` queda para el CLI (`make import-check`).
+- Solo los aprobadores importan (`can_manage_plans`: coordinador de planta o admin). "Hoy" lo pasa el router
+  (`plant_today_dep`): la API no acepta otra fecha de corte; `as_of` queda para el CLI (`make import-check`).
 - Vista previa: departamento de destino elegido (existente y activo); el deducido del archivo es solo una sugerencia.
   Crea un `ImportBatch` en `preview` cuyo `report` guarda resumen, advertencias y nº de las filas omitidas: nunca
   filas ni nombres. Alias del departamento elegido; uno cuyo usuario ya no puede ser responsable, o que es el propio
@@ -16,7 +16,7 @@
   "hoy" de la planta del momento de confirmar). Nº de las acciones con `assign_sequence`.
 - Archivo original (fase 5): la vista previa valida su tipo con el detector común (.xlsx/.xlsm, `IMPORT_KINDS`) sin
   guardarlo; la confirmación lo guarda en el almacenamiento al empezar, antes de tomar ningún cerrojo (E/S de
-  disco), y lo borra si la transacción no llega al commit (archivo -> BD). Lo descargan solo los coordinadores de planta
+  disco), y lo borra si la transacción no llega al commit (archivo -> BD). Lo descargan solo los aprobadores
   (`can_download_original_file`), con audit_log de cada descarga; nunca el nombre en el diff.
 
 Orden de bloqueos: lote -> candidatos a responsable (usuario -> membresías, como users.py y actions.py) ->

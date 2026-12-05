@@ -122,8 +122,9 @@ def test_note_max_500(db, org, login_as):
     assert _done(coord, a, nota="x" * 500).status_code == 200
 
 
-@pytest.mark.parametrize(("who", "code"), [("jefe", 403), ("resp", 403), ("gerencia", 403), ("admin_sso", 403)])
-def test_only_a_coordinator_marks_done(db, org, login_as, who, code):
+@pytest.mark.parametrize(("who", "code"), [("jefe", 403), ("resp", 403), ("gerencia", 403), ("admin_sso", 200)])
+def test_only_an_approver_marks_done(db, org, login_as, who, code):
+    """El admin marca cumplida como un Aprobador (decisión del cliente, 2026-12-05)."""
     a = _action(db, org)
     assert _done(login_as(org[who]), a).status_code == code
 
@@ -229,7 +230,7 @@ def test_progress_up_to_99_and_100_only_by_marking_done(db, org, login_as):
 
 @pytest.mark.parametrize(
     ("who", "sees"),
-    [("coord2", True), ("gerencia", True), ("jefe", True), ("resp", True), ("consulta", False), ("admin_sso", False)],
+    [("coord2", True), ("gerencia", True), ("jefe", True), ("resp", True), ("consulta", False), ("admin_sso", True)],
 )
 def test_note_visibility(db, org, login_as, who, sees):
     a = _action(db, org)

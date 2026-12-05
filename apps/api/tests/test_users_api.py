@@ -155,14 +155,14 @@ def test_duplicate_email_is_409(db, org, login_as):
 # ---------- permisos expuestos para la UI ----------
 
 PERMISOS = {
-    "admin": {
-        "ver_planes": False,
-        "gestionar_planes": False,
+    "admin": {  # lo del Aprobador más departamentos y usuarios (2026-12-05)
+        "ver_planes": True,
+        "gestionar_planes": True,
         "gestionar_departamentos": True,
         "gestionar_usuarios": True,
         "roles_globales_asignables": ["admin", "coordinador_planta", "gerencia", "usuario"],
         "roles_departamento_asignables": ["jefe", "responsable", "consulta"],
-        "ver_tablero_areas": False,
+        "ver_tablero_areas": True,
         "ver_tablero_infraestructura": False,
     },
     "coord": {

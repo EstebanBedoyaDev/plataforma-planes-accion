@@ -73,7 +73,7 @@ def test_seq_continues_after_existing_actions(db, org):
     assert _create(db, org).seq == existing + 1
 
 
-@pytest.mark.parametrize("who", ["admin_sso", "admin_jefe", "gerencia", "resp", "consulta"])
+@pytest.mark.parametrize("who", ["gerencia", "resp", "consulta"])
 def test_visible_plan_without_create_permission_is_403(db, org, who):
     """Ven el plan pero no crean acciones: solo el aprobador y el jefe del departamento (§2.1)."""
     with pytest.raises(Forbidden):
@@ -81,11 +81,31 @@ def test_visible_plan_without_create_permission_is_403(db, org, who):
     assert db.scalars(select(Action)).all() == []
 
 
-@pytest.mark.parametrize("who", ["admin", "jefe_rh", "resp_rh", "jefe_inactivo"])
+@pytest.mark.parametrize("who", ["jefe_rh", "resp_rh", "jefe_inactivo"])
 def test_plan_not_visible_is_404(db, org, who):
     with pytest.raises(NotFound):
         _create(db, org, who=who)
     assert db.scalars(select(Action)).all() == []
+
+
+@pytest.mark.parametrize("who", ["admin", "admin_sso", "admin_jefe"])
+def test_admin_creates_edits_and_reschedules_like_an_approver(db, org, who):
+    """Acceso total (decisión del cliente, 2026-12-05), con o sin membresías; nunca se asigna a sí mismo."""
+    a = _create(db, org, who=who, responsible_id=org["resp"].id)
+    svc.update(db, org[who], a.id, {"priority": "alta"})
+    svc.update(db, org[who], a.id, {"due_date": date(2027, 1, 15)}, reason="Prórroga")
+    svc.update_progress(db, org[who], a.id, 40)
+    svc.reschedule(db, org[who], org["plan"].id, [a.id], date(2027, 1, 22), reason="Contratista")
+    db.expire_all()
+    a = db.get(Action, a.id)
+    assert (a.priority, a.progress_pct, a.due_date, a.original_due_date) == (
+        "alta",
+        40,
+        date(2027, 1, 22),
+        date(2026, 12, 15),
+    )
+    with pytest.raises((Forbidden, Invalid)):
+        svc.update(db, org[who], a.id, {"responsible_id": org[who].id})  # el admin nunca es responsable
 
 
 def test_permission_is_checked_before_validation(db, org):
@@ -305,8 +325,8 @@ def test_edit_fields_with_diff(db, org):
     }
 
 
-@pytest.mark.parametrize("who", ["admin", "admin_sso", "gerencia", "jefe", "resp"])
-def test_only_plant_coordinator_edits(db, org, who):
+@pytest.mark.parametrize("who", ["gerencia", "jefe", "resp"])
+def test_only_approvers_edit(db, org, who):
     a = _create(db, org, responsible_id=org["resp"].id)
     with pytest.raises(Forbidden):
         svc.update(db, org[who], a.id, {"priority": "alta"})
@@ -353,7 +373,7 @@ def test_coordinator_updates_progress_of_own_action(db, org):
     svc.update_progress(db, org["coord"], a.id, 10)
 
 
-@pytest.mark.parametrize("who", ["resp2", "jefe", "gerencia", "admin_sso"])
+@pytest.mark.parametrize("who", ["resp2", "jefe", "gerencia"])
 def test_others_cannot_update_progress(db, org, who):
     a = _create(db, org, responsible_id=org["resp"].id)
     with pytest.raises(Forbidden):

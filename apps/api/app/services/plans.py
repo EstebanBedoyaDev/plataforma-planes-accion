@@ -1,5 +1,5 @@
-"""Planes (docs/reglas-negocio.md §2): solo el coordinador de planta los crea y edita; cada cambio deja diff en
-audit_log. Los planes no se borran.
+"""Planes (docs/reglas-negocio.md §2): solo los aprobadores (coordinador de planta o admin) los crean y editan;
+cada cambio deja diff en audit_log. Los planes no se borran.
 
 - Estados: borrador -> activo -> cerrado, y cerrado -> activo con motivo (app/domain/plans.py).
 - Cerrar exige que todas las acciones estén completadas o canceladas (409 con la lista).

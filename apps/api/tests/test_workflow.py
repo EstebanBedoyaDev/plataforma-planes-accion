@@ -1,12 +1,12 @@
 import pytest
 
 from app.domain.condition import Status as S
-from app.domain.workflow import PLANT_COORDINATOR_ONLY, TransitionError, check_transition
+from app.domain.workflow import APPROVER_ONLY, TransitionError, check_transition
 
 
 def ok(cur, tgt, **kw):
     params = {
-        "is_plant_coordinator": False,
+        "is_approver": False,
         "has_pending_evidence": False,
         "comment": None,
         "actor_is_responsible": False,
@@ -29,7 +29,7 @@ MARK_DONE = [(S.PENDIENTE, S.COMPLETADA), (S.EN_PROGRESO, S.COMPLETADA)]
 
 
 def test_reserved_set_is_exactly_the_nine_coordinator_transitions():
-    assert set(RESERVED) | set(MARK_DONE) == PLANT_COORDINATOR_ONLY
+    assert set(RESERVED) | set(MARK_DONE) == APPROVER_ONLY
 
 
 def test_responsible_happy_path():
@@ -50,7 +50,7 @@ def test_cannot_submit_without_evidence():
 def test_only_plant_coordinator_does_reserved_transitions(cur, tgt):
     with pytest.raises(TransitionError, match="Solo un aprobador"):
         ok(cur, tgt, comment="motivo")
-    ok(cur, tgt, is_plant_coordinator=True, comment="motivo")
+    ok(cur, tgt, is_approver=True, comment="motivo")
 
 
 @pytest.mark.parametrize(("cur", "tgt"), RESERVED)
@@ -63,18 +63,18 @@ def test_role_error_does_not_mention_admin(cur, tgt):
 @pytest.mark.parametrize(("cur", "tgt"), RESERVED)
 def test_nobody_manages_own_action(cur, tgt):
     with pytest.raises(TransitionError, match="propia"):
-        ok(cur, tgt, is_plant_coordinator=True, actor_is_responsible=True, comment="motivo")
+        ok(cur, tgt, is_approver=True, actor_is_responsible=True, comment="motivo")
 
 
 @pytest.mark.parametrize(("cur", "tgt"), [APPROVE, REJECT])
 def test_evidence_uploader_cannot_approve_or_reject(cur, tgt):
     with pytest.raises(TransitionError, match="subió evidencia"):
-        ok(cur, tgt, is_plant_coordinator=True, actor_uploaded_any_evidence=True, comment="motivo")
+        ok(cur, tgt, is_approver=True, actor_uploaded_any_evidence=True, comment="motivo")
 
 
 @pytest.mark.parametrize(("cur", "tgt"), [REOPEN, REACTIVATE, *CANCELS])
 def test_evidence_uploader_can_still_cancel_reopen_reactivate(cur, tgt):
-    ok(cur, tgt, is_plant_coordinator=True, actor_uploaded_any_evidence=True, comment="motivo")
+    ok(cur, tgt, is_approver=True, actor_uploaded_any_evidence=True, comment="motivo")
 
 
 @pytest.mark.parametrize(("cur", "tgt"), CANCELS)
@@ -84,7 +84,7 @@ def test_evidence_uploader_cannot_cancel_with_pending_evidence(cur, tgt):
         ok(
             cur,
             tgt,
-            is_plant_coordinator=True,
+            is_approver=True,
             actor_uploaded_any_evidence=True,
             has_pending_evidence=True,
             comment="m",
@@ -94,30 +94,30 @@ def test_evidence_uploader_cannot_cancel_with_pending_evidence(cur, tgt):
 def test_rejection_requires_comment():
     for blank in (None, "", "   "):
         with pytest.raises(TransitionError, match="comentario"):
-            ok(*REJECT, is_plant_coordinator=True, comment=blank)
-    ok(*REJECT, is_plant_coordinator=True, comment="Falta la lista de asistencia")
+            ok(*REJECT, is_approver=True, comment=blank)
+    ok(*REJECT, is_approver=True, comment="Falta la lista de asistencia")
 
 
 @pytest.mark.parametrize(("cur", "tgt"), [REOPEN, REACTIVATE, *CANCELS])
 def test_reopen_cancel_reactivate_require_comment(cur, tgt):
     with pytest.raises(TransitionError, match="comentario"):
-        ok(cur, tgt, is_plant_coordinator=True, comment="   ")
+        ok(cur, tgt, is_approver=True, comment="   ")
 
 
 def test_approval_does_not_require_comment():
-    ok(*APPROVE, is_plant_coordinator=True)
+    ok(*APPROVE, is_approver=True)
 
 
 @pytest.mark.parametrize(("cur", "tgt"), MARK_DONE)
 def test_with_evidences_on_cannot_jump_to_completed(cur, tgt):
     with pytest.raises(TransitionError, match="aprobar su evidencia"):
-        ok(cur, tgt, is_plant_coordinator=True)
+        ok(cur, tgt, is_approver=True)
 
 
 @pytest.mark.parametrize("missing", ["actor_is_responsible", "actor_uploaded_any_evidence"])
 def test_actor_flags_are_mandatory(missing):
     params = {
-        "is_plant_coordinator": True,
+        "is_approver": True,
         "has_pending_evidence": True,
         "comment": None,
         "actor_is_responsible": False,

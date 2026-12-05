@@ -107,8 +107,8 @@ def test_xlsm_original_is_kept_as_xlsm(db, org, coord):
     assert db.get(ImportBatch, lote).mime_type == "application/vnd.ms-excel.sheet.macroEnabled.12"
 
 
-@pytest.mark.parametrize("who", ["coord", "coord2"])
-def test_plant_coordinators_download_the_original(db, org, coord, login_as, who):
+@pytest.mark.parametrize("who", ["coord", "coord2", "admin"])  # el admin, como un aprobador (2026-12-05)
+def test_approvers_download_the_original(db, org, coord, login_as, who):
     data = historic_xlsx(ROWS, department="SSO")
     lote, plan_id = _import(coord, org, data)
     client = login_as(org[who])
@@ -124,7 +124,7 @@ def test_plant_coordinators_download_the_original(db, org, coord, login_as, who)
     assert [(x.entity_id, x.user_id, x.diff) for x in rows] == [(lote, org[who].id, {"plan_id": plan_id})]
 
 
-@pytest.mark.parametrize(("who", "code"), [("admin", 403), ("gerencia", 403), ("jefe", 403), ("resp", 403)])
+@pytest.mark.parametrize(("who", "code"), [("gerencia", 403), ("jefe", 403), ("resp", 403)])
 def test_nobody_else_downloads_the_original(db, org, coord, login_as, who, code):
     _, plan_id = _import(coord, org)
     client = login_as(org[who])

@@ -434,6 +434,16 @@ def test_weekly_summaries_on_monday(db, org, smtp):
     assert "Departamento RH" in plant_text and "Departamento SSO" in plant_text and "Total de planta" in plant_text
 
 
+def test_admin_gets_no_summary_even_with_a_jefe_membership(db, org, smtp):
+    """El admin actúa como Aprobador (2026-12-05) pero es la cuenta de soporte: ni resumen de planta ni de jefe."""
+    admin = f.user(db, "admin")
+    admin_jefe = f.user(db, "admin", {org["sso"]: "jefe"})
+    _action(db, org, days=-3, today=MONDAY)
+    _run(db, today=MONDAY)
+    assert not {n.user_id for n in _notes(db)} & {admin.id, admin_jefe.id}
+    assert not {m["To"] for m in smtp.messages} & {admin.email, admin_jefe.email}
+
+
 def test_summaries_only_once_per_week_and_after_a_missed_monday(db, org):
     _action(db, org, days=40)
     _run(db)  # domingo: el sábado ya se generó la semana W41 → sin resúmenes

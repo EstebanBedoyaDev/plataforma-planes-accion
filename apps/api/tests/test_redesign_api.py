@@ -108,7 +108,7 @@ def test_me_reports_visible_dashboards(db, org, login_as):
     assert boards("gerencia") == (True, True)
     assert boards("jefe_rh") == (True, False)
     assert boards("jefe_inf") == (False, True)
-    assert boards("admin") == (False, False)  # sin membresías no ve planes
+    assert boards("admin") == (True, True)  # acceso total, como el Aprobador (2026-12-05)
 
 
 # ---------- "en proceso" ----------
