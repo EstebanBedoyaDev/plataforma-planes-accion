@@ -183,13 +183,23 @@ def test_empty_or_repeated_list_is_invalid(db, org, ids):
         svc.reschedule(db, org["coord"], org["plan"].id, [a.id, a.id] if ids == "dup" else ids, NEW, reason=REASON)
 
 
-@pytest.mark.parametrize("who", ["admin", "gerencia", "jefe", "consulta", "resp"])
+@pytest.mark.parametrize("who", ["gerencia", "jefe", "consulta", "resp"])
 def test_only_who_edits_actions_can_reschedule(db, org, who):
-    """PR 1: solo el coordinador de planta (`can_manage_plans`). El admin se suma con la decisión del 2026-12-05
-    (punto 1), en el PR siguiente."""
+    """Solo los aprobadores (`can_manage_plans`): coordinador de planta y admin."""
     [a] = _actions(db, org, ("resp2", Status.PENDIENTE))
     with pytest.raises(Forbidden):
         svc.reschedule(db, org[who], org["plan"].id, [a.id], NEW, reason=REASON)
+
+
+def test_admin_reschedules_like_an_approver_and_is_never_notified(db, org):
+    """Decisión del cliente, 2026-12-05 (punto 1): el admin reprograma; los avisos van a los responsables."""
+    a, b = _actions(db, org, ("resp", Status.PENDIENTE), ("resp2", Status.EN_PROGRESO))
+    result = svc.reschedule(db, org["admin"], org["plan"].id, [a.id, b.id], NEW, reason=REASON)
+    assert (result.changed, result.unchanged) == (2, 0)
+    assert {log.user_id for log in _audit(db, "action", "update")} == {org["admin"].id}
+    [plan_log] = _audit(db, "plan", "reschedule_actions")
+    assert plan_log.user_id == org["admin"].id and plan_log.diff["motivo"] == REASON
+    assert {n.user_id for n in _notes(db)} == {org["resp"].id, org["resp2"].id}
 
 
 def test_missing_plan_is_404(db, org):
@@ -276,7 +286,7 @@ def test_api_conflict_lists_the_closed_actions(db, org, login_as):
     assert [x["seq"] for x in r.json()["acciones"]] == [done.seq]
 
 
-@pytest.mark.parametrize(("who", "status"), [("gerencia", 403), ("jefe", 403), ("resp", 403), ("admin", 403)])
+@pytest.mark.parametrize(("who", "status"), [("gerencia", 403), ("jefe", 403), ("resp", 403)])
 def test_api_others_cannot_reschedule(db, org, login_as, who, status):
     [a] = _actions(db, org, ("resp2", Status.PENDIENTE))
     r = _post(login_as(org[who]), org["plan"].id, acciones=[a.id], fecha_limite="2027-01-22", motivo=REASON)
@@ -289,6 +299,8 @@ def test_api_others_cannot_reschedule(db, org, login_as, who, status):
         ("coord", "activo", True),
         ("coord", "borrador", True),
         ("coord", "cerrado", False),
+        ("admin", "activo", True),
+        ("admin", "cerrado", False),
         ("gerencia", "activo", False),
         ("jefe", "activo", False),
         ("resp", "activo", False),

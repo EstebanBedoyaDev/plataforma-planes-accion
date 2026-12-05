@@ -1,7 +1,7 @@
 """Departamentos: el admin los crea, edita y desactiva; cada cambio deja diff en audit_log.
 
-Listado: el admin ve el catálogo completo (incluidos inactivos) porque lo gestiona y asigna membresías; ver el
-catálogo no le da acceso a planes ni acciones. Los demás ven los departamentos activos que `can_view_department`
+Listado: el admin ve el catálogo completo (incluidos inactivos) porque lo gestiona y asigna membresías (sus planes
+los ve como Aprobador, `can_view_all_departments`). Los demás ven los departamentos activos que `can_view_department`
 les permite.
 
 Guarda: no se desactiva un departamento con planes en borrador o activos, ni con acciones abiertas (409 con la

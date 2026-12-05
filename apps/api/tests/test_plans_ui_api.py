@@ -61,7 +61,7 @@ def _targets(a: dict) -> list[str]:
         ("resp2", [], False, False),
         ("jefe", [], False, False),
         ("gerencia", [], False, False),
-        ("admin_sso", [], False, False),
+        ("admin_sso", ["cancelada"], True, True),  # como un aprobador (2026-12-05)
     ],
 )
 def test_pending_action_flags_by_actor(db, org, login_as, who, targets, editable, avance):
@@ -203,7 +203,13 @@ def test_no_reopen_offered_in_inactive_department(db, org, login_as):
     assert _plan_out(login_as(org["coord"]), plan.id)["transiciones_disponibles"] == []
 
 
-@pytest.mark.parametrize("who", ["gerencia", "resp", "admin_sso", "admin_jefe"])
+@pytest.mark.parametrize("who", ["admin_sso", "admin_jefe"])
+def test_admin_manages_the_plan_like_an_approver(db, org, login_as, who):
+    got = _plan_out(login_as(org[who]), org["plan"].id)
+    assert (got["editable"], got["acciones_creables"], got["responsable_obligatorio"]) == (True, True, False)
+
+
+@pytest.mark.parametrize("who", ["gerencia", "resp"])
 def test_plans_read_only_for_others(db, org, login_as, who):
     got = _plan_out(login_as(org[who]), org["plan"].id)
     assert (got["transiciones_disponibles"], got["editable"], got["acciones_creables"]) == ([], False, False)
@@ -266,7 +272,7 @@ def test_jefe_creates_action_and_it_stays_read_only(db, org, login_as, fixed_tod
 
 @pytest.mark.parametrize(
     ("who", "expected"),
-    [("jefe_rh", 404), ("admin", 404), ("resp", 403), ("admin_jefe", 403), ("gerencia", 403), ("admin_sso", 403)],
+    [("jefe_rh", 404), ("resp", 403), ("gerencia", 403)],
 )
 def test_who_cannot_create_actions(db, org, login_as, who, expected):
     r = _post_action(login_as(org[who]), org["plan"].id, fecha_limite="2026-12-15")
@@ -353,7 +359,14 @@ def test_possible_responsibles_for_jefe(db, org, login_as):
     assert {u["id"] for u in r.json()} == {org[k].id for k in ("coord", "coord2", "resp", "resp2", "jefe")}
 
 
-@pytest.mark.parametrize("who", ["gerencia", "resp", "admin_sso"])
+def test_possible_responsibles_for_admin_never_include_admins(db, org, login_as):
+    r = login_as(org["admin_sso"]).get(f"/api/v1/plans/{org['plan'].id}/responsables-posibles")
+    assert r.status_code == 200, r.text
+    ids = {u["id"] for u in r.json()}
+    assert org["resp"].id in ids and not ids & {org[k].id for k in ("admin", "admin_sso", "admin_jefe")}
+
+
+@pytest.mark.parametrize("who", ["gerencia", "resp"])
 def test_possible_responsibles_only_for_creators(db, org, login_as, who):
     assert login_as(org[who]).get(f"/api/v1/plans/{org['plan'].id}/responsables-posibles").status_code == 403
 
@@ -414,7 +427,7 @@ def test_to_review(db, org, login_as):
     )
 
 
-@pytest.mark.parametrize("who", ["resp", "jefe", "gerencia", "admin", "admin_sso"])
-def test_to_review_empty_for_non_coordinators(db, org, login_as, who):
+@pytest.mark.parametrize("who", ["resp", "jefe", "gerencia"])
+def test_to_review_empty_for_non_approvers(db, org, login_as, who):
     f.evidence(db, _action(db, org, Status.EN_REVISION, "resp2"), org["resp2"])
     assert login_as(org[who]).get("/api/v1/actions/por-revisar").json() == []

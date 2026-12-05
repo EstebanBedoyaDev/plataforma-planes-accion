@@ -124,7 +124,7 @@ def test_no_upload_outside_an_active_plan(db, org, login_as, storage_dir, plan_s
         ("gerencia", 403),
         ("admin_sso", 403),
         ("resp_rh", 404),
-        ("admin", 404),
+        ("admin", 403),  # ve el plan como un aprobador (2026-12-05), pero nunca es responsable
     ],
 )
 def test_only_the_responsible_uploads(db, org, login_as, storage_dir, who, code):
@@ -319,7 +319,7 @@ def test_uploader_downloads_after_being_replaced_as_responsible(db, org, login_a
 
 @pytest.mark.parametrize(
     ("who", "code"),
-    [("consulta", 403), ("resp2", 403), ("admin_sso", 403), ("resp_rh", 404), ("admin", 404)],
+    [("consulta", 403), ("resp2", 403), ("resp_rh", 404)],
 )
 def test_who_does_not_download(db, org, login_as, who, code):
     a = _action(db, org, Status.EN_PROGRESO)
@@ -328,7 +328,17 @@ def test_who_does_not_download(db, org, login_as, who, code):
     assert _audit(db, "evidence", "download") == []
 
 
-@pytest.mark.parametrize("who", ["consulta", "admin_sso"])
+@pytest.mark.parametrize("who", ["admin", "admin_sso"])
+def test_admin_downloads_like_an_approver_and_it_is_audited(db, org, login_as, who):
+    """Acceso total (decisión del cliente, 2026-12-05): ve y descarga las evidencias; la descarga queda en audit_log."""
+    a = _action(db, org, Status.EN_PROGRESO)
+    ev = _svc_upload(db, org["resp"], a)
+    assert login_as(org[who]).get(f"/api/v1/evidences/{ev.id}/descarga").status_code == 200
+    [log] = _audit(db, "evidence", "download")
+    assert log.user_id == org[who].id
+
+
+@pytest.mark.parametrize("who", ["consulta"])
 def test_viewers_see_count_date_and_state_but_not_the_file_name(db, org, login_as, who):
     a = _action(db, org, Status.EN_PROGRESO)
     ev = _svc_upload(db, org["resp"], a, name=SECRET_NAME)

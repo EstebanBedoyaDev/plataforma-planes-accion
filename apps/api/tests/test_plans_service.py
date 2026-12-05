@@ -68,11 +68,18 @@ def test_create_as_draft_and_with_audit_reference(db, org):
     assert (plan.status, plan.audit_id) == ("borrador", audit.id)
 
 
-@pytest.mark.parametrize("who", ["admin", "admin_sso", "gerencia", "jefe", "resp"])
-def test_only_plant_coordinator_creates(db, org, who):
+@pytest.mark.parametrize("who", ["gerencia", "jefe", "resp"])
+def test_only_approvers_create(db, org, who):
     with pytest.raises(Forbidden):
         _create(db, org, who=who)
     assert db.scalars(select(Plan)).all() == []
+
+
+@pytest.mark.parametrize("who", ["admin", "admin_sso"])
+def test_admin_creates_and_edits_plans_like_an_approver(db, org, who):
+    plan = _create(db, org, who=who)
+    svc.update(db, org[who], plan.id, {"title": "Plan del admin"})
+    assert [log.user_id for log in _audit(db, "update")] == [org[who].id]
 
 
 def test_inactive_department_is_rejected(db, org):
@@ -99,8 +106,8 @@ def test_cannot_create_closed_plan_or_unknown_audit(db, org):
     [
         ("coord", {"RH", "SSO"}),
         ("gerencia", {"RH", "SSO"}),
-        ("admin", set()),  # sin membresía no ve planes
-        ("admin_sso", {"SSO"}),  # soporte con "consulta"
+        ("admin", {"RH", "SSO"}),  # acceso total, como el Aprobador (2026-12-05)
+        ("admin_sso", {"RH", "SSO"}),
         ("jefe", {"SSO"}),
         ("resp", {"SSO"}),
         ("resp_rh", {"RH"}),
@@ -134,8 +141,8 @@ def test_update_without_changes_records_nothing(db, org):
     assert _audit(db, "update") == []
 
 
-@pytest.mark.parametrize("who", ["admin", "admin_sso", "gerencia", "jefe", "resp"])
-def test_only_plant_coordinator_edits(db, org, who):
+@pytest.mark.parametrize("who", ["gerencia", "jefe", "resp"])
+def test_only_approvers_edit(db, org, who):
     plan = f.plan(db, org["sso"])
     with pytest.raises(Forbidden):
         svc.update(db, org[who], plan.id, {"title": "X"})

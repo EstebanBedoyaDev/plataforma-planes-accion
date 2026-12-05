@@ -1,14 +1,23 @@
-import { Anchor, Button, Group, Loader, Modal, SegmentedControl, Select, Stack, Text, Title } from '@mantine/core'
+import { Anchor, Button, Group, Loader, Modal, SegmentedControl, Stack, Text, Title } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
 import { lazy, Suspense, useMemo, useState } from 'react'
 import { Link, useOutletContext, useParams, useSearchParams } from 'react-router'
 
 import { ApiError } from '../api'
-import { type Me, useEvidencesEnabled } from '../auth'
+import {
+  type ActionFilters,
+  filterActions,
+  filterOptions,
+  filtersFromSearch,
+  filtersToSearch,
+  sanitizeFilters,
+  sortActions,
+} from '../actionFilters'
+import { type Me } from '../auth'
+import { ActionFilterBar } from '../components/ActionFilterBar'
 import { ActionForm } from '../components/ActionForm'
 import { ActionCard, ActionDetail, ActionTable } from '../components/ActionViews'
 import { ErrorAlert } from '../components/ConflictDetails'
-import { showReview, withoutReview } from '../completion'
 import { originalFilePath, useDownload } from '../evidences'
 import { IndicatorCards } from '../components/IndicatorCards'
 import { NoAccess } from '../components/NoAccess'
@@ -16,7 +25,7 @@ import { PlanGantt } from '../components/PlanGantt'
 import { PlanForm } from '../components/PlanForm'
 import { PlanStatusButtons } from '../components/PlanStatusButtons'
 import { RescheduleModal } from '../components/RescheduleModal'
-import { byUrgency, CONDITION_LABEL, CONDITION_URGENCY, formatCutoff, formatDate } from '../labels'
+import { formatCutoff, formatDate } from '../labels'
 import { usePlan } from '../plans'
 import { rescheduleTargets } from '../reschedule'
 import { PlanStatusBadge } from '../components/PlanStatusBadge'
@@ -26,10 +35,6 @@ const PlanDashboard = lazy(() => import('../components/PlanDashboard'))
 
 const VIEWS = ['lista', 'cronograma', 'tablero'] as const
 type View = (typeof VIEWS)[number]
-
-const CONDITION_OPTIONS = Object.keys(CONDITION_URGENCY)
-  .sort((a, b) => CONDITION_URGENCY[a] - CONDITION_URGENCY[b])
-  .map((c) => ({ value: c, label: CONDITION_LABEL[c] }))
 
 export function PlanDetailPage() {
   const me = useOutletContext<Me>()
@@ -73,13 +78,19 @@ export function PlanDetailPage() {
   const [editing, setEditing] = useState<number | 'new' | null>(null)
   const [editingPlan, setEditingPlan] = useState(false)
   const [rescheduling, setRescheduling] = useState(false)
-  const [condition, setCondition] = useState<string | null>(null)
-  const evidences = useEvidencesEnabled()
-  const review = showReview(evidences, (plan.data?.acciones ?? []).filter((a) => a.condicion === 'en_revision').length)
-  // Orden por defecto: primero las vencidas (más atraso primero) y las por vencer
+  // Buscar y filtrar (2026-12-05): en la URL (`?q=…&finca=…&casi_listas=1`), para recargar o compartir el enlace.
+  // Opciones sacadas del propio plan; un valor que ya no tiene se ignora.
+  const options = useMemo(() => filterOptions(plan.data?.acciones ?? []), [plan.data])
+  const search = searchParams.toString()
+  const filters = useMemo(
+    () => sanitizeFilters(filtersFromSearch(new URLSearchParams(search)), options),
+    [search, options],
+  )
+  const setFilters = (f: ActionFilters) => setSearchParams((prev) => filtersToSearch(prev, f), { replace: true })
+  // Orden por defecto: primero las vencidas (más atraso primero) y las por vencer; con «Casi listas», por avance
   const shown = useMemo(
-    () => (plan.data?.acciones ?? []).filter((a) => !condition || a.condicion === condition).sort(byUrgency),
-    [plan.data, condition],
+    () => sortActions(filterActions(plan.data?.acciones ?? [], filters), filters),
+    [plan.data, filters],
   )
 
   if (!me.permisos.ver_planes) return <NoAccess />
@@ -172,17 +183,6 @@ export function PlanDetailPage() {
           )}
         </Group>
         <Group gap="sm" align="flex-end">
-          {p.acciones.length > 0 && view !== 'tablero' && (
-            <Select
-              label="Condición"
-              placeholder="Todas"
-              clearable
-              w={180}
-              data={withoutReview(CONDITION_OPTIONS, review || condition === 'en_revision')}
-              value={condition}
-              onChange={setCondition}
-            />
-          )}
           {p.reprogramable && p.acciones.length > 0 && view !== 'tablero' && (
             <Button
               variant="default"
@@ -196,6 +196,16 @@ export function PlanDetailPage() {
         </Group>
       </Group>
 
+      {p.acciones.length > 0 && view !== 'tablero' && (
+        <ActionFilterBar
+          filters={filters}
+          options={options}
+          shown={shown.length}
+          total={p.acciones.length}
+          onChange={setFilters}
+        />
+      )}
+
       {p.acciones.length === 0 ? (
         <Text c="dimmed">El plan aún no tiene acciones.</Text>
       ) : view === 'tablero' ? (
@@ -203,7 +213,7 @@ export function PlanDetailPage() {
           <PlanDashboard plan={p} onOpen={(a) => setViewing(a.id)} />
         </Suspense>
       ) : shown.length === 0 ? (
-        <Text c="dimmed">Ninguna acción tiene esa condición.</Text>
+        <Text c="dimmed">Ninguna acción coincide con los filtros.</Text>
       ) : view === 'cronograma' ? (
         <PlanGantt actions={shown} hoyPlanta={p.hoy_planta} onOpen={(a) => setViewing(a.id)} />
       ) : (

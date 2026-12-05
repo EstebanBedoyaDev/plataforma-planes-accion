@@ -106,7 +106,7 @@ def test_coordinator_creates_plan_and_actions(db, org, login_as, fixed_today):
 
 @pytest.mark.parametrize(
     ("who", "action_status"),
-    [("admin", 404), ("gerencia", 403), ("jefe", 201), ("resp", 403)],  # el jefe solo crea acciones (§2.1)
+    [("gerencia", 403), ("jefe", 201), ("resp", 403)],  # el jefe solo crea acciones (§2.1)
 )
 def test_others_cannot_manage_plans(db, org, login_as, who, action_status):
     plan = f.plan(db, org["sso"])
@@ -119,11 +119,26 @@ def test_others_cannot_manage_plans(db, org, login_as, who, action_status):
     assert c.patch(f"/api/v1/plans/{plan.id}", json={"titulo": "Y"}).status_code == 403
 
 
-def test_admin_without_membership_does_not_see_plans(db, org, login_as):
+def test_admin_without_membership_manages_plans_like_an_approver(db, org, login_as):
+    """Acceso total (decisión del cliente, 2026-12-05): ve, crea y edita planes y acciones sin membresías."""
     plan = f.plan(db, org["sso"])
     c = login_as(org["admin"])
-    assert c.get("/api/v1/plans").json() == []
-    assert c.get(f"/api/v1/plans/{plan.id}").status_code == 404
+    assert [p["id"] for p in c.get("/api/v1/plans").json()] == [plan.id]
+    detail = c.get(f"/api/v1/plans/{plan.id}").json()
+    assert (detail["editable"], detail["acciones_creables"], detail["reprogramable"]) == (True, True, True)
+    assert detail["responsable_obligatorio"] is False
+    created = _new_plan(c, org)
+    assert c.patch(f"/api/v1/plans/{created['id']}", json={"titulo": "Y"}).status_code == 200
+    a = _new_action(c, plan.id, fecha_limite="2026-12-01", responsable_id=org["resp"].id)
+    assert a["editable"] is True
+    # Nunca responsable: ni de sí mismo ni en la lista de posibles
+    r = c.post(
+        f"/api/v1/plans/{plan.id}/actions",
+        json={"accion": "X", "fecha_limite": "2026-12-01", "responsable_id": org["admin"].id},
+    )
+    assert r.status_code == 403
+    people = c.get(f"/api/v1/plans/{plan.id}/responsables-posibles").json()
+    assert org["admin"].id not in {x["id"] for x in people} and org["resp"].id in {x["id"] for x in people}
 
 
 def test_shortcut_uses_plant_today(db, org, login_as, fixed_today):

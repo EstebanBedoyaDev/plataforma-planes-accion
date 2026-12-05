@@ -17,3 +17,6 @@ e2e/test-results/
 e2e/playwright-report/
 e2e/capturas/
 infra/.env.prod
+
+# Estado local de herramientas del asistente (oh-my-claudecode), en cualquier carpeta
+.omc/

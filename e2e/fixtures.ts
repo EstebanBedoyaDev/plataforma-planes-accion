@@ -122,7 +122,14 @@ export async function responsibleId(api: APIRequestContext, plan: number, name: 
 export async function createAction(
   api: APIRequestContext,
   plan: number,
-  body: { accion: string; hallazgo?: string; responsable_id: number; fecha_limite: string },
+  body: {
+    accion: string
+    hallazgo?: string
+    responsable_id: number | null
+    fecha_limite: string
+    finca?: string
+    distrito?: string
+  },
 ): Promise<number> {
   const r = await api.post(`/api/v1/plans/${plan}/actions`, { data: body })
   expect(r.status(), await r.text()).toBe(201)

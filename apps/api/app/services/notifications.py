@@ -116,7 +116,7 @@ def can_approve(user: User, action: Action, evidences: Iterable[Evidence]) -> bo
     evidences = list(evidences)
     return Status.COMPLETADA in available_targets(
         Status(action.status),
-        is_plant_coordinator=p.is_plant_coordinator(actor_of(user)),
+        is_approver=p.is_approver(actor_of(user)),
         has_responsible=action.responsible_id is not None,
         actor_is_responsible=action.responsible_id == user.id,
         has_pending_evidence=any(ev.review_status == "pendiente" for ev in evidences),
@@ -126,6 +126,8 @@ def can_approve(user: User, action: Action, evidences: Iterable[Evidence]) -> bo
 
 
 def active_approvers(db: Session) -> list[User]:
+    """Destinatarios de "por revisar": coordinadores de planta activos. El admin actúa como aprobador (2026-12-05)
+    pero es la cuenta de soporte: no recibe avisos ni correos."""
     return list(
         db.scalars(
             select(User)

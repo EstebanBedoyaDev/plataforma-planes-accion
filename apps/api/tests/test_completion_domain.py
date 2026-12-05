@@ -27,7 +27,7 @@ OPEN = (S.PENDIENTE, S.EN_PROGRESO, S.EN_REVISION)
 
 def ok(cur, tgt, **kw):
     params = {
-        "is_plant_coordinator": False,
+        "is_approver": False,
         "has_pending_evidence": False,
         "comment": None,
         "actor_is_responsible": False,
@@ -40,7 +40,7 @@ def ok(cur, tgt, **kw):
 def targets(current, *, coord=False, has_resp=True, own=False, pending=False, uploaded=False):
     return available_targets(
         current,
-        is_plant_coordinator=coord,
+        is_approver=coord,
         has_responsible=has_resp,
         actor_is_responsible=own,
         has_pending_evidence=pending,
@@ -54,7 +54,7 @@ def targets(current, *, coord=False, has_resp=True, own=False, pending=False, up
 
 @pytest.mark.parametrize("cur", OPEN)
 def test_coordinator_marks_done_from_any_open_status(cur):
-    ok(cur, S.COMPLETADA, is_plant_coordinator=True, has_pending_evidence=cur == S.EN_REVISION)
+    ok(cur, S.COMPLETADA, is_approver=True, has_pending_evidence=cur == S.EN_REVISION)
 
 
 @pytest.mark.parametrize("cur", OPEN)
@@ -69,7 +69,7 @@ def test_only_a_coordinator_marks_done(cur):
 @pytest.mark.parametrize("cur", OPEN)
 def test_nobody_marks_own_action_done(cur):
     with pytest.raises(TransitionForbidden, match="propia"):
-        ok(cur, S.COMPLETADA, is_plant_coordinator=True, actor_is_responsible=True)
+        ok(cur, S.COMPLETADA, is_approver=True, actor_is_responsible=True)
 
 
 def test_uploader_of_old_evidence_cannot_close_an_action_in_review():
@@ -77,7 +77,7 @@ def test_uploader_of_old_evidence_cannot_close_an_action_in_review():
         ok(
             S.EN_REVISION,
             S.COMPLETADA,
-            is_plant_coordinator=True,
+            is_approver=True,
             has_pending_evidence=True,
             actor_uploaded_any_evidence=True,
         )
@@ -96,18 +96,18 @@ def test_cannot_send_to_review_with_evidences_off(cur):
 
 def test_return_from_review_still_needs_comment():
     with pytest.raises(TransitionError, match="comentario"):
-        ok(S.EN_REVISION, S.EN_PROGRESO, is_plant_coordinator=True)
-    ok(S.EN_REVISION, S.EN_PROGRESO, is_plant_coordinator=True, comment="Falta la confirmación")
+        ok(S.EN_REVISION, S.EN_PROGRESO, is_approver=True)
+    ok(S.EN_REVISION, S.EN_PROGRESO, is_approver=True, comment="Falta la confirmación")
 
 
 def test_reopen_only_coordinator_with_comment():
     with pytest.raises(TransitionForbidden):
         ok(S.COMPLETADA, S.EN_PROGRESO, comment="motivo")
     with pytest.raises(TransitionForbidden, match="propia"):
-        ok(S.COMPLETADA, S.EN_PROGRESO, is_plant_coordinator=True, actor_is_responsible=True, comment="motivo")
+        ok(S.COMPLETADA, S.EN_PROGRESO, is_approver=True, actor_is_responsible=True, comment="motivo")
     with pytest.raises(TransitionError, match="comentario"):
-        ok(S.COMPLETADA, S.EN_PROGRESO, is_plant_coordinator=True, comment="  ")
-    ok(S.COMPLETADA, S.EN_PROGRESO, is_plant_coordinator=True, comment="Se volvió a abrir el hallazgo")
+        ok(S.COMPLETADA, S.EN_PROGRESO, is_approver=True, comment="  ")
+    ok(S.COMPLETADA, S.EN_PROGRESO, is_approver=True, comment="Se volvió a abrir el hallazgo")
 
 
 @pytest.mark.parametrize(

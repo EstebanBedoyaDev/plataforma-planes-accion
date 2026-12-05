@@ -1,15 +1,15 @@
-"""Máquina de estados del flujo de una acción.
+"""Máquina de estados del flujo de una acción. "Aprobador" = `permissions.is_approver` (coordinador de planta o admin).
 
 Con las evidencias apagadas (`EVIDENCIAS_HABILITADAS=false`, por defecto; decisión del cliente, 2026-11-28):
 responsable: pendiente <-> en_progreso (y el avance de 0 a 99 %)
-coordinador de planta: pendiente | en_progreso | en_revision -> completada ("Marcar cumplida", con fecha y nota)
-coordinador de planta: en_revision -> en_progreso (devolver, con comentario: acciones que ya estaban en revisión)
+aprobador: pendiente | en_progreso | en_revision -> completada ("Marcar cumplida", con fecha y nota)
+aprobador: en_revision -> en_progreso (devolver, con comentario: acciones que ya estaban en revisión)
 
 Con las evidencias encendidas (flujo anterior):
 responsable: pendiente -> en_progreso -> en_revision (al subir evidencia)
-coordinador de planta: en_revision -> completada (aprueba) | en_progreso (rechaza)
+aprobador: en_revision -> completada (aprueba) | en_progreso (rechaza)
 
-En ambos: coordinador de planta: cualquier estado abierto -> cancelada; reabre y reactiva (con motivo)
+En ambos: aprobador: cualquier estado abierto -> cancelada; reabre y reactiva (con motivo)
 Nadie hace esas transiciones sobre su propia acción, y quien subió evidencia de la acción no la aprueba, no la
 rechaza ni la cancela mientras tenga evidencia pendiente (cancelar la rechazaría).
 Las transiciones no reservadas no comprueban quién las hace: el servicio de acciones (`actions.transition`)
@@ -25,8 +25,8 @@ ALLOWED: dict[Status, set[Status]] = {
     Status.PENDIENTE: {Status.EN_PROGRESO, Status.EN_REVISION, Status.COMPLETADA, Status.CANCELADA},
     Status.EN_PROGRESO: {Status.EN_REVISION, Status.PENDIENTE, Status.COMPLETADA, Status.CANCELADA},
     Status.EN_REVISION: {Status.COMPLETADA, Status.EN_PROGRESO, Status.CANCELADA},
-    Status.COMPLETADA: {Status.EN_PROGRESO},  # reapertura (solo coordinador de planta, con motivo)
-    Status.CANCELADA: {Status.PENDIENTE},  # reactivación (solo coordinador de planta, con motivo)
+    Status.COMPLETADA: {Status.EN_PROGRESO},  # reapertura (solo un aprobador, con motivo)
+    Status.CANCELADA: {Status.PENDIENTE},  # reactivación (solo un aprobador, con motivo)
 }
 
 # Marcar cumplida sin pasar por revisión (solo con las evidencias apagadas).
@@ -35,8 +35,9 @@ DIRECT_DONE: set[tuple[Status, Status]] = {
     (Status.EN_PROGRESO, Status.COMPLETADA),
 }
 
-# Transiciones reservadas al coordinador de planta (marcar cumplida, aprobar, rechazar, reabrir, reactivar, cancelar).
-PLANT_COORDINATOR_ONLY: set[tuple[Status, Status]] = {
+# Reservadas a los aprobadores (coordinador de planta y, desde 2026-12-05, admin: `permissions.is_approver`):
+# marcar cumplida, aprobar, rechazar, reabrir, reactivar y cancelar.
+APPROVER_ONLY: set[tuple[Status, Status]] = {
     *DIRECT_DONE,
     (Status.EN_REVISION, Status.COMPLETADA),
     (Status.EN_REVISION, Status.EN_PROGRESO),
@@ -72,7 +73,7 @@ def check_transition(
     current: Status,
     target: Status,
     *,
-    is_plant_coordinator: bool,
+    is_approver: bool,
     has_pending_evidence: bool,
     comment: str | None,
     actor_is_responsible: bool,  # obligatorio: nadie gestiona su propia acción
@@ -83,8 +84,8 @@ def check_transition(
         raise TransitionError(f"Transición no permitida: {current} -> {target}")
     if evidences_enabled and (current, target) in DIRECT_DONE:
         raise TransitionError("La acción se completa al aprobar su evidencia: primero se envía a revisión")
-    reserved = (current, target) in PLANT_COORDINATOR_ONLY
-    if reserved and not is_plant_coordinator:
+    reserved = (current, target) in APPROVER_ONLY
+    if reserved and not is_approver:
         raise TransitionForbidden("Solo un aprobador puede hacer esta transición")
     if reserved and actor_is_responsible:
         raise TransitionForbidden(
@@ -117,7 +118,7 @@ def is_mark_done(current: Status, target: Status, *, evidences_enabled: bool) ->
 def available_targets(
     current: Status,
     *,
-    is_plant_coordinator: bool,
+    is_approver: bool,
     has_responsible: bool,
     actor_is_responsible: bool,
     has_pending_evidence: bool,
@@ -131,13 +132,13 @@ def available_targets(
     for target in Status:
         if target not in ALLOWED[current]:
             continue
-        if (current, target) not in PLANT_COORDINATOR_ONLY and not (has_responsible and actor_is_responsible):
+        if (current, target) not in APPROVER_ONLY and not (has_responsible and actor_is_responsible):
             continue
         try:
             check_transition(
                 current,
                 target,
-                is_plant_coordinator=is_plant_coordinator,
+                is_approver=is_approver,
                 has_pending_evidence=has_pending_evidence,
                 comment="(comentario)",  # se exige aparte, al confirmar
                 actor_is_responsible=actor_is_responsible,

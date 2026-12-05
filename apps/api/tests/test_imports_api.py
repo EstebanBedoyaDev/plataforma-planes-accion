@@ -101,8 +101,20 @@ def test_preview_requires_session(org):
     assert r.json()["detail"] == "Sesión no válida o expirada"
 
 
-@pytest.mark.parametrize("who", ["admin", "gerencia", "jefe", "resp"])
-def test_only_plant_coordinator_imports(db, org, login_as, who):
+def test_admin_imports_like_an_approver(db, org, login_as):
+    """Acceso total (decisión del cliente, 2026-12-05): vista previa, plantilla y confirmación."""
+    admin = login_as(org["admin"])
+    assert admin.get("/api/v1/imports/plantilla").status_code == 200
+    r = _preview(admin, org["sso"])
+    assert r.status_code == 200, r.text
+    data = historic_xlsx(SSO_ROWS, department="SSO")
+    c = _confirm(admin, r.json()["lote_id"], data, responsables=_resolve(org, Ana="ana_sso", Pedro=None))
+    assert c.status_code == 201, c.text
+    assert _count(db, Plan) == 1
+
+
+@pytest.mark.parametrize("who", ["gerencia", "jefe", "resp"])
+def test_only_approvers_import(db, org, login_as, who):
     client = login_as(org[who])
     assert _preview(client, org["sso"]).status_code == 403
     assert client.get("/api/v1/imports/plantilla").status_code == 403

@@ -156,7 +156,7 @@ def test_plan_dashboard_without_end_date_uses_latest_open_due(db, org, login_as)
 
 def test_plan_dashboard_visibility(db, org, login_as):
     assert login_as(org["consulta_rh"]).get(f"/api/v1/plans/{org['infra'].id}/tablero").status_code == 404
-    assert login_as(org["admin"]).get(f"/api/v1/plans/{org['infra'].id}/tablero").status_code == 404
+    assert login_as(org["admin"]).get(f"/api/v1/plans/{org['infra'].id}/tablero").status_code == 200
     assert login_as(org["gerencia"]).get(f"/api/v1/plans/{org['infra'].id}/tablero").status_code == 200
 
 
@@ -192,7 +192,8 @@ def test_scope_without_department_is_everything_the_actor_sees(db, org, login_as
     assert body["resumen"]["indicadores"]["total"] == 4
     assert [x["departamento"]["codigo"] for x in body["alcances"]] == ["RH", "SSO"]
     # sin ningún departamento visible
-    assert login_as(org["admin"]).get("/api/v1/tablero").status_code == 403
+    nobody = f.user(db)
+    assert login_as(nobody).get("/api/v1/tablero").status_code == 403
     body = login_as(org["jefe_sso"]).get(f"/api/v1/tablero?departamento_id={org['sso'].id}").json()
     assert body["alcance"] == "departamento"
 
@@ -307,10 +308,8 @@ def test_scope_countdown_all_past_shows_latest(db, org, login_as):
     assert (c["inicio"], c["dia"], c["total_dias"]) == ("2026-09-01", 31, 31)  # terminó: no pasa del último día
 
 
-def test_department_dashboard_for_admin_only_with_membership(db, org, login_as):
-    support = f.user(db, "admin", {org["sso"]: "consulta"})
-    assert login_as(support).get(f"/api/v1/tablero?departamento_id={org['sso'].id}").status_code == 200
-    assert login_as(org["admin"]).get(f"/api/v1/tablero?departamento_id={org['sso'].id}").status_code == 404
+def test_department_dashboard_for_admin_without_membership(db, org, login_as):
+    assert login_as(org["admin"]).get(f"/api/v1/tablero?departamento_id={org['sso'].id}").status_code == 200
 
 
 def test_scope_ignores_inactive_departments(db, org, login_as):
@@ -326,11 +325,12 @@ def test_scope_ignores_inactive_departments(db, org, login_as):
     assert login_as(org["coord"]).get(f"/api/v1/tablero?areas={old.id}").status_code == 404
 
 
-def test_admin_with_membership_sees_only_their_department(db, org, login_as):
-    support = f.user(db, "admin", {org["sso"]: "consulta"})
-    body = login_as(support).get("/api/v1/tablero").json()
-    assert body["alcance"] == "departamentos"
-    assert [x["departamento"]["codigo"] for x in body["alcances"]] == ["SSO"]
+def test_admin_sees_the_whole_plant_with_or_without_membership(db, org, login_as):
+    """Acceso total, como el Aprobador (decisión del cliente, 2026-12-05)."""
+    for admin in (org["admin"], f.user(db, "admin", {org["sso"]: "consulta"})):
+        body = login_as(admin).get("/api/v1/tablero").json()
+        assert body["alcance"] == "planta"
+        assert [x["departamento"]["codigo"] for x in body["alcances"]] == ["RH", "SSO"]
 
 
 def test_weekly_series_bounds_follow_the_area_filter(db, org, login_as):

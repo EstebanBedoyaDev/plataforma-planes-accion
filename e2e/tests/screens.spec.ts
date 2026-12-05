@@ -107,6 +107,7 @@ const BY_ROLE: { role: Role; plan: keyof typeof PLANS }[] = [
   { role: 'jefe', plan: 'rh' },
   { role: 'jefeInf', plan: 'inf' },
   { role: 'responsableSso', plan: 'sso' },
+  { role: 'admin', plan: 'inf' }, // acceso total: mismo inicio que el Aprobador (2026-12-05)
 ]
 
 for (const vp of VIEWPORTS) {

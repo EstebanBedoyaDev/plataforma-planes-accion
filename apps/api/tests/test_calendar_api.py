@@ -75,8 +75,8 @@ def _ids(client, **params) -> list[int]:
         ("consulta_sso", {"sso"}),
         ("resp_sso", {"sso"}),
         ("resp_rh", {"rh"}),
-        ("admin_rh", {"rh"}),  # membresía de soporte
-        ("admin", set()),  # sin membresía, nada
+        ("admin_rh", {"rh", "sso"}),  # acceso total, como el Aprobador (2026-12-05)
+        ("admin", {"rh", "sso"}),
     ],
 )
 def test_visibility_by_role(db, org, login_as, who, sees):

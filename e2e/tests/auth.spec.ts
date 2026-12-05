@@ -17,7 +17,12 @@ const MENUS: [Role, string, string[]][] = [
   ['jefeInf', 'Jefe de Infraestructura', ['Inicio', 'Gestión de actividades', BOTH[1], 'Calendario', 'Mi cuenta']],
   ['responsable', 'Responsable', RH_READER],
   ['consulta', 'Consulta', RH_READER],
-  ['admin', 'Administrador', ['Inicio', 'Departamentos', 'Usuarios', 'Mi cuenta']],
+  // Acceso total (decisión del cliente, 2026-12-05): lo del Aprobador más Departamentos
+  [
+    'admin',
+    'Administrador',
+    ['Inicio', 'Gestión de actividades', ...BOTH, 'Calendario', 'Importar', 'Departamentos', 'Usuarios', 'Mi cuenta'],
+  ],
 ]
 
 for (const [role, label, items] of MENUS) {

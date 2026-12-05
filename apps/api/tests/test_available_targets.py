@@ -10,7 +10,7 @@ from app.domain.workflow import ALLOWED, available_targets, check_transition, re
 def _targets(current, *, coord=False, has_resp=True, own=False, pending=False, uploaded=False):
     return available_targets(
         current,
-        is_plant_coordinator=coord,
+        is_approver=coord,
         has_responsible=has_resp,
         actor_is_responsible=own,
         has_pending_evidence=pending,
@@ -85,7 +85,7 @@ def test_every_offered_target_passes_check_transition(current, coord, own, pendi
         check_transition(
             current,
             target,
-            is_plant_coordinator=coord,
+            is_approver=coord,
             has_pending_evidence=pending,
             comment="motivo" if requires_comment(current, target) else None,
             actor_is_responsible=own,

@@ -157,7 +157,7 @@ def test_suggestions_of_the_department(db, org, login_as):
     _action(db, org, plan, district="Norte", farm="Finca Uno", category="Techos", area="Ingeniería")
     _action(db, org, other, district="Sur", category="Techos", area="Contraloría")
     _action(db, org, rh, district="Oculto", area="Oculta")
-    for who in ("coord", "jefe"):
+    for who in ("coord", "jefe", "admin"):  # el admin, como un aprobador (2026-12-05)
         r = login_as(org[who]).get(f"/api/v1/plans/{plan.id}/sugerencias")
         assert r.status_code == 200, r.text
         assert r.json() == {
@@ -169,7 +169,6 @@ def test_suggestions_of_the_department(db, org, login_as):
     assert login_as(org["consulta"]).get(f"/api/v1/plans/{plan.id}/sugerencias").status_code == 403
     assert login_as(org["jefe_rh"]).get(f"/api/v1/plans/{plan.id}/sugerencias").status_code == 404
     assert login_as(org["gerencia"]).get(f"/api/v1/plans/{plan.id}/sugerencias").status_code == 403
-    assert login_as(org["admin"]).get(f"/api/v1/plans/{plan.id}/sugerencias").status_code == 404
 
 
 # ---------- área (fase 8b) ----------

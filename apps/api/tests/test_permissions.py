@@ -33,6 +33,10 @@ ALL_ACTORS = {
 }
 
 
+# Actúan como Aprobador (decisión del cliente, 2026-12-05): el coordinador de planta y el admin.
+APPROVERS = {"admin", "admin_consulta_rh", "coord"}
+
+
 def cases(expected: dict[str, object]):
     """Una fila por actor de ALL_ACTORS, con su resultado esperado (todos los actores deben aparecer)."""
     assert set(expected) == set(ALL_ACTORS)
@@ -46,8 +50,8 @@ def cases(expected: dict[str, object]):
 
 @cases(
     {
-        "admin": (False, False, False),  # el admin no ve planes sin membresía
-        "admin_consulta_rh": (True, False, False),  # soporte: membresía "consulta"
+        "admin": (True, True, True),  # acceso total, como el Aprobador (2026-12-05)
+        "admin_consulta_rh": (True, True, True),
         "coord": (True, True, True),
         "gerencia": (True, True, True),
         "jefe_sso": (False, True, False),
@@ -63,13 +67,13 @@ def test_can_view_department(actor, expected):
 # ---------- Planes y acciones ----------
 
 
-@cases({k: k == "coord" for k in ALL_ACTORS})
-def test_only_plant_coordinator_manages_plans_and_actions(actor, expected):
+@cases({k: k in APPROVERS for k in ALL_ACTORS})
+def test_only_approvers_manage_plans_and_actions(actor, expected):
     assert p.can_manage_plans(actor) is expected
 
 
-@cases({k: k == "coord" for k in ALL_ACTORS})
-def test_only_plant_coordinator_edits_actions_of_others(actor, expected):
+@cases({k: k in APPROVERS for k in ALL_ACTORS})
+def test_only_approvers_edit_actions_of_others(actor, expected):
     assert p.can_edit_action(actor, actor_is_responsible=False) is expected
 
 
@@ -79,8 +83,8 @@ def test_nobody_edits_own_action(actor, expected):
     assert p.can_edit_action(actor, actor_is_responsible=True) is expected
 
 
-@cases({k: k == "coord" for k in ALL_ACTORS})
-def test_progress_of_others_only_plant_coordinator(actor, expected):
+@cases({k: k in APPROVERS for k in ALL_ACTORS})
+def test_progress_of_others_only_approvers(actor, expected):
     assert p.can_update_progress(actor, actor_is_responsible=False) is expected
 
 
@@ -89,14 +93,20 @@ def test_responsible_updates_own_progress(actor, expected):
     assert p.can_update_progress(actor, actor_is_responsible=True) is expected
 
 
-@cases({k: k == "coord" for k in ALL_ACTORS})
-def test_only_plant_coordinator_downloads_original_file(actor, expected):
+@cases({k: k in APPROVERS for k in ALL_ACTORS})
+def test_only_approvers_download_original_file(actor, expected):
     assert p.can_download_original_file(actor) is expected
 
 
 @cases({k: k == "coord" for k in ALL_ACTORS})
 def test_is_plant_coordinator(actor, expected):
     assert p.is_plant_coordinator(actor) is expected
+
+
+@cases({k: k in APPROVERS for k in ALL_ACTORS})
+def test_is_approver(actor, expected):
+    """El admin actúa como Aprobador (2026-12-05); el rol `coordinador_planta` no cambia."""
+    assert p.is_approver(actor) is expected
 
 
 @pytest.mark.parametrize(
@@ -110,18 +120,19 @@ def test_is_plant_coordinator(actor, expected):
     ],
     ids=["aprobar", "rechazar", "reabrir", "reactivar", "cancelar"],
 )
-def test_admin_cannot_approve_reject_cancel_reopen_or_reactivate(cur, tgt):
+def test_admin_approves_rejects_cancels_reopens_and_reactivates_like_an_approver(cur, tgt):
+    kw = {
+        "has_pending_evidence": True,
+        "comment": "motivo",
+        "actor_is_responsible": False,
+        "actor_uploaded_any_evidence": False,
+        "evidences_enabled": True,
+    }
+    check_transition(cur, tgt, is_approver=p.is_approver(ADMIN), **kw)
     with pytest.raises(TransitionError, match="Solo un aprobador"):
-        check_transition(
-            cur,
-            tgt,
-            is_plant_coordinator=p.is_plant_coordinator(ADMIN),
-            has_pending_evidence=True,
-            comment="motivo",
-            actor_is_responsible=False,
-            actor_uploaded_any_evidence=False,
-            evidences_enabled=True,
-        )
+        check_transition(cur, tgt, is_approver=p.is_approver(GERENCIA), **kw)
+    with pytest.raises(TransitionError, match="Solo un aprobador"):
+        check_transition(cur, tgt, is_approver=p.is_approver(replace(ADMIN, active=False)), **kw)
 
 
 # ---------- Gestión de departamentos, usuarios y roles ----------
@@ -265,8 +276,8 @@ def test_plant_coordinator_can_be_responsible_without_membership():
 
 @cases(
     {
-        "admin": (False, False),
-        "admin_consulta_rh": (False, False),
+        "admin": (True, True),  # como el Aprobador (2026-12-05)
+        "admin_consulta_rh": (True, True),
         "coord": (True, True),  # en cualquier departamento
         "gerencia": (False, False),
         "jefe_sso": (False, True),  # solo en el suyo
@@ -280,8 +291,9 @@ def test_can_create_action(actor, expected):
 
 
 @pytest.mark.parametrize("role", list(DeptRole))
-def test_admin_never_creates_actions_whatever_its_membership(role):
-    assert not p.can_create_action(Actor(GlobalRole.ADMIN, {SSO: role}), SSO)
+def test_admin_creates_actions_whatever_its_membership(role):
+    assert p.can_create_action(Actor(GlobalRole.ADMIN, {SSO: role}), SSO)
+    assert p.can_create_action(Actor(GlobalRole.ADMIN, {SSO: role}), RH)
 
 
 @cases(
@@ -306,7 +318,7 @@ def test_admin_or_inactive_jefe_never_self_assigns():
     assert not p.can_self_assign(Actor(GlobalRole.COORDINADOR_PLANTA, {SSO: DeptRole.JEFE}), SSO)
 
 
-@cases({k: k != "coord" for k in ALL_ACTORS})
+@cases({k: k not in APPROVERS for k in ALL_ACTORS})
 def test_responsible_required_on_create_for_whoever_cannot_edit_later(actor, expected):
     """Quien no podrá editar la acción (el jefe) debe asignar el responsable al crearla; el aprobador no (§2.1)."""
     assert p.must_assign_responsible_on_create(actor) is expected
@@ -317,6 +329,7 @@ def test_responsible_required_on_create_for_whoever_cannot_edit_later(actor, exp
 
 BOOL_CHECKS = {
     "is_plant_coordinator": p.is_plant_coordinator,
+    "is_approver": p.is_approver,
     "can_view_department": lambda a: p.can_view_department(a, SSO),
     "can_manage_plans": p.can_manage_plans,
     "can_manage_departments": p.can_manage_departments,
@@ -398,7 +411,7 @@ def test_can_deactivate_user_never_self():
 
 @cases(
     {
-        "admin": False,  # sin membresía no ve planes
+        "admin": True,  # acceso total (2026-12-05), sin membresías
         "admin_consulta_rh": True,
         "coord": True,
         "gerencia": True,
@@ -418,8 +431,8 @@ def test_can_view_any_department(actor, expected):
 
 @cases(
     {
-        "admin": False,
-        "admin_consulta_rh": False,
+        "admin": True,
+        "admin_consulta_rh": True,
         "coord": True,
         "gerencia": True,
         "jefe_sso": False,
@@ -469,8 +482,8 @@ def test_nobody_uploads_to_someone_elses_action(actor, expected):
 
 @cases(
     {
-        "admin": False,
-        "admin_consulta_rh": False,
+        "admin": True,  # como el Aprobador (2026-12-05)
+        "admin_consulta_rh": True,
         "coord": True,
         "gerencia": True,  # abre las evidencias como el jefe (cliente, 2026-11-16; §2.4)
         "jefe_sso": True,
@@ -498,9 +511,15 @@ def test_responsible_and_uploader_download_while_they_see_the_department():
 
 
 @pytest.mark.parametrize("role", list(DeptRole))
-def test_admin_never_downloads_evidence_even_if_listed_as_uploader_or_responsible(role):
-    admin = Actor(GlobalRole.ADMIN, {SSO: role})
-    assert not p.can_download_evidence(admin, department_id=SSO, actor_is_responsible=True, actor_is_uploader=True)
+def test_admin_downloads_evidence_and_sees_the_note_but_never_uploads_or_withdraws(role):
+    """Acceso total (2026-12-05), pero el admin no es responsable: no sube ni retira evidencias."""
+    for admin in (ADMIN, Actor(GlobalRole.ADMIN, {SSO: role})):
+        assert p.can_download_evidence(admin, department_id=SSO, actor_is_responsible=False, actor_is_uploader=False)
+        assert p.can_view_completion_note(admin, department_id=CAL, actor_is_responsible=False)
+        open_ = {"action_status": S.EN_PROGRESO, "plan_status": P.ACTIVO}
+        assert not p.can_upload_evidence(admin, department_id=SSO, actor_is_responsible=True, **open_)
+        kw = {"review_status": "pendiente", **open_}
+        assert not p.can_withdraw_evidence(admin, department_id=SSO, actor_is_uploader=True, **kw)
 
 
 @pytest.mark.parametrize("plan_status", list(P))

@@ -164,6 +164,14 @@ def test_review_requested_goes_to_active_approvers_only(db, org):
     assert _recipients(db, "por_revisar") == {org["coord"].id, org["coord2"].id, org["coord3"].id}
 
 
+def test_review_requested_never_goes_to_the_admin(db, org):
+    """El admin aprueba como un Aprobador (2026-12-05), pero no recibe avisos: es la cuenta de soporte."""
+    admin = f.user(db, "admin")
+    admin_sso = f.user(db, "admin", {org["sso"]: "jefe"})
+    _to_review(db, org)
+    assert not _recipients(db, "por_revisar") & {admin.id, admin_sso.id}
+
+
 def test_review_requested_excludes_responsible_approver(db, org):
     action = f.action(db, org["sso"], org["coord2"], plan=org["plan"])
     f.evidence(db, action, org["coord2"])

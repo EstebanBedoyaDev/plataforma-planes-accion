@@ -264,8 +264,8 @@ def test_department_indicators_only_count_active_plans(db, plant, login_as):
         ("jefe", ["SSO"], False),
         ("consulta", ["SSO"], False),
         ("resp_rh", ["RH"], False),
-        ("admin_rh", ["RH"], False),  # la membresía de soporte da lectura de ese departamento
-        ("admin", [], False),  # sin membresías: nada
+        ("admin_rh", ["RH", "SSO"], True),  # acceso total, como el Aprobador (2026-12-05)
+        ("admin", ["RH", "SSO"], True),
     ],
 )
 def test_indicators_visibility_by_role(db, plant, login_as, who, codes, with_plant):

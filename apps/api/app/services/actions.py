@@ -1,6 +1,6 @@
-"""Acciones (docs/reglas-negocio.md §1, §1.1 y §2): alta por el coordinador de planta o el jefe del departamento
-del plan (`can_create_action`); edición solo por el coordinador de planta; el responsable solo actualiza el avance
-de las suyas. Cada cambio deja diff en audit_log. Las acciones no se borran: se cancelan.
+"""Acciones (docs/reglas-negocio.md §1, §1.1 y §2): alta por un aprobador (coordinador de planta o admin) o el
+jefe del departamento del plan (`can_create_action`); edición solo por un aprobador; el responsable solo actualiza
+el avance de las suyas. Cada cambio deja diff en audit_log. Las acciones no se borran: se cancelan.
 
 - `seq` = siguiente del plan, con el plan bloqueado (FOR UPDATE): dos altas simultáneas no chocan.
 - Plazo: `due_date` explícita o atajo +1/+2/+3 meses (app/domain/dates.py) desde `start_date` o `today` (hoy en
@@ -9,7 +9,7 @@ de las suyas. Cada cambio deja diff en audit_log. Las acciones no se borran: se 
   reglas, todo o nada, y un aviso por responsable.
 - Responsable: `can_be_responsible` sobre el candidato leído con bloqueo. No se cambia en `en_revision`. Nadie se
   asigna una acción a sí mismo, salvo el jefe del departamento al crearla (`can_self_assign`, 2026-11-24); un
-  coordinador no edita las suyas: las gestiona otro coordinador (`can_edit_action`).
+  aprobador no edita las suyas: las gestiona otro aprobador (`can_edit_action`).
 - Acciones completadas o canceladas y las de un plan cerrado están congeladas (409).
 
 - Cumplimiento marcado por el aprobador (decisión del cliente, 2026-11-28; `EVIDENCIAS_HABILITADAS=false`, por
@@ -44,7 +44,7 @@ from app.domain.dates import shortcut_due_date
 from app.domain.plans import OPEN_ACTION_STATUSES, PlanStatus
 from app.domain.workflow import (
     ALLOWED,
-    PLANT_COORDINATOR_ONLY,
+    APPROVER_ONLY,
     TransitionError,
     TransitionForbidden,
     available_targets,
@@ -139,8 +139,8 @@ def check_responsible(
         raise Invalid("El responsable indicado no existe")
     if not p.can_be_responsible(resulting, department_id):
         raise Invalid(
-            "El responsable debe ser un usuario activo del departamento del plan o un aprobador "
-            "(nunca un administrador)"
+            "El responsable debe ser un usuario activo del departamento del plan o un Aprobador "
+            "(coordinador de planta); nunca un administrador"
         )
 
 
@@ -211,7 +211,7 @@ def capabilities(db: Session, actor: User, actions: Iterable[Action]) -> dict[in
     """Una consulta de evidencias para todas las acciones. Sin bloqueos: es solo para mostrar."""
     actions = list(actions)
     a = actor_of(actor)
-    coord = p.is_plant_coordinator(a)
+    approver = p.is_approver(a)
     enabled = evidences_enabled()
     pending: set[int] = set()
     uploaded: set[int] = set()
@@ -237,7 +237,7 @@ def capabilities(db: Session, actor: User, actions: Iterable[Action]) -> dict[in
             targets = tuple(
                 available_targets(
                     Status(action.status),
-                    is_plant_coordinator=coord,
+                    is_approver=approver,
                     has_responsible=action.responsible_id is not None,
                     actor_is_responsible=own,
                     has_pending_evidence=action.id in pending,
@@ -295,7 +295,7 @@ def list_mine(db: Session, actor: User) -> list[Action]:
 
 def list_to_review(db: Session, actor: User) -> list[Action]:
     """Acciones en revisión que `actor` puede aprobar ahora (no las propias ni las que tienen evidencia suya)."""
-    if not p.is_plant_coordinator(actor_of(actor)):
+    if not p.is_approver(actor_of(actor)):
         return []
     rows = in_visible_active_plans(db, actor, Action.status == Status.EN_REVISION)
     caps = capabilities(db, actor, rows)
@@ -531,7 +531,7 @@ def reschedule(
 
 
 def update_progress(db: Session, actor: User, action_id: int, progress_pct: int) -> Action:
-    """Avance manual. Lo actualiza el responsable de la acción o un coordinador de planta que pueda editarla. Con las
+    """Avance manual. Lo actualiza el responsable de la acción o un aprobador que pueda editarla. Con las
     evidencias apagadas, de 0 a 99: el 100 % solo se registra al marcarla cumplida. Con las evidencias encendidas, de
     0 a 100 como antes (el dominio lo muestra como 99 mientras no esté completada)."""
     if not 0 <= progress_pct <= 100:
@@ -616,7 +616,7 @@ def transition(
     current = action.status
     if target not in ALLOWED[current]:
         raise Invalid(f"Transición no permitida: {current} -> {target}")
-    if (current, target) not in PLANT_COORDINATOR_ONLY:
+    if (current, target) not in APPROVER_ONLY:
         if action.responsible_id is None:
             raise Conflict("La acción no tiene responsable: primero asígnala")
         if not own:
@@ -635,7 +635,7 @@ def transition(
         check_transition(
             current,
             target,
-            is_plant_coordinator=p.is_plant_coordinator(a),
+            is_approver=p.is_approver(a),
             has_pending_evidence=any(ev.review_status == "pendiente" for ev in evidences),
             comment=comment,
             actor_is_responsible=own,

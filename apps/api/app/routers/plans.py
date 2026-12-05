@@ -89,7 +89,7 @@ class PlanOut(BaseModel):
 
 class PlanDetailOut(PlanOut):
     acciones: list[ActionOut]
-    archivo_original_descargable: bool  # plan importado con archivo guardado y el actor es coordinador de planta
+    archivo_original_descargable: bool  # plan importado con archivo guardado y el actor es aprobador
 
     @classmethod
     def of(cls, p: Plan, viewer: User, db: Session, today: date) -> "PlanDetailOut":
@@ -149,7 +149,8 @@ def get_plan(
 
 @router.get("/{plan_id}/archivo-original")
 def download_original(plan_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)) -> FileResponse:
-    """Archivo original de un plan importado: solo coordinadores de planta; cada descarga queda en audit_log."""
+    """Archivo original de un plan importado: solo aprobadores (coordinador de planta o admin); cada descarga queda
+    en audit_log."""
     d = imports.open_original(db, user, plan_id)
     return file_download(d.path, d.mime_type, d.file_name)
 
