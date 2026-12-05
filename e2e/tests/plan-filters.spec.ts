@@ -82,7 +82,8 @@ test('buscar, filtrar y «Casi listas» en el plan; los filtros quedan en la URL
 
   await bar.getByRole('button', { name: 'Limpiar filtros' }).click()
   await expect(bar.getByText(counter(3))).toBeVisible()
-  await bar.getByText(/^Casi listas/).click() // el input del Switch de Mantine también está oculto
+  // El input del Switch de Mantine cubre la etiqueta y es el que recibe el clic
+  await bar.getByRole('switch', { name: /^Casi listas/ }).click()
   await expect(bar.getByRole('switch', { name: /^Casi listas/ })).toBeChecked()
   await expect(bar.getByText(counter(1))).toBeVisible()
   await expect(page.getByRole('row').filter({ hasText: 'Cerrar la zanja' })).toHaveCount(1)
