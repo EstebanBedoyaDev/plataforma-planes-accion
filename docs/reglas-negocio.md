@@ -1,6 +1,6 @@
 # Reglas de negocio
 
-Estado: **v0.15** (v0.2: decisiones de la reunión con el cliente; v0.3: decisiones de diseño que cierran los
+Estado: **v0.16** (v0.2: decisiones de la reunión con el cliente; v0.3: decisiones de diseño que cierran los
 pendientes de v0.2; ambas registradas el 2026-10-15; v0.4: el cliente decide quién crea acciones y el nombre
 visible "Aprobador", 2026-11-10; v0.5: umbral de "por vencer" e indicadores, 2026-11-11; v0.6: evidencias y archivo original, 2026-11-15; v0.7: gerencia abre las evidencias, conservación y tipos confirmados por el
 cliente, y vistas de solo lectura de la fase 6 (§10), 2026-11-16; v0.8: avisos por correo y en la app (§5), 2026-11-19; v0.9: el jefe puede ser responsable de sus acciones, campos
@@ -13,7 +13,8 @@ tarjetas por condición, cuenta regresiva hasta las 23:59:59 de la planta y list
 quien no lo es (§2.1, §4.1), 2026-11-29; v0.14: ajustes del cliente — cumplimiento a la fecha = completadas /
 total, una sola tarjeta, cuenta regresiva mínima, filtros por tablero y barras por departamento en Áreas (§4, §4.1),
 2026-11-29; v0.15: reprogramar en bloque (§1.1, §5.1) y sin el gráfico «Por departamento: completadas y sin
-completar» en Áreas (§4.1), 2026-12-05). El proyecto se organiza
+completar» en Áreas (§4.1), 2026-12-05; v0.16: el administrador actúa como Aprobador (§2.1) y buscar y filtrar acciones
+en el detalle del plan (§10), 2026-12-05). El proyecto se organiza
 en **9 fases** (fase 9 = exportar, despliegue, datos reales y piloto) (fase N = antiguo sprint N−1; las referencias "S1"… de este documento son históricas). Los puntos marcados ❓ siguen abiertos; los marcados
 **PENDIENTE** los debe decidir el cliente: no se implementa una solución propia (como mucho, la propuesta por
 defecto o el valor provisional que se indique). La numeración de secciones se conserva porque el código cita `§8`.
@@ -73,9 +74,9 @@ filtro "Área" de los tableros (§4.1).
 ### 2.1 Roles (aprobación centralizada)
 | Rol | Alcance | Qué hace |
 |---|---|---|
-| **Coordinador de planta** (`global_role`; en la interfaz, **"Aprobador"**) | todos los departamentos | crea planes, importa, crea y edita acciones, las asigna a responsables y es el **único** rol que **marca cumplidas** (§2.2.1), aprueba, rechaza, cancela, reabre o reactiva acciones |
+| **Coordinador de planta** (`global_role`; en la interfaz, **"Aprobador"**) | todos los departamentos | crea planes, importa, crea y edita acciones, las asigna a responsables y, junto con el admin (2026-12-05), es quien **marca cumplidas** (§2.2.1), aprueba, rechaza, cancela, reabre o reactiva acciones |
 | Gerencia (`global_role`) | todos los departamentos | consulta en lectura de todos los departamentos y **abre las evidencias** (archivo, nombre, quién la subió y comentario de revisión, igual que el jefe; decidido por el cliente, 2026-11-16, §2.4) |
-| Administrador (`global_role`) | sistema; ve planes solo de los departamentos donde tiene membresía | gestiona usuarios, departamentos y configuración; **no** aprueba, rechaza, cancela, reabre ni reactiva acciones |
+| Administrador (`global_role`) | todos los departamentos | **todo lo del coordinador de planta** (decidido por el cliente, 2026-12-05: crea y edita planes, importa, crea y edita acciones, marca cumplidas, aprueba, rechaza, cancela, reabre y reactiva, descarga el archivo original y ve evidencias y la nota «Cómo se verificó») y además gestiona usuarios, departamentos y configuración y asigna cualquier rol; **nunca** es responsable de acciones ni recibe avisos |
 | Jefe de departamento (rol por departamento) | su departamento | ve el avance de su departamento y **crea acciones** en sus planes (fija la fecha límite y el responsable, obligatorio, al crear; puede elegirse **a sí mismo**); después no las edita ni cambia su fecha |
 | Consulta (rol por departamento) | su departamento | solo lectura |
 | Responsable (rol por departamento) | su departamento | miembro operativo; como cualquier usuario activo del departamento (salvo un admin), puede tener acciones de ese departamento |
@@ -91,16 +92,22 @@ filtro "Área" de los tableros (§4.1).
 - Con esto se resuelve quién aprueba cuando el titular está ausente (el suplente) y quién aprueba las acciones
   del propio coordinador (el otro), **sujeto a que el cliente nombre al suplente** (PENDIENTE, ver
   `plan-trabajo.md`). Mientras haya un solo coordinador de planta, sus propias acciones no se pueden aprobar,
-  rechazar, cancelar, reabrir ni reactivar: el sistema no ofrece ninguna otra vía (el admin no puede).
+  rechazar, cancelar, reabrir ni reactivar por otro coordinador; desde el 2026-12-05 puede hacerlo un admin (abajo).
 - El rol por departamento que se llamaba "coordinador" se llama **jefe** (consulta el avance y crea acciones de su
   departamento; no las edita ni aprueba). La migración de S1 renombró los datos existentes.
 - **Nombre visible "Aprobador" (decidido, 2026-11-10):** el rol global coordinador de planta se muestra al usuario
   como **"Aprobador"** (etiquetas de `apps/web/src/labels.ts` y textos de error de la API). Es solo el nombre
   visible: código, API y base de datos conservan `coordinador_planta`, y en este documento se sigue llamando
   "coordinador de planta".
-- **El administrador no ve planes ni acciones** salvo en los departamentos donde tenga membresía (mínimo
-  necesario: pueden contener datos personales). Si necesita ver un plan para dar soporte, se le asigna la
-  membresía `consulta` en ese departamento, y esa asignación queda en `audit_log` como cualquier cambio de rol.
+- **El administrador actúa como Aprobador (decidido por el cliente, 2026-12-05; reemplaza la regla anterior, que solo
+  le dejaba ver los departamentos donde tenía membresía).** Ve todos los departamentos sin membresías y puede todo lo
+  que puede un coordinador de planta (`permissions.is_approver`: coordinador de planta o admin activo), con las mismas
+  salvedades: nadie marca cumplida, aprueba, rechaza, cancela, reabre ni reactiva su propia acción, ni una de la que
+  subió evidencia. Sigue siendo la cuenta de soporte: **nunca es responsable** de acciones (no se asigna ni aparece en
+  la lista de posibles; por eso no sube ni retira evidencias), **no recibe avisos ni correos** (ni «por revisar» ni
+  resúmenes, aunque tenga membresía de jefe) y sigue oculta en Usuarios para quien no es admin. Su menú y su inicio
+  son los del Aprobador más Departamentos y Usuarios (salen de `permisos` de `/auth/me`). Todo lo que hace queda en
+  `audit_log` con su usuario, como para cualquier otro actor.
 - **Usuario inactivo: ningún permiso** (ni ver, ni gestionar, ni ser responsable de acciones nuevas).
 - **Cuentas de administrador (decidido por el cliente, 2026-11-29):** la API **no devuelve** cuentas `admin` a quien no
   es administrador: no salen en la lista de Usuarios del coordinador de planta y cualquier petición sobre una (ver,
@@ -119,23 +126,22 @@ filtro "Área" de los tableros (§4.1).
   abiertas (pendiente, en progreso o en revisión). El error lista esas acciones: primero se reasignan.
 - **Departamentos:** solo el admin los crea, edita y desactiva (con diff en `audit_log`). No se desactiva un
   departamento con planes en borrador o activos, ni con acciones abiertas: el error (409) lista esos planes y
-  acciones. El admin ve el catálogo completo de departamentos (también los inactivos) para gestionarlo; eso no le da
-  acceso a sus planes. Los demás ven los departamentos activos que les permite `can_view_department`.
+  acciones. El admin ve el catálogo completo de departamentos (también los inactivos) para gestionarlo. Los demás ven los departamentos activos que les permite `can_view_department`.
 - Reglas implementadas en `app/domain/permissions.py` (puro) y aplicadas en `app/services/users.py` y
   `app/services/departments.py`.
 - **Ser responsable de una acción no es un rol:** se puede asignar una acción a cualquier usuario activo que
   pertenezca al departamento de la acción (con cualquier rol en él). Un **coordinador de planta** activo puede ser
   responsable en **cualquier** departamento sin pertenecer a él. Un **admin nunca** puede ser responsable, aunque
-  tenga membresía en el departamento, con cualquier rol (la de soporte es solo de consulta).
+  tenga membresía en el departamento, con cualquier rol.
 - **Asignación de roles:** un coordinador de planta puede crear usuarios y asignar **solo** los roles de
   departamento `responsable`, `jefe` y `consulta`. Los roles globales coordinador de planta, `gerencia` y `admin`
   los asigna **solo el admin**. Todo cambio de rol queda en `audit_log` (diff) y **revoca todas las sesiones**
   del usuario afectado (`revoke_all_sessions`, misma transacción).
 - **Usuarios** los crean el admin y los coordinadores de planta (decidido, con los límites de roles de arriba).
 - **Quién crea acciones e importa (decidido por el cliente, 2026-11-10):**
-  - **Crean acciones** el coordinador de planta (en cualquier departamento) y el **jefe del departamento del
-    plan** (usuario activo con membresía `jefe`; un admin nunca, aunque tenga esa membresía). Responsables, consulta,
-    gerencia y admin no crean. Un plan que el actor no ve responde 404; uno visible sin permiso, 403. En un plan
+  - **Crean acciones** el coordinador de planta y el admin (en cualquier departamento; el admin desde el 2026-12-05) y
+    el **jefe del departamento del plan** (usuario activo con membresía `jefe`). Responsables, consulta y gerencia no
+    crean. Un plan que el actor no ve responde 404; uno visible sin permiso, 403. En un plan
     cerrado no se crean acciones (409). `can_create_action` en `app/domain/permissions.py`.
   - El jefe **solo crea**: al crear fija la fecha límite (explícita o con el atajo +1/+2/+3) y el responsable.
     **Para el jefe el responsable es obligatorio** (sin él, 422 "Indica el responsable de la acción"), porque
@@ -150,7 +156,7 @@ filtro "Área" de los tableros (§4.1).
     demás (también el coordinador de planta, cuyas acciones gestiona otro) sigue prohibido. La lista de responsables
     posibles la ve quien puede crear acciones en ese plan; incluye al jefe y a nadie más de quien la pide. La regla 2
     no cambia: el jefe-responsable sube la evidencia y la envía a revisión; aprueba un aprobador distinto (§2.2).
-  - **Planes e importación:** solo el coordinador de planta (`can_manage_plans`).
+  - **Planes e importación:** solo los aprobadores, coordinador de planta y admin (`can_manage_plans`).
 
 ### 2.2 Estado (lo registra una persona)
 
@@ -158,21 +164,22 @@ filtro "Área" de los tableros (§4.1).
 La gente de campo no sube archivos: manda la confirmación por correo y el Aprobador la registra. Reemplaza la regla
 "completada = evidencia aprobada" mientras `EVIDENCIAS_HABILITADAS=false` (valor por defecto; con `true` vuelve el
 flujo con evidencias descrito en el resto de §2.2 y en §2.4, sin «Marcar cumplida» directo).
-- **Solo un coordinador de planta** pasa una acción a `completada` con **«Marcar cumplida»** (o llevando el avance
+- **Solo un coordinador de planta o un admin** (desde el 2026-12-05, §2.1) pasa una acción a `completada` con **«Marcar cumplida»** (o llevando el avance
   a 100 %, que abre ese mismo diálogo), desde `pendiente`, `en_progreso` o `en_revision`, **sin pasar por revisión**.
   Queda con avance 100. **Nadie marca cumplida una acción de la que es responsable** (tampoco otro coordinador sobre
-  la suya: la marca un coordinador distinto). Jefe, responsable, gerencia y admin no (403).
+  la suya: la marca un coordinador distinto o un admin). Jefe, responsable y gerencia no (403).
 - **Fecha de cumplimiento** (`completed_at`): por defecto hoy en la planta; editable, **nunca futura ni anterior al
   inicio del plan** (422). Es la que cuenta para "a tiempo / tarde" (§3) y para la **oportunidad** (§4).
 - **Nota «Cómo se verificó»** (`actions.completion_note`): opcional, máx. 500 caracteres; el formulario avisa de no
   escribir datos personales. **La ven solo quienes pueden descargar evidencias** (§2.4: coordinadores de planta,
-  gerencia, responsable actual y jefe del departamento, si ven el departamento; nunca el admin); los demás ven la
+  gerencia, responsable actual y jefe del departamento, si ven el departamento; también el admin desde el
+  2026-12-05); los demás ven la
   fecha de cumplimiento sin la nota. Nunca va en correos ni en logs.
 - Fecha, nota, avance 100 y el cambio de estado quedan en el diff de `audit_log` (evento `transition`).
 - **Avance:** jefes y responsables (con los permisos actuales de `can_update_progress`: el responsable o quien puede
   editar la acción) lo actualizan de **0 a 99 %**; el 100 % solo se registra al marcarla cumplida (`PATCH …/avance`
   con 100 → 422). Con las evidencias encendidas sigue de 0 a 100, como antes.
-- **Reabrir** una completada: solo un coordinador de planta (no la propia), con comentario obligatorio; vuelve a
+- **Reabrir** una completada: solo un coordinador de planta o un admin (no la propia), con comentario obligatorio; vuelve a
   `en_progreso`, vacía la fecha de cumplimiento y la nota, y si el avance estaba en 100 lo deja en 99 (con las
   evidencias apagadas el 100 % solo existe en `completada`).
 - **Acciones que ya estaban en revisión** al apagar las evidencias: el coordinador las cierra con «Marcar cumplida»
@@ -190,9 +197,10 @@ flujo con evidencias descrito en el resto de §2.2 y en §2.4, sin «Marcar cump
 #### 2.2.2 Flujo con evidencias (`EVIDENCIAS_HABILITADAS=true`)
 `pendiente → en_progreso → en_revision → completada`, más `cancelada`.
 - Pasar a `en_revision` exige al menos una evidencia adjunta.
-- Solo un coordinador de planta aprueba (→ `completada`) o rechaza (→ `en_progreso`, con comentario).
-- Reabrir una completada, cancelar o reactivar una cancelada lo hace un coordinador de planta y exige comentario.
-  El administrador **no** puede (cambia lo de v0.1, "coordinador o admin"; aplicado en `app/domain/workflow.py`).
+- Solo un aprobador (coordinador de planta o, desde el 2026-12-05, admin) aprueba (→ `completada`) o rechaza
+  (→ `en_progreso`, con comentario).
+- Reabrir una completada, cancelar o reactivar una cancelada lo hace un aprobador y exige comentario
+  (`APPROVER_ONLY` en `app/domain/workflow.py`; v0.2 se lo había quitado al admin y v0.16 se lo devuelve).
 - **Nadie aprueba, rechaza, cancela, reabre ni reactiva su propia acción** (también los coordinadores de
   planta). Propia = el actor es el responsable actual de la acción.
 - Además, **no aprueba ni rechaza quien subió cualquier evidencia de la acción** (en cualquier ciclo, incluidas
@@ -213,12 +221,12 @@ flujo con evidencias descrito en el resto de §2.2 y en §2.4, sin «Marcar cump
   cuenta como pendiente.
 - **Reactivar o reabrir** revalida al responsable (`can_be_responsible`, leído con bloqueo): una acción cerrada no
   impide desactivar a su responsable ni quitarle la membresía. Si ya no puede serlo, la acción vuelve **sin
-  responsable** (`responsible_id` en el diff) y un coordinador de planta la reasigna.
+  responsable** (`responsible_id` en el diff) y un aprobador la reasigna.
   Implementado en `app/services/actions.py` (`transition`).
 - **Las acciones y los planes no se borran** (no hay endpoint DELETE): una acción que ya no aplica se
   **cancela** (con comentario), así el historial y `audit_log` quedan completos.
 - El responsable de una acción solo actualiza su **avance** (`progress_pct`, 0–100), que no cambia el estado; el
-  resto de campos los edita un coordinador de planta (que no sea el responsable). El jefe que creó una acción no
+  resto de campos los edita un aprobador (que no sea el responsable). El jefe que creó una acción no
   la edita ni cambia su fecha (403), ni hace ninguna transición reservada (§2.1).
 - Acciones **completadas o canceladas** y cualquier acción de un **plan cerrado** no se editan (409): primero se
   reabre o reactiva la acción, o se reabre el plan.
@@ -236,7 +244,7 @@ flujo con evidencias descrito en el resto de §2.2 y en §2.4, sin «Marcar cump
   regresivo de los tableros (§4). Una acción con fecha límite posterior se **puede guardar**: la API la marca
   (`pasa_fin_plan`) y el formulario y la vista previa del importador lo advierten.
 `borrador → activo → cerrado`, y `cerrado → activo` (reapertura). Nada vuelve a `borrador`; cualquier otro cambio
-se rechaza. Lo cambia solo un coordinador de planta (`app/domain/plans.py`, `app/services/plans.py`).
+se rechaza. Lo cambia solo un aprobador, coordinador de planta o admin (`app/domain/plans.py`, `app/services/plans.py`).
 - **Cerrar** exige que todas sus acciones estén completadas o canceladas; si no, el error (409) las lista.
 - **Reabrir** exige motivo, que queda en el diff de `audit_log`; no se reabre un plan de un departamento inactivo.
 - El departamento de un plan no cambia después de crearlo.
@@ -270,10 +278,9 @@ se rechaza. Lo cambia solo un coordinador de planta (`app/domain/plans.py`, `app
   pendientes** por acción. El mismo archivo (mismo `sha256`) ya pendiente en la acción se rechaza (409 "Este archivo
   ya está adjunto a la acción"): un reintento con mala señal no duplica copias.
 - **Quién descarga** (y ve el nombre del archivo, quién la subió y el comentario de revisión): coordinadores de
-  planta, **gerencia** (decidido por el cliente, 2026-11-16), el responsable actual de la acción, quien la subió y el
-  jefe del departamento, **siempre que vean el departamento** (quien perdió la membresía ya no). El **admin nunca**,
-  aunque figure como responsable o como quien la subió. Los demás que ven el plan (consulta, otros miembros, admin
-  con membresía) ven cuántas evidencias hay, su fecha y su estado, pero **no** el
+  planta, **admin** (desde el 2026-12-05), **gerencia** (decidido por el cliente, 2026-11-16), el responsable actual de la acción, quien la subió y el
+  jefe del departamento, **siempre que vean el departamento** (quien perdió la membresía ya no). Cada descarga queda
+  en `audit_log`. Los demás que ven el plan (consulta, otros miembros) ven cuántas evidencias hay, su fecha y su estado, pero **no** el
   nombre, quién la subió, el comentario de revisión ni el archivo (mínimo necesario: puede haber datos de salud o
   maternidad). `can_download_evidence` en `app/domain/permissions.py`.
 - **Retirar:** quien la subió retira una evidencia `pendiente` mientras la acción siga en `pendiente` o
@@ -343,9 +350,9 @@ solo para mostrar.
 - **Alcance (decidido):** cada plan trae sus indicadores (`compute_compliance` con el umbral de su departamento).
   Los de un **departamento** se calculan con las acciones de sus planes **activos** (ni borrador ni cerrados).
   `GET /api/v1/indicadores` devuelve un bloque por departamento activo que el actor puede ver
-  (`can_view_department`) y el **total de planta** solo a quien ve todos los departamentos (coordinador de planta y
-  gerencia, `can_view_all_departments`). El total de planta suma los contadores de cada departamento (cada uno
-  con su umbral). Un admin sin membresías recibe una lista vacía.
+  (`can_view_department`) y el **total de planta** solo a quien ve todos los departamentos (coordinador de planta,
+  admin y gerencia, `can_view_all_departments`). El total de planta suma los contadores de cada departamento (cada uno
+  con su umbral).
 - **Avance esperado** = tiempo transcurrido entre inicio y vencimiento (idéntico a la columna K del Excel).
 
 ### 4.1 Tableros (fase 8, decidido por el cliente 2026-11-25: para todos los departamentos)
@@ -408,9 +415,8 @@ Solo lectura, calculados en el servidor en cada respuesta con "hoy" de la planta
 - **Por departamento y de planta** (`GET /api/v1/tablero[?departamento_id=][&areas=…]`): lo mismo con las acciones
   de los planes **activos**, más una fila por departamento. **Cambio de la fase 8b (2026-11-26):** sin
   `departamento_id` el alcance es **todo lo que el actor ve**: la planta para quien ve todos los departamentos
-  (coordinador de planta y gerencia, `alcance: "planta"`); para los demás, la suma de sus departamentos activos
-  (`alcance: "departamentos"`, nunca se rotula "planta"); sin ningún departamento visible (admin sin membresías),
-  403. El total de planta de `/indicadores` (§4) no cambia. Con `departamento_id`, ese departamento (404 si no lo
+  (coordinador de planta, admin y gerencia, `alcance: "planta"`); para los demás, la suma de sus departamentos activos
+  (`alcance: "departamentos"`, nunca se rotula "planta"); sin ningún departamento visible, 403. El total de planta de `/indicadores` (§4) no cambia. Con `departamento_id`, ese departamento (404 si no lo
   ve). Incluye la lista de acciones del grupo filtrado (máx. 50, por fecha límite) para la lista al hacer clic.
 - **Filtros:** distrito, finca, categoría, área (en el plan), prioridad, **estado** y condición; se aplican después
   de la visibilidad (nunca la amplían). En la web, desde v0.14, cada tablero muestra solo algunos como lista (arriba)
@@ -476,8 +482,9 @@ ni a usuarios inactivos, sin correo o con la invitación sin aceptar (`can_recei
    - **fechas límite reprogramadas** (reprogramar en bloque, §1.1; 2026-12-05): un solo aviso por responsable con
      cuántas de sus acciones se movieron y la fecha nueva (sin el motivo ni textos). Antes de enviar se descarta si
      ninguna sigue a su cargo, abierta y con esa fecha.
-   - **por revisar**: a los aprobadores activos que pueden aprobarla (`workflow.available_targets`, igual que "Por
-     revisar" del inicio): nunca al responsable ni a quien subió una evidencia de esa acción.
+   - **por revisar**: a los coordinadores de planta activos que pueden aprobarla (`workflow.available_targets`, igual
+     que "Por revisar" del inicio): nunca al responsable ni a quien subió una evidencia de esa acción. **El admin no
+     recibe avisos ni resúmenes** aunque actúe como Aprobador (2026-12-05, §2.1).
    - **rechazada** y **aprobada**: al responsable (sin el comentario de revisión).
    - Con las evidencias apagadas (§2.2.1) no se generan **por revisar**, **rechazada** ni **aprobada**, y el job
      descarta las que quedaran pendientes de envío; marcar cumplida no avisa. Las ya creadas siguen en la campana.
@@ -485,7 +492,7 @@ ni a usuarios inactivos, sin correo o con la invitación sin aceptar (`can_recei
    abiertas en planes activos:
    - al **jefe** de cada departamento, de su departamento: cumplimiento a la fecha, vencidas y por vencer en lista
      (N.º, plan, fecha límite y responsable) y cuántas están en revisión;
-   - a los **aprobadores y a gerencia**: un solo resumen **consolidado** de la planta (una fila por departamento y el
+   - a los **coordinadores de planta y a gerencia** (nunca al admin): un solo resumen **consolidado** de la planta (una fila por departamento y el
      total), con `app/services/indicators.py` (solo planes activos).
    - Implementado con la propuesta por defecto; **pendiente de que el cliente lo confirme** (`plan-trabajo.md`).
 
@@ -648,7 +655,7 @@ El importador es una función **permanente** de la plataforma, no solo la migrac
 Implementado en la fase 4 (`app/importers/excel_plan.py`, `app/services/imports.py`, `app/routers/imports.py`,
 pantalla `/importar`).
 - **Nunca escribe directo:** vista previa → confirmación humana → commit transaccional (registrado en `audit_log`).
-- **Quién importa:** solo el coordinador de planta (`can_manage_plans`): vista previa, confirmación, descarte y
+- **Quién importa:** solo los aprobadores, coordinador de planta y admin (`can_manage_plans`): vista previa, confirmación, descarte y
   descarga de la plantilla. El permiso se comprueba antes de analizar el archivo. La API usa siempre "hoy" de la planta;
   la fecha de corte a mano (`as_of`) queda solo para el CLI (`make import-check`).
 - **Cada archivo crea un plan nuevo** en el departamento que el usuario elige en la vista previa (debe existir y
@@ -736,8 +743,8 @@ pantalla `/importar`).
   archivo, **al confirmar** (nunca en la vista previa), con el almacenamiento de evidencias (§2.4: UUID en disco, tipo
   por contenido, endpoint autorizado). La vista previa ya valida el tipo con el mismo detector (`.xlsx` o `.xlsm`;
   el importador sigue aceptando `.xlsm` y el original se guarda tal cual), así ningún archivo pasa la vista previa y
-  falla al confirmar. Puede contener datos personales: lo descargan **solo los coordinadores de planta** (ni el admin,
-  ni el jefe, ni el responsable), siempre como adjunto, y cada descarga queda en `audit_log`. Las importaciones
+  falla al confirmar. Puede contener datos personales: lo descargan **solo los aprobadores** (coordinadores de
+  planta y, desde el 2026-12-05, el admin; ni gerencia, ni el jefe, ni el responsable), siempre como adjunto, y cada descarga queda en `audit_log`. Las importaciones
   anteriores a la fase 5 no tienen archivo: la interfaz no ofrece el botón. Conservación: no se borra nunca (como §2.4,
   decidido 2026-11-16).
 - **Archivo duplicado** (mismo `sha256` que una importación **confirmada**, en cualquier departamento; las vistas
@@ -759,10 +766,22 @@ sin hora; la web las trata como cadenas AAAA-MM-DD o días enteros en UTC (`apps
   `completed_at` si está cerrada (se ve si fue antes o después del límite), canceladas atenuadas, relleno con el
   avance manual y línea "Hoy". Precisión de día: semanas y meses son solo la cabecera. El rango va de la fecha más
   temprana a la más tardía de todas esas marcas, con 7 días de margen. **No se arrastra nada:** la fecha límite solo
-  la cambia el coordinador de planta, con motivo, desde el formulario (§1.1). Clic o Enter en una fila abre el
+  la cambia un aprobador, con motivo, desde el formulario (§1.1). Clic o Enter en una fila abre el
   mismo detalle que la lista.
+- **Buscar y filtrar acciones en el detalle del plan** (decidido por el cliente, 2026-12-05; Lista y Cronograma):
+  - **Buscar** por N.º («12», «N.º 12», «#12»: el número exacto) o por el texto de la acción y del hallazgo, sin
+    distinguir tildes ni mayúsculas; con varias palabras, deben estar todas, en cualquier orden.
+  - **Filtros:** condición, estado, responsable (con **«Sin responsable»**, para encontrar las que hay que asignar),
+    área, distrito, finca, categoría y prioridad. Las opciones salen del propio plan: un filtro sin datos en el plan
+    no se muestra, y un valor que el plan ya no tiene (enlace viejo) se ignora.
+  - **«Casi listas»:** solo las abiertas (pendiente, en proceso, en revisión) con avance ≥ 90 %, de más a menos
+    avance. Sin ese atajo, el orden es el de siempre (la más urgente primero).
+  - Los filtros viven en la URL (`?q=…&finca=…&responsable=ninguno&casi_listas=1`): se conservan al recargar y al
+    compartir el enlace. Contador «N de M acciones» y «Limpiar filtros»; en celular se pliegan tras «Filtros (n)».
+  - Solo cambian lo que se ve: la lista, el cronograma y «Reprogramar» (§1.1) usan lo filtrado. No es un permiso:
+    quien ve el plan ve las mismas acciones que antes. Lógica pura en `apps/web/src/actionFilters.ts`.
 - **Calendario** (`/calendario`, `GET /api/v1/calendario`): una entrada por acción en su `due_date`, de planes
-  **activos** de los departamentos que el usuario puede ver (misma visibilidad que Planes; un admin sin membresía
-  no ve nada). Filtros: departamento (nunca amplía la visibilidad), "Solo mis acciones" (de las que es responsable),
+  **activos** de los departamentos que el usuario puede ver (misma visibilidad que Planes; el admin, como el
+  coordinador de planta, ve todos). Filtros: departamento (nunca amplía la visibilidad), "Solo mis acciones" (de las que es responsable),
   "Ocultar cerradas" (completadas) y "Mostrar canceladas" (ocultas por defecto). Rango de máximo 12 meses
   (366 días; más → 422); sin rango, el mes de hoy en la planta. Respuesta ligera: sin evidencias.

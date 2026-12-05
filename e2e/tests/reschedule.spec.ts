@@ -96,3 +96,33 @@ test('la API rechaza reprogramar a quien no edita acciones', async ({ apiAs }) =
     expect([403, 404], `${role}: ${r.status()}`).toContain(r.status())
   }
 })
+
+test('reprogramar toca solo lo que dejan ver los filtros (por finca)', async ({ apiAs, pageAs }) => {
+  const api = await apiAs('aprobador')
+  const { plan, ids } = await newPlanWithActions(api)
+  // Dos abiertas: una en cada finca (la tercera está cancelada)
+  for (const [id, finca] of [
+    [ids[0], 'Finca Ficticia Norte'],
+    [ids[1], 'Finca Ficticia Sur'],
+  ] as const) {
+    const r = await api.patch(`/api/v1/actions/${id}`, { data: { finca } })
+    expect(r.status(), await r.text()).toBe(200)
+  }
+  const newDate = addDays(plantToday(), 75)
+  const page = await pageAs('aprobador')
+  await page.goto(`/planes/${plan}?finca=${encodeURIComponent('Finca Ficticia Norte')}`)
+  await page.getByRole('button', { name: 'Reprogramar', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Reprogramar acciones' })
+  await expect(dialog.getByText(/Se reprogramarán 1 acción/)).toBeVisible()
+  await dialog.getByLabel('Nueva fecha límite').fill(newDate)
+  await dialog.getByLabel('Motivo del cambio de fecha').fill('Lluvias en la finca (prueba)')
+  await dialog.getByRole('button', { name: /^Reprogramar 1 acci/ }).click()
+  await expect(dialog).toBeHidden()
+
+  const detail = (await (await api.get(`/api/v1/plans/${plan}`)).json()) as {
+    acciones: { id: number; fecha_limite: string }[]
+  }
+  const due = new Map(detail.acciones.map((a) => [a.id, a.fecha_limite]))
+  expect(due.get(ids[0])).toBe(newDate)
+  expect(due.get(ids[1])).toBe(addDays(plantToday(), 20)) // la de la otra finca no cambia
+})

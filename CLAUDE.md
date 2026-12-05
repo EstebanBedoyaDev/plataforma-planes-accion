@@ -53,13 +53,15 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
 1. **Estado ≠ condición.** `actions.status` (pendiente, en_progreso, en_revision, completada, cancelada) lo cambia
    una persona. La condición (al_dia, por_vencer, vencida, en_revision, cumplida, cumplida_tarde, cancelada) se
    calcula en `app/domain/condition.py` con `today` inyectado. Nunca guardar la condición en BD.
-2. **Completada = la marca un Aprobador** (decisión del cliente, 2026-11-28; reglas-negocio §2.2.1). Solo un coordinador de
-   planta pasa la acción a `completada` con «Marcar cumplida» (o llevando el avance a 100 %), directo, con avance 100, fecha de
+2. **Completada = la marca un Aprobador** (decisión del cliente, 2026-11-28; reglas-negocio §2.2.1). Solo un aprobador
+   (`permissions.is_approver`: coordinador de planta o, desde el 2026-12-05, admin) pasa la acción a `completada` con «Marcar cumplida» (o llevando el avance a 100 %), directo, con avance 100, fecha de
    cumplimiento (por defecto hoy de la planta; nunca futura ni anterior al inicio del plan; cuenta para "a tiempo") y nota
    opcional «Cómo se verificó» (máx. 500, visible como las evidencias). Jefes y responsables, avance 0–99 %. Nadie marca
    cumplida, cancela, reabre ni reactiva su propia acción; reabrir y cancelar exigen comentario (`app/domain/workflow.py`,
    `app/domain/completion.py`). Evidencias apagadas con `EVIDENCIAS_HABILITADAS=false` (por defecto): con `true` vuelve el
-   flujo anterior (responsable sube → `en_revision` → otro coordinador aprueba; no aprueba ni rechaza quien subió evidencia).
+   flujo anterior (responsable sube → `en_revision` → otro aprobador aprueba; no aprueba ni rechaza quien subió evidencia).
+   El admin hace todo lo del Aprobador (ve todos los departamentos sin membresías) y conserva departamentos y usuarios,
+   pero nunca es responsable de acciones ni recibe avisos o correos (reglas-negocio §2.1).
 3. **Fechas como `DATE`** (sin hora), en la zona horaria de la planta. Nunca usar `date.today()` dentro de la
    lógica de dominio: recibir `today` como parámetro. **Marcas de tiempo (`DateTime`: created_at, updated_at,
    audit_log.at…) siempre en UTC** (`app/db.py` fija `time_zone='+00:00'` por conexión; en Python usar `app.config.utcnow()`, nunca
@@ -141,10 +143,15 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
   (`departmentGroups`; sin «completadas y sin completar» desde 2026-12-05). Reprogramar en bloque (2026-12-05):
   `actions.reschedule` (todo o nada, una entrada `update` por acción y otra `reschedule_actions` del plan),
   `POST /plans/{id}/reprogramar`, `PlanOut.reprogramable`, aviso `fechas_cambiadas` (uno por responsable,
-  `alerts.PLAN_KINDS`); web `src/reschedule.ts`, `components/RescheduleModal.tsx`. `sql/schema_mysql.sql` es solo
+  `alerts.PLAN_KINDS`); web `src/reschedule.ts`, `components/RescheduleModal.tsx`. Buscar y filtrar en el detalle del plan
+  (2026-12-05): lógica pura en `src/actionFilters.ts` (filtros en la URL, opciones sacadas del plan, «Sin responsable»,
+  «Casi listas»), `src/text.ts` (`normalizeText`) y `components/ActionFilterBar.tsx`; lista, cronograma y «Reprogramar»
+  usan lo filtrado. `sql/schema_mysql.sql` es solo
   referencia.
 - El rol `coordinador_planta` se muestra al usuario como **"Aprobador"** (`labels.ts` y mensajes de la API); el
-  código, la API y la BD conservan `coordinador_planta`. Crear acciones: `can_create_action` (coordinador de planta
+  código, la API y la BD conservan `coordinador_planta`. Lo del Aprobador se comprueba con `permissions.is_approver`
+  (coordinador de planta o admin); `is_plant_coordinator` queda para lo exclusivo del rol (usuarios que gestiona,
+  responsable en cualquier departamento, destinatario de avisos). Crear acciones: `can_create_action` (aprobador
   o jefe del departamento del plan); editarlas sigue en `can_edit_action`; planes e importación, `can_manage_plans`.
 - Frontend sin reglas de permisos propias: el menú y los botones salen de `permisos` de `/auth/me`, de
   `gestionable` de cada usuario, de `transiciones_disponibles`/`editable` de planes y acciones y de
