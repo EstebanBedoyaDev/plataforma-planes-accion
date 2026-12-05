@@ -242,6 +242,7 @@ export const NOTIFICATION_KIND_LABEL: Record<string, string> = {
   asignada: 'Acción asignada',
   asignadas_plan: 'Acciones asignadas',
   fecha_cambiada: 'Fecha límite cambiada',
+  fechas_cambiadas: 'Fechas límite reprogramadas',
   por_revisar: 'Evidencia por revisar',
   rechazada: 'Evidencia rechazada',
   aprobada: 'Acción aprobada',

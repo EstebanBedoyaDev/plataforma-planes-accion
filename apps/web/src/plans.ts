@@ -50,6 +50,8 @@ export interface Plan {
   acciones_creables: boolean
   /** Al crear una acción: el responsable es obligatorio (quien crea no podrá asignarlo después). */
   responsable_obligatorio: boolean
+  /** «Reprogramar» en bloque; qué acciones entran lo dice el `editable` de cada una. */
+  reprogramable: boolean
   indicadores: Indicators
   /** Fecha de corte de los indicadores (hoy en la planta). */
   hoy_planta: string
@@ -283,6 +285,19 @@ export function useCreateAction() {
     mutationFn: ({ planId, ...body }: ActionInput & { planId: number }) =>
       api<Action>(`/api/v1/plans/${planId}/actions`, { method: 'POST', body: JSON.stringify(body) }),
     onSuccess: (a) => invalidate(a.plan_id),
+  })
+}
+
+/** Reprogramar en bloque (2026-12-05): todo o nada, con motivo; la API avisa una vez a cada responsable. */
+export function useRescheduleActions(planId: number) {
+  const invalidate = useInvalidate()
+  return useMutation({
+    mutationFn: (body: { acciones: number[]; fecha_limite: string; motivo: string }) =>
+      api<{ reprogramadas: number; sin_cambio: number }>(`/api/v1/plans/${planId}/reprogramar`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    onSuccess: () => invalidate(planId),
   })
 }
 

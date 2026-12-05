@@ -15,8 +15,10 @@ import { NoAccess } from '../components/NoAccess'
 import { PlanGantt } from '../components/PlanGantt'
 import { PlanForm } from '../components/PlanForm'
 import { PlanStatusButtons } from '../components/PlanStatusButtons'
+import { RescheduleModal } from '../components/RescheduleModal'
 import { byUrgency, CONDITION_LABEL, CONDITION_URGENCY, formatCutoff, formatDate } from '../labels'
 import { usePlan } from '../plans'
+import { rescheduleTargets } from '../reschedule'
 import { PlanStatusBadge } from '../components/PlanStatusBadge'
 
 // Los gráficos (@mantine/charts + recharts) se cargan solo al abrir el tablero
@@ -70,6 +72,7 @@ export function PlanDetailPage() {
   const download = useDownload()
   const [editing, setEditing] = useState<number | 'new' | null>(null)
   const [editingPlan, setEditingPlan] = useState(false)
+  const [rescheduling, setRescheduling] = useState(false)
   const [condition, setCondition] = useState<string | null>(null)
   const evidences = useEvidencesEnabled()
   const review = showReview(evidences, (plan.data?.acciones ?? []).filter((a) => a.condicion === 'en_revision').length)
@@ -180,6 +183,15 @@ export function PlanDetailPage() {
               onChange={setCondition}
             />
           )}
+          {p.reprogramable && p.acciones.length > 0 && view !== 'tablero' && (
+            <Button
+              variant="default"
+              disabled={rescheduleTargets(shown).targets.length === 0}
+              onClick={() => setRescheduling(true)}
+            >
+              Reprogramar
+            </Button>
+          )}
           {p.acciones_creables && <Button onClick={() => setEditing('new')}>Nueva acción</Button>}
         </Group>
       </Group>
@@ -241,6 +253,14 @@ export function PlanDetailPage() {
           />
         )}
       </Modal>
+
+      <RescheduleModal
+        planId={p.id}
+        planEnd={p.fecha_fin}
+        shown={shown}
+        opened={rescheduling}
+        onClose={() => setRescheduling(false)}
+      />
 
       <Modal opened={editingPlan} onClose={() => setEditingPlan(false)} title="Editar plan" fullScreen={fullScreen}>
         {editingPlan && <PlanForm plan={p} onDone={() => setEditingPlan(false)} />}

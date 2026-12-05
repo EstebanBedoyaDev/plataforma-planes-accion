@@ -45,6 +45,13 @@ describe('campana', () => {
     expect(notificationContext(item({ tipo: 'resumen_planta' }))).toBe('Ver indicadores')
   })
 
+  it('reprogramadas en bloque: cuántas y la fecha nueva, sin el texto de ninguna', () => {
+    const bulk = item({ tipo: 'fechas_cambiadas', seq: null, fecha_limite: '2027-01-22', cantidad: 3 })
+    expect(notificationTitle(bulk)).toBe('Fechas límite reprogramadas')
+    expect(notificationContext(bulk)).toBe('Departamento SSO · Plan SSO · 3 acciones · nueva fecha 22/01/2027')
+    expect(notificationText(bulk)).toBeNull()
+  })
+
   it('sin acceso: "Acción no disponible", nada del plan ni de la acción', () => {
     const hidden = item({ disponible: false, departamento: null, plan_titulo: null, seq: null, texto_accion: null })
     expect(notificationContext(hidden)).toBe(UNAVAILABLE)

@@ -581,9 +581,10 @@ export function DashboardView({
   departments = [],
   children,
 }: {
-  /** Áreas: sin distrito, finca, categoría ni prioridad, con barras por departamento (pedido del cliente, §4.1). */
+  /** Áreas: sin distrito, finca, categoría ni prioridad, con avance por departamento (pedido del cliente, §4.1). */
   kind: DashboardKind
-  /** Tablero de Áreas general: barras por departamento (`departmentGroups`). */
+  /** Tablero de Áreas general: avance por departamento (`departmentGroups`). Sin el gráfico «completadas y sin
+   *  completar» por departamento (quitado por el cliente, 2026-12-05). */
   departments?: GroupData[]
   resumen: DashboardSummary
   conteo: Countdown | null
@@ -605,14 +606,11 @@ export function DashboardView({
   const scope: DashboardScope = scopeOptions ? 'general' : 'plan'
   const infra = kind === 'infraestructura'
   const charts: ReactNode[] = []
-  // Áreas: por departamento (como distrito/finca y categoría de Infraestructura), sin «Avance por prioridad»
+  // Áreas: avance por departamento (como distrito/finca de Infraestructura), sin «Avance por prioridad»
   if (!infra && departments.length > 0)
     charts.push(
       <ChartCard key="dep-avance" title="Avance por departamento" subtitle="Completadas sobre el total (sin canceladas)">
         <PlaceProgress groups={departments} label="departamento" onPick={pickDepartment} />
-      </ChartCard>,
-      <ChartCard key="dep-barras" title="Por departamento: completadas y sin completar">
-        <GroupBars groups={departments} onPick={pickDepartment} />
       </ChartCard>,
     )
   if (infra)
