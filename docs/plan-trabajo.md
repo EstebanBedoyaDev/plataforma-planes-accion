@@ -53,6 +53,23 @@ Detalle en `docs/reglas-negocio.md` §2.1 y §2.4 (v0.7).
 3. **Tipos de archivo:** fotos del teléfono, Word y Excel confirmados; el código no cambia (JPG, PNG, PDF, `.docx`,
    `.xlsx`). HEIC, `.doc`/`.xls` y Office con contraseña siguen rechazados (verificación del piloto).
 
+### Decisiones del cliente (2026-12-05) — admin, buscar y filtrar, reprogramar en bloque
+Detalle en `docs/reglas-negocio.md` v0.15 (y v0.16 con los puntos 1 y 2). Se entregan en dos PR: primero 3 y 4,
+después 1 y 2.
+1. **Administrador con acceso total:** ve y hace todo lo del Aprobador (todos los departamentos, planes, importar,
+   acciones, marcar cumplida, reabrir, cancelar, reactivar, archivo original, nota «Cómo se verificó» y evidencias)
+   y conserva lo suyo (departamentos, usuarios, cualquier rol). Siguen: nadie actúa sobre su propia acción ni sobre
+   una en la que subió evidencia; el admin no es responsable, no aparece en Usuarios para quien no es admin y no
+   recibe avisos ni correos (cuenta de soporte).
+2. **Buscar y filtrar acciones en el plan** (Lista y Cronograma): por N.º o texto (sin distinguir tildes ni
+   mayúsculas) y por condición, estado, responsable (también «Sin responsable»), área, distrito, finca, categoría y
+   prioridad, solo los que tienen datos en el plan; atajo «Casi listas» (abiertas con avance ≥ 90 %, por avance);
+   filtros en la URL.
+3. **Reprogramar en bloque** las acciones abiertas que se ven, con nueva fecha y motivo obligatorio, en una
+   transacción; un aviso por responsable. Uso inmediato: llevar las abiertas de Infraestructura al 22/01/2027.
+4. **Sin el gráfico «Por departamento: completadas y sin completar»** en el tablero de Áreas; queda «Avance por
+   departamento».
+
 ### Decisión del cliente (2026-11-28) — cumplimiento sin evidencias
 Detalle en `docs/reglas-negocio.md` §2.2.1 (v0.12). La gente de campo no va a subir archivos: manda la confirmación
 por correo y el **Aprobador marca la acción como cumplida** (fecha de cumplimiento y nota «Cómo se verificó»

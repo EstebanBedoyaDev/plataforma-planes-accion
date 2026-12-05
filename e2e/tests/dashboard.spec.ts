@@ -1,5 +1,5 @@
-/** Tableros (fase 8, 8b, rediseño y ajustes del cliente 2026-11-29): «Indicadores – Áreas» solo con el filtro Área y
- * barras por departamento, «Indicadores – Infraestructura» con distrito, finca, categoría y prioridad; N.º de
+/** Tableros (fase 8, 8b, rediseño y ajustes del cliente 2026-11-29 y 2026-12-05): «Indicadores – Áreas» solo con el
+ * filtro Área y el avance por departamento (sin «completadas y sin completar»), «Indicadores – Infraestructura» con distrito, finca, categoría y prioridad; N.º de
  * actividades y cumplimiento a la fecha (sin «Avance»); tarjetas por estado sin Total y por condición Vencida · Por
  * vencer · Cumplida; cuenta regresiva solo con círculos; estado y condición, siempre visibles como chip. */
 import type { Page } from '@playwright/test'
@@ -85,9 +85,10 @@ test('Indicadores – Áreas: tarjetas por condición, cuenta regresiva y sin di
   }
   const parts = await Promise.all(['Sin empezar', 'En proceso', 'Completadas'].map(value))
   expect(parts.reduce((a, b) => a + b, 0)).toBe(await totalActivities(page))
-  // Barras por departamento (como distrito/finca y categoría de Infraestructura), con su tabla
+  // Avance por departamento (como distrito/finca de Infraestructura); el gráfico «completadas y sin completar» por
+  // departamento lo quitó el cliente (2026-12-05)
   await expect(page.getByRole('heading', { name: 'Avance por departamento' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Por departamento: completadas y sin completar' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Por departamento: completadas y sin completar' })).toHaveCount(0)
   const bars = page.getByRole('list', { name: 'Avance por departamento' })
   await expect(bars.getByRole('listitem').first()).toBeVisible()
   // Clic en un departamento: filtro «Área» visible, que se quita
