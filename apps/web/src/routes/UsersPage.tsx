@@ -34,6 +34,7 @@ import {
   useSetActive,
   useUsers,
 } from '../users'
+import { normalizeText } from '../text'
 
 type StatusFilter = 'activos' | 'activo' | 'inactivo' | 'pendiente'
 
@@ -49,10 +50,6 @@ function matchesStatus(u: User, s: StatusFilter): boolean {
   if (s === 'inactivo') return !u.activo
   if (s === 'pendiente') return u.activo && u.invitacion_pendiente
   return u.activo && !u.invitacion_pendiente
-}
-
-function normalize(text: string): string {
-  return text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 }
 
 function StatusBadge({ user }: { user: User }) {
@@ -102,10 +99,10 @@ export function UsersPage() {
   const resetErrors = fieldErrors(resetPassword.error)
 
   const filtered = useMemo(() => {
-    const q = normalize(search.trim())
+    const q = normalizeText(search.trim())
     return (users.data ?? []).filter(
       (u) =>
-        (!q || normalize(`${u.nombre} ${u.email ?? ''}`).includes(q)) &&
+        (!q || normalizeText(`${u.nombre} ${u.email ?? ''}`).includes(q)) &&
         (!roleFilter || u.rol_global === roleFilter) &&
         (!deptFilter || u.departamentos.some((d) => String(d.id) === deptFilter)) &&
         (!statusFilter || matchesStatus(u, statusFilter as StatusFilter)),
