@@ -387,6 +387,36 @@ class AlertRun(Base):
     discarded: Mapped[int] = mapped_column(Integer, default=0)
 
 
+class ActionSnapshot(Base):
+    """Foto de una acción al cierre de un día de la planta (evolución del cumplimiento, reglas-negocio §4.2): lo que
+    registra una persona (estado, avance y fechas), nunca la condición ni textos. La escribe solo el job."""
+
+    __tablename__ = "action_snapshots"
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    action_id: Mapped[int] = mapped_column(ForeignKey("actions.id"), primary_key=True, index=True)
+    status: Mapped[Status] = mapped_column(
+        Enum(Status, values_callable=lambda e: [m.value for m in e], name="snapshot_status")
+    )
+    progress_pct: Mapped[int | None] = mapped_column(Integer)
+    start_date: Mapped[date | None] = mapped_column(Date)
+    due_date: Mapped[date] = mapped_column(Date)
+
+
+class SnapshotRun(Base):
+    """Un día de fotos ya tomado. `snapshot_for` (único) se escribe en la misma transacción que sus filas: si falla a
+    medias, el día no queda marcado y la siguiente ejecución lo reintenta (patrón de `alert_runs`)."""
+
+    __tablename__ = "snapshot_runs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime)  # UTC
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime)
+    snapshot_for: Mapped[date] = mapped_column(Date, unique=True)
+    actions: Mapped[int] = mapped_column(Integer, default=0)  # filas escritas
+    # Día reconstruido desde audit_log en la primera ejecución (anterior a ayer). Un relleno de días que el cron se
+    # saltó no lo marca: se toma igual, rebobinando audit_log.
+    reconstructed: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
 class ImportBatch(Base):
     """Una importación de Excel: nace en `preview` y termina `confirmado` (con su plan) o `descartado` (§9).
 

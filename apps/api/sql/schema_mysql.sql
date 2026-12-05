@@ -49,6 +49,18 @@ CREATE TABLE login_locks (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 
+CREATE TABLE snapshot_runs (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	started_at DATETIME NOT NULL, 
+	finished_at DATETIME, 
+	snapshot_for DATE NOT NULL, 
+	actions INTEGER NOT NULL, 
+	reconstructed BOOL NOT NULL, 
+	CONSTRAINT pk_snapshot_runs PRIMARY KEY (id), 
+	CONSTRAINT uq_snapshot_runs_snapshot_for UNIQUE (snapshot_for)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+
 CREATE TABLE standards (
 	id INTEGER NOT NULL AUTO_INCREMENT, 
 	code VARCHAR(40) NOT NULL, 
@@ -241,6 +253,19 @@ CREATE TABLE import_batches (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE INDEX ix_import_batches_sha256 ON import_batches (sha256);
+
+CREATE TABLE action_snapshots (
+	day DATE NOT NULL, 
+	action_id INTEGER NOT NULL, 
+	status ENUM('pendiente','en_progreso','en_revision','completada','cancelada') NOT NULL, 
+	progress_pct INTEGER, 
+	start_date DATE, 
+	due_date DATE NOT NULL, 
+	CONSTRAINT pk_action_snapshots PRIMARY KEY (day, action_id), 
+	CONSTRAINT fk_action_snapshots_action_id_actions FOREIGN KEY(action_id) REFERENCES actions (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE INDEX ix_action_snapshots_action_id ON action_snapshots (action_id);
 
 CREATE TABLE comments (
 	id INTEGER NOT NULL AUTO_INCREMENT, 

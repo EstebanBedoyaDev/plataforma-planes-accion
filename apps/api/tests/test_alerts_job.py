@@ -591,3 +591,44 @@ def test_cli_exit_code_when_smtp_stops(db, org, smtp, session_factory):
     smtp.fail_next(smtplib.SMTPAuthenticationError(535, b"5.7.8 bad"))
     now = datetime(2026, 10, 11, 9, 0, tzinfo=_settings().tz)
     assert cli.main([], settings=_settings(), session_factory=session_factory, plant_now=now) == 1
+
+
+# ---------- fotos de la evolución (§4.2) ----------
+
+
+def test_cli_takes_the_daily_photos_before_alerts_time(db, org, smtp, session_factory, capsys):
+    from app.models import ActionSnapshot, AuditLog
+
+    a = _action(db, org, days=5)
+    db.add(
+        AuditLog(
+            entity="action",
+            entity_id=a.id,
+            event="create",
+            user_id=None,
+            diff={"status": [None, "pendiente"], "due_date": [None, a.due_date.isoformat()]},
+            at=datetime(2026, 10, 9, 15, 0, tzinfo=UTC).replace(tzinfo=None),
+        )
+    )
+    db.commit()
+    early = datetime(2026, 10, 11, 0, 10, tzinfo=_settings().tz)  # antes de ALERTS_TIME: las fotos no esperan
+    assert cli.main([], settings=_settings(), session_factory=session_factory, plant_now=early) == 0
+    assert "Fotos de la evolución: 2 día(s), 2 fila(s)." in capsys.readouterr().out
+    assert sorted(s.day for s in db.scalars(select(ActionSnapshot))) == [date(2026, 10, 9), date(2026, 10, 10)]
+    assert cli.main([], settings=_settings(), session_factory=session_factory, plant_now=early) == 0
+    assert "Fotos de la evolución: 0 día(s), 0 fila(s)." in capsys.readouterr().out
+
+
+def test_cli_photo_failure_does_not_stop_the_alerts(db, org, smtp, session_factory, capsys, monkeypatch, caplog):
+    from app.services import progress_history
+
+    def boom(*a, **kw):
+        raise RuntimeError(SECRET)
+
+    monkeypatch.setattr(progress_history, "take", boom)
+    _action(db, org, days=5)
+    on_time = datetime(2026, 10, 11, 6, 30, tzinfo=_settings().tz)
+    with caplog.at_level(logging.ERROR, logger="app.alerts"):
+        assert cli.main([], settings=_settings(), session_factory=session_factory, plant_now=on_time) == 0
+    assert "creados 1, enviados 1" in capsys.readouterr().out
+    assert "RuntimeError" in caplog.text and SECRET not in caplog.text

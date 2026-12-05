@@ -7,6 +7,9 @@
 - Fuera de producción solo envía a un servidor SMTP local (Mailpit); con cualquier otro se niega.
 - Opciones solo de desarrollo (se niegan con ENV=production): `--fecha AAAA-MM-DD` e `--ignorar-hora`.
   `--simular` muestra los conteos sin escribir ni enviar.
+- Antes de los avisos, en el mismo cerrojo y a cualquier hora, toma las fotos diarias de la evolución del
+  cumplimiento (reglas-negocio §4.2, `services/progress_history.take`): días pendientes hasta ayer. Si fallan, se
+  registra solo el tipo de error y los avisos siguen.
 - Salida: una línea con los conteos (sin direcciones, nombres ni textos). Código 1 si el servidor SMTP detuvo el
   envío (autenticación o cuota), para que cron lo informe.
 """
@@ -23,7 +26,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import Settings, get_settings, utcnow
 from app.mailer import MailNotAllowed, SmtpSender, ensure_allowed
-from app.services import alerts
+from app.services import alerts, progress_history
 
 LOCK_NAME = "planes_alertas"
 log = logging.getLogger("app.alerts")
@@ -42,6 +45,18 @@ def single_run(engine: Engine) -> Iterator[bool]:
         finally:
             if got:
                 conn.execute(text("SELECT RELEASE_LOCK(:name)"), {"name": LOCK_NAME})
+
+
+def _snapshots(
+    session_factory: sessionmaker[Session], *, today: date, simulate: bool
+) -> progress_history.SnapshotResult | None:
+    """Fotos diarias (§4.2). Un fallo no detiene los avisos; el log lleva solo el tipo de error (nunca datos)."""
+    try:
+        with session_factory() as db:
+            return progress_history.take(db, today=today, now=utcnow(), simulate=simulate)
+    except Exception as e:  # noqa: BLE001
+        log.error("fotos de la evolución no tomadas: %s", type(e).__name__)
+        return None
 
 
 def _parse(argv: list[str] | None) -> argparse.Namespace:
@@ -83,6 +98,7 @@ def main(
         if not got:
             print("Otra ejecución del job de avisos está en curso: esta termina sin hacer nada.")
             return 0
+        snapshot = _snapshots(session_factory, today=today, simulate=args.simular)
         with session_factory() as db, SmtpSender(settings) as sender:
             result = alerts.run(
                 db,
@@ -95,6 +111,8 @@ def main(
             )
     if not generate_today:
         print(f"Aún no son las {settings.alerts_time:%H:%M} en la planta: solo se enviaron los pendientes.")
+    if snapshot is not None:
+        print(f"Fotos de la evolución: {snapshot.days} día(s), {snapshot.rows} fila(s).")
     print(result.summary_line())
     return 1 if result.stopped_code else 0
 
