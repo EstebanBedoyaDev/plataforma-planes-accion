@@ -307,7 +307,7 @@ interface CardProps {
 
 // ---------- gráficos ----------
 
-function ChartCard({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
+export function ChartCard({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
   return (
     <Card withBorder padding="md" radius="md">
       <Stack gap="sm">
@@ -327,7 +327,7 @@ function ChartCard({ title, subtitle, children }: { title: string; subtitle?: st
   )
 }
 
-function DataTable({ label, children }: { label: string; children: ReactNode }) {
+export function DataTable({ label, children }: { label: string; children: ReactNode }) {
   return (
     <Accordion variant="contained" chevronPosition="left">
       <Accordion.Item value="tabla">
@@ -579,6 +579,7 @@ export function DashboardView({
   hoy,
   kind,
   departments = [],
+  evolution,
   children,
 }: {
   /** Áreas: sin distrito, finca, categoría ni prioridad, con avance por departamento (pedido del cliente, §4.1). */
@@ -594,6 +595,8 @@ export function DashboardView({
   filters: DashboardFilters
   onFilters: (f: DashboardFilters) => void
   hoy: string
+  /** Gráfico «Evolución del cumplimiento» (§4.2, `ProgressEvolution`): lo pone quien usa el tablero, con su consulta. */
+  evolution?: ReactNode
   /** Lista de acciones del grupo elegido (la pone quien usa el tablero). */
   children?: ReactNode
 }) {
@@ -673,6 +676,7 @@ export function DashboardView({
           {charts}
         </SimpleGrid>
       )}
+      {evolution}
       <ChartCard
         title="Cumplidas frente a planeadas, por semana"
         subtitle="Acumulado. Planeadas según la fecha límite original; las semanas futuras no tienen cumplidas."

@@ -144,3 +144,24 @@ test('el jefe de RH no ve el tablero de Infraestructura', async ({ pageAs }) => 
   await page.goto('/indicadores')
   await expect(page).toHaveURL(/\/indicadores\/areas$/)
 })
+
+test('evolución del cumplimiento en el tablero del plan y en Áreas, sin estado ni condición', async ({
+  apiAs,
+  pageAs,
+}) => {
+  const api = await apiAs('aprobador')
+  const plan = await planId(api, PLANS.rh)
+  const res = await api.get(`/api/v1/plans/${plan}/tablero/evolucion`)
+  expect(res.ok()).toBeTruthy()
+  const body = await res.json()
+  expect(body.puntos.at(-1).fecha).toBe(body.hoy_planta) // el último punto es hoy, en vivo
+
+  const page = await pageAs('aprobador')
+  await page.goto(`/planes/${plan}?vista=tablero`)
+  await expect(page.getByRole('heading', { name: 'Evolución del cumplimiento' })).toBeVisible()
+  // Sin el job en este entorno no hay fotos: el gráfico lo dice en vez de quedar vacío
+  await expect(page.getByText(/^La evolución empieza hoy/)).toBeVisible()
+
+  await page.goto('/indicadores/areas?estado=completada')
+  await expect(page.getByText('El filtro de estado no se aplica a la evolución.', { exact: false })).toBeVisible()
+})

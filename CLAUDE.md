@@ -146,7 +146,11 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
   `alerts.PLAN_KINDS`); web `src/reschedule.ts`, `components/RescheduleModal.tsx`. Buscar y filtrar en el detalle del plan
   (2026-12-05): lógica pura en `src/actionFilters.ts` (filtros en la URL, opciones sacadas del plan, «Sin responsable»,
   «Casi listas»), `src/text.ts` (`normalizeText`) y `components/ActionFilterBar.tsx`; lista, cronograma y «Reprogramar»
-  usan lo filtrado. `sql/schema_mysql.sql` es solo
+  usan lo filtrado. Evolución del cumplimiento (2026-12-05, reglas-negocio §4.2): fotos diarias por acción
+  (`action_snapshots`, marcador `snapshot_runs`) que toma el job de avisos (`progress_history.take`, rebobinando
+  `audit_log`; la primera vez reconstruye con comprobación por plan), series puras en `app/domain/progress_history.py`,
+  `GET /plans/{id}/tablero/evolucion` y `GET /tablero/evolucion` (sin filtros de estado ni condición); web
+  `src/evolution.ts`, `components/ProgressEvolution.tsx`. `sql/schema_mysql.sql` es solo
   referencia.
 - El rol `coordinador_planta` se muestra al usuario como **"Aprobador"** (`labels.ts` y mensajes de la API); el
   código, la API y la BD conservan `coordinador_planta`. Lo del Aprobador se comprueba con `permissions.is_approver`

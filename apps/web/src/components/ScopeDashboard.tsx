@@ -23,6 +23,8 @@ import { ErrorAlert } from './ConflictDetails'
 import { useEvidencesEnabled } from '../auth'
 import { showReview } from '../completion'
 import { DashboardView } from './Dashboard'
+import { ProgressEvolution } from './ProgressEvolution'
+import { useScopeEvolution } from '../evolution'
 
 
 export default function ScopeDashboard({
@@ -38,6 +40,7 @@ export default function ScopeDashboard({
   const filters = sanitizeFilters(filtersFromSearch(params), tipo, 'general')
   const setFilters = (f: DashboardFilters) => setParams(filtersToSearch(f), { replace: true })
   const dash = useScopeDashboard(null, filters, departments.length > 0, tipo)
+  const evolution = useScopeEvolution(filters, departments.length > 0, tipo)
   const evidences = useEvidencesEnabled()
   if (!departments.length) return null
   const review = showReview(evidences, ...(dash.data?.departamentos ?? []).map((r) => r.indicadores.en_revision))
@@ -63,6 +66,7 @@ export default function ScopeDashboard({
           filters={filters}
           onFilters={setFilters}
           hoy={dash.data.hoy_planta}
+          evolution={<ProgressEvolution query={evolution} />}
         >
           {dash.data.departamentos.length > 0 && (
             <Card withBorder padding="md" radius="md" id="por-departamento">

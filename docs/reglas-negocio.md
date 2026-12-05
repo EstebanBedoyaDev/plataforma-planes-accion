@@ -1,6 +1,6 @@
 # Reglas de negocio
 
-Estado: **v0.16** (v0.2: decisiones de la reunión con el cliente; v0.3: decisiones de diseño que cierran los
+Estado: **v0.17** (v0.2: decisiones de la reunión con el cliente; v0.3: decisiones de diseño que cierran los
 pendientes de v0.2; ambas registradas el 2026-10-15; v0.4: el cliente decide quién crea acciones y el nombre
 visible "Aprobador", 2026-11-10; v0.5: umbral de "por vencer" e indicadores, 2026-11-11; v0.6: evidencias y archivo original, 2026-11-15; v0.7: gerencia abre las evidencias, conservación y tipos confirmados por el
 cliente, y vistas de solo lectura de la fase 6 (§10), 2026-11-16; v0.8: avisos por correo y en la app (§5), 2026-11-19; v0.9: el jefe puede ser responsable de sus acciones, campos
@@ -14,7 +14,8 @@ quien no lo es (§2.1, §4.1), 2026-11-29; v0.14: ajustes del cliente — cumpli
 total, una sola tarjeta, cuenta regresiva mínima, filtros por tablero y barras por departamento en Áreas (§4, §4.1),
 2026-11-29; v0.15: reprogramar en bloque (§1.1, §5.1) y sin el gráfico «Por departamento: completadas y sin
 completar» en Áreas (§4.1), 2026-12-05; v0.16: el administrador actúa como Aprobador (§2.1) y buscar y filtrar acciones
-en el detalle del plan (§10), 2026-12-05). El proyecto se organiza
+en el detalle del plan (§10), 2026-12-05; v0.17: evolución diaria del cumplimiento — fotos diarias por acción,
+reconstrucción desde `audit_log` y gráfico en los tableros (§4.2, §5.4, §5.6), 2026-12-05). El proyecto se organiza
 en **9 fases** (fase 9 = exportar, despliegue, datos reales y piloto) (fase N = antiguo sprint N−1; las referencias "S1"… de este documento son históricas). Los puntos marcados ❓ siguen abiertos; los marcados
 **PENDIENTE** los debe decidir el cliente: no se implementa una solución propia (como mucho, la propuesta por
 defecto o el valor provisional que se indique). La numeración de secciones se conserva porque el código cita `§8`.
@@ -357,7 +358,8 @@ solo para mostrar.
 
 ### 4.1 Tableros (fase 8, decidido por el cliente 2026-11-25: para todos los departamentos)
 Solo lectura, calculados en el servidor en cada respuesta con "hoy" de la planta (`app/domain/dashboard.py`,
-`app/services/dashboards.py`); nada se guarda y no dejan `audit_log`.
+`app/services/dashboards.py`); nada se guarda y no dejan `audit_log` (la única excepción son las fotos diarias de la
+evolución, §4.2, que escribe el job, nunca una consulta).
 
 **Ajustes del cliente (v0.14, 2026-11-29; prevalecen sobre lo que digan los puntos de abajo):**
 - **Tarjetas:** donde aparecen juntas, primero «N.º de actividades» (total sin canceladas) y después «Cumplimiento a
@@ -457,6 +459,39 @@ Solo lectura, calculados en el servidor en cada respuesta con "hoy" de la planta
   ve como atraso, decidido 2026-11-25) y **cumplidas** acumuladas por `completed_at` (las completadas importadas sin
   fecha de cierre cuentan desde la primera semana). Las semanas futuras no tienen cumplidas.
 
+### 4.2 Evolución del cumplimiento (decidido por el cliente, 2026-12-05)
+"El día 10 íbamos en 20 %, al otro día en 22 %…": gráfico de líneas «Evolución del cumplimiento» en «Indicadores –
+Áreas», «Indicadores – Infraestructura» y el tablero de cada plan (`app/domain/progress_history.py`,
+`app/services/progress_history.py`; `GET /api/v1/plans/{id}/tablero/evolucion` y `GET /api/v1/tablero/evolucion`,
+solo lectura, sin `audit_log`).
+- **Series por día** (sobre las acciones que existían ese día; canceladas fuera según su estado de ese día):
+  - **Cumplimiento a la fecha** = completadas / total sin canceladas (el mismo KPI de §4; sin acciones, `null`).
+  - **Avance promedio reportado** = promedio del % de avance (`real_progress`: completada = 100 %, abierta 0–99 %, sin
+    dato = 0 %).
+  - **Esperado** = promedio del avance esperado (§4, columna K) con las fechas de inicio y límite **de ese día**, de
+    todas las no canceladas (también las completadas: es la curva del cronograma). Una reprogramación lo cambia desde
+    el día en que se hizo.
+- **Hoy en vivo**: el último punto se calcula con las acciones actuales; los anteriores salen de las fotos. Tooltip:
+  fecha, «Día N del plan» (el inicio es el día 1; en Áreas e Infraestructura, el inicio más temprano de los planes
+  elegidos) y los tres %. Sin días anteriores, el gráfico lo dice («La evolución empieza hoy…»). Hasta 730 días.
+- **Filtros (ajuste del cliente):** solo los de datos del tablero (departamento/«Área», distrito, finca, categoría,
+  prioridad), sobre las acciones que hoy cumplen el filtro. **Estado y condición no se aplican** (con «Completadas»
+  la línea subiría a 100 %); si hay uno activo, el gráfico lo dice. Misma visibilidad que el tablero: el plan con
+  `plans.get` (404 si no se ve); Áreas/Infraestructura, planes activos.
+- **Fotos diarias** (`action_snapshots`): una fila por acción y día de la planta con estado, % de avance, fecha de
+  inicio y fecha límite. Nunca la condición (regla 1) ni textos. La foto del día D es el estado **al cierre de D**
+  (23:59:59 de la planta): el actual "rebobinado" con los cambios de `audit_log` posteriores, así que es exacta aunque
+  el job corra después de medianoche y rellena los días que el cron se haya saltado.
+- **Job** (§5.4): cada ejecución toma las fotos de los días pendientes hasta ayer (marcador `snapshot_runs.snapshot_for`,
+  único, en la misma transacción que las filas). Sin días pendientes no carga nada más (corre cada 15 minutos).
+- **Días anteriores al despliegue (reconstrucción):** la primera ejecución empieza en la creación (`create`/`import`)
+  más antigua. Es seguro porque todo cambio de estado, avance y fechas deja `audit_log` con `[antes, después]`; aun
+  así se comprueba **por plan**: la historia de cada acción, reproducida desde su creación, debe coincidir en cada
+  "antes" y terminar en la fila actual. Un plan que no lo cumple (alguien cambió una fila sin pasar por un servicio)
+  no se reconstruye: su evolución empieza en la foto de ayer y la entrada de `audit_log` lo lista. Si una acción del
+  tablero no tiene fotos desde su creación, la serie empieza en su primera foto (todos los puntos con el mismo
+  conjunto) y el gráfico lo avisa.
+
 ## 5. Avisos por correo y en la app (decidido, 2026-11-19, fase 7)
 Todo aviso aparece en la **campana** de la app y además sale por **correo**. Nunca se avisa a quien hizo el cambio,
 ni a usuarios inactivos, sin correo o con la invitación sin aceptar (`can_receive` en `app/domain/alerts.py`).
@@ -545,6 +580,9 @@ El job vuelve a comprobar cada aviso; si ya no aplica se marca `descartado` (no 
   - de la **cuenta** (autenticación rechazada, **cuota diaria agotada** de Gmail = 550 con `5.4.5`, remitente
     rechazado, función no soportada) → detiene el envío, deja todo pendiente y lo informa (código de salida 1). La
     contraseña de aplicación de Gmail se revoca si cambia la contraseña de la cuenta.
+- **Fotos de la evolución (§4.2):** antes de los avisos, en el mismo cerrojo y a cualquier hora (no esperan
+  `ALERTS_TIME`), las fotos de los días pendientes hasta ayer. Si fallan, el log lleva solo el tipo de error y los
+  avisos siguen.
 - Opciones solo de desarrollo (se niegan con `ENV=production`): `--fecha AAAA-MM-DD` (día simulado) e
   `--ignorar-hora`. `--simular` muestra los conteos sin escribir ni enviar.
 - Al terminar, una línea: creados, enviados, fallidos, descartados y pendientes.
@@ -562,6 +600,9 @@ El job vuelve a comprobar cada aviso; si ya no aplica se marca `descartado` (no 
   `generate`: día y creados) **en la misma transacción** que los avisos; el **envío** deja una entrada por ejecución
   (`alert_run`/`run`, sin usuario, con los conteos y sin destinatarios) si envió, falló, descartó o se detuvo, aunque
   el envío termine con un error inesperado.
+- Las **fotos de la evolución** (§4.2) dejan una entrada por ejecución que escribió algo (`snapshot_run`/`run`, sin
+  usuario, en la misma transacción que las fotos): desde, hasta, días, filas, planes reconstruidos y los ids de los
+  que no se pudieron reconstruir.
 - El detalle de cada aviso (destinatario, tipo, estado del correo, intentos, último código) queda en
   `notifications`. **Única excepción** a la regla 4: el estado de envío y de lectura de `notifications` no se
   audita; su rastro es la propia tabla.
