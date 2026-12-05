@@ -72,14 +72,18 @@ test('buscar, filtrar y «Casi listas» en el plan; los filtros quedan en la URL
   // Recargar conserva los filtros; también en el cronograma
   await page.reload()
   await expect(bar.getByText(counter(1))).toBeVisible()
-  await page.getByRole('radio', { name: 'Cronograma' }).check({ force: true })
+  // El radio del SegmentedControl de Mantine está oculto: se pulsa su etiqueta, como un usuario
+  const viewOption = (name: string) => page.getByRole('radiogroup').locator('label').filter({ hasText: new RegExp(`^${name}$`) })
+  await viewOption('Cronograma').click()
   await expect(page.locator('[data-gantt-row]')).toHaveCount(1)
   await expect(page).toHaveURL(/vista=cronograma/)
-  await page.getByRole('radio', { name: 'Lista' }).check({ force: true })
+  await viewOption('Lista').click()
+  await expect(page).not.toHaveURL(/vista=/)
 
   await bar.getByRole('button', { name: 'Limpiar filtros' }).click()
   await expect(bar.getByText(counter(3))).toBeVisible()
-  await bar.getByLabel(/^Casi listas/).check()
+  await bar.getByText(/^Casi listas/).click() // el input del Switch de Mantine también está oculto
+  await expect(bar.getByRole('switch', { name: /^Casi listas/ })).toBeChecked()
   await expect(bar.getByText(counter(1))).toBeVisible()
   await expect(page.getByRole('row').filter({ hasText: 'Cerrar la zanja' })).toHaveCount(1)
   await expect(page).toHaveURL(/casi_listas=1/)
