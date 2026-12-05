@@ -183,6 +183,30 @@ def on_plan_activated(db: Session, *, plan: Plan, actor_id: int, log: AuditLog) 
         )
 
 
+def on_actions_rescheduled(
+    db: Session, *, plan: Plan, actions: Iterable[Action], due_date: date, actor_id: int, log: AuditLog
+) -> None:
+    """Reprogramar en bloque (2026-12-05): un solo aviso por responsable con sus acciones reprogramadas, no uno por
+    acción. Sin el motivo (queda en audit_log). Un plan en borrador no avisa, como el cambio de fecha individual."""
+    if plan.status != PlanStatus.ACTIVO:
+        return
+    by_user: dict[int, list[int]] = {}
+    for action in actions:
+        if action.responsible_id is not None:
+            by_user.setdefault(action.responsible_id, []).append(action.id)
+    audit_id = _audit_id(db, log)
+    for user_id, action_ids in by_user.items():
+        add(
+            db,
+            recipient=db.get(User, user_id),
+            kind=NoticeKind.FECHAS_CAMBIADAS,
+            dedupe_key=event_dedupe_key(user_id, NoticeKind.FECHAS_CAMBIADAS, plan.id, audit_id=audit_id),
+            actor_id=actor_id,
+            plan_id=plan.id,
+            data={"acciones": action_ids, "due_date": due_date.isoformat()},
+        )
+
+
 # ---------- campana ----------
 
 

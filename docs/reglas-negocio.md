@@ -1,6 +1,6 @@
 # Reglas de negocio
 
-Estado: **v0.14** (v0.2: decisiones de la reunión con el cliente; v0.3: decisiones de diseño que cierran los
+Estado: **v0.15** (v0.2: decisiones de la reunión con el cliente; v0.3: decisiones de diseño que cierran los
 pendientes de v0.2; ambas registradas el 2026-10-15; v0.4: el cliente decide quién crea acciones y el nombre
 visible "Aprobador", 2026-11-10; v0.5: umbral de "por vencer" e indicadores, 2026-11-11; v0.6: evidencias y archivo original, 2026-11-15; v0.7: gerencia abre las evidencias, conservación y tipos confirmados por el
 cliente, y vistas de solo lectura de la fase 6 (§10), 2026-11-16; v0.8: avisos por correo y en la app (§5), 2026-11-19; v0.9: el jefe puede ser responsable de sus acciones, campos
@@ -12,7 +12,8 @@ quedan apagadas (§2.2.1), 2026-11-28; v0.13: rediseño pedido por el cliente �
 tarjetas por condición, cuenta regresiva hasta las 23:59:59 de la planta y lista de usuarios sin administradores para
 quien no lo es (§2.1, §4.1), 2026-11-29; v0.14: ajustes del cliente — cumplimiento a la fecha = completadas /
 total, una sola tarjeta, cuenta regresiva mínima, filtros por tablero y barras por departamento en Áreas (§4, §4.1),
-2026-11-29). El proyecto se organiza
+2026-11-29; v0.15: reprogramar en bloque (§1.1, §5.1) y sin el gráfico «Por departamento: completadas y sin
+completar» en Áreas (§4.1), 2026-12-05). El proyecto se organiza
 en **9 fases** (fase 9 = exportar, despliegue, datos reales y piloto) (fase N = antiguo sprint N−1; las referencias "S1"… de este documento son históricas). Los puntos marcados ❓ siguen abiertos; los marcados
 **PENDIENTE** los debe decidir el cliente: no se implementa una solución propia (como mucho, la propuesta por
 defecto o el valor provisional que se indique). La numeración de secciones se conserva porque el código cita `§8`.
@@ -52,6 +53,20 @@ filtro "Área" de los tableros (§4.1).
 - Fin de mes: si el día no existe en el mes destino, se usa el **último día de ese mes** (31-ene + 1 mes →
   28-feb, o 29-feb en año bisiesto; 31-mar + 1 mes → 30-abr).
 - Después de creada, `due_date` cambia solo con motivo; `original_due_date` no cambia nunca.
+- **Reprogramar en bloque (decidido por el cliente, 2026-12-05):** en el detalle del plan, quien puede editar acciones
+  usa «Reprogramar» sobre las acciones **abiertas** que se ven con los filtros actuales: una nueva fecha límite y un
+  motivo obligatorio para todas, en **una sola transacción** (todo o nada). Caso de uso: llevar todas las actividades
+  abiertas de Infraestructura al 22/01/2027.
+  - Cada acción queda como un cambio de fecha normal: mismo permiso que editarla (`can_edit_action`: no las propias),
+    mismas validaciones (fecha de inicio ≤ fecha límite; plan en borrador o activo, nunca cerrado), el motivo en el
+    diff de su entrada de `audit_log` y `original_due_date` sin cambios. Una entrada más, del plan
+    (`reschedule_actions`), lista las acciones movidas, la fecha y el motivo.
+  - Las completadas y canceladas no se tocan: la interfaz no las envía y dice cuántas quedan fuera; si llegan, la
+    API rechaza todo con 409 y la lista, igual que una acción propia (en el cambio individual esta es un 403). Una
+    acción de otro plan o inexistente: 422, sin cambios. Las que ya tienen esa fecha no cambian ni se auditan.
+  - La API dice si se ofrece el botón (`reprogramable` del plan); qué acciones entran, el `editable` de cada una.
+    `POST /api/v1/plans/{id}/reprogramar` (`actions.reschedule`).
+  - Avisos: **uno por responsable** con cuántas acciones se reprogramaron y la fecha nueva (§5.1), no uno por acción.
 
 ## 2. Roles, aprobación y estado
 
@@ -355,9 +370,9 @@ Solo lectura, calculados en el servidor en cada respuesta con "hoy" de la planta
   (filtro «Condición») y el Calendario no cambian. La API conserva todos los filtros.
 - **Áreas:** sin «Avance por prioridad» (tampoco en el tablero de un plan de áreas). En su lugar, «Avance por
   departamento» (% completadas sobre el total sin canceladas, como distrito y finca; orden por %, empate: más
-  acciones, nombre) y «Por departamento: completadas y sin completar» (barras apiladas con «Ver como tabla», como
-  categoría), con las filas por departamento que ya entrega la API (respetan los filtros; sin departamentos sin
-  acciones). Clic en un departamento = filtro «Área» con ese departamento.
+  acciones, nombre), con las filas por departamento que ya entrega la API (respetan los filtros; sin departamentos
+  sin acciones). Clic en un departamento = filtro «Área» con ese departamento. El gráfico «Por departamento:
+  completadas y sin completar» (barras apiladas) lo quitó el cliente el 2026-12-05.
 
 **Rediseño (decidido por el cliente, 2026-11-29):**
 - **Dos tableros por tipo de departamento:** «Indicadores – Áreas» (RH, SSO, RSE, Agronomía…: sin filtros ni
@@ -458,6 +473,9 @@ ni a usuarios inactivos, sin correo o con la invitación sin aceptar (`can_recei
      activo (o se importa ya activo), cada responsable recibe **un solo aviso** con sus acciones. Un plan en borrador
      no avisa.
    - **fecha límite cambiada**: al responsable.
+   - **fechas límite reprogramadas** (reprogramar en bloque, §1.1; 2026-12-05): un solo aviso por responsable con
+     cuántas de sus acciones se movieron y la fecha nueva (sin el motivo ni textos). Antes de enviar se descarta si
+     ninguna sigue a su cargo, abierta y con esa fecha.
    - **por revisar**: a los aprobadores activos que pueden aprobarla (`workflow.available_targets`, igual que "Por
      revisar" del inicio): nunca al responsable ni a quien subió una evidencia de esa acción.
    - **rechazada** y **aprobada**: al responsable (sin el comentario de revisión).

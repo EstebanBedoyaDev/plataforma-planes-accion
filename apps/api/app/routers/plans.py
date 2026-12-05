@@ -15,6 +15,7 @@ from app.models import Plan, User
 from app.routers.actions import ActionOut, DepartmentRefOut, PersonOut
 from app.routers.evidences import file_download
 from app.routers.indicators import IndicatorsOut
+from app.services import actions as actions_service
 from app.services import imports, indicators
 from app.services import plans as service
 
@@ -52,6 +53,7 @@ class PlanOut(BaseModel):
     editable: bool  # título, fechas (no cerrado)
     acciones_creables: bool
     responsable_obligatorio: bool  # al crear una acción (el jefe no podrá asignarlo después)
+    reprogramable: bool  # «Reprogramar» en bloque; qué acciones entran lo dice el `editable` de cada una
     indicadores: IndicatorsOut  # calculados con hoy_planta y los días de aviso del departamento (§3, §4)
     hoy_planta: date
 
@@ -75,6 +77,7 @@ class PlanOut(BaseModel):
             editable=manage,
             acciones_creables=service.can_create_actions(viewer, p),
             responsable_obligatorio=service.responsible_required(viewer, p),
+            reprogramable=service.can_reschedule(viewer, p),
             indicadores=IndicatorsOut.of(compliance),
             hoy_planta=today,
         )
@@ -204,3 +207,25 @@ def update_plan(
     # null solo vale para `auditoria_id`; en los demás campos se ignora
     changes = {API_FIELDS[k]: v for k, v in sent.items() if k in API_FIELDS and (v is not None or k == "auditoria_id")}
     return PlanOut.one(service.update(db, user, plan_id, changes, reason=body.motivo), user, today)
+
+
+class ReprogramarIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    acciones: list[int] = Field(min_length=1, max_length=500)
+    fecha_limite: date
+    motivo: str = Field(max_length=1000)  # obligatorio: vacío o solo espacios -> 422 del servicio
+
+
+class ReprogramarOut(BaseModel):
+    reprogramadas: int
+    sin_cambio: int  # ya tenían esa fecha
+
+
+@router.post("/{plan_id}/reprogramar")
+def reschedule_actions(
+    plan_id: int, body: ReprogramarIn, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> ReprogramarOut:
+    """Reprogramar en bloque (decisión del cliente, 2026-12-05): todo o nada, con motivo, un aviso por responsable."""
+    r = actions_service.reschedule(db, user, plan_id, body.acciones, body.fecha_limite, reason=body.motivo)
+    return ReprogramarOut(reprogramadas=r.changed, sin_cambio=r.unchanged)

@@ -5,7 +5,8 @@ de las suyas. Cada cambio deja diff en audit_log. Las acciones no se borran: se 
 - `seq` = siguiente del plan, con el plan bloqueado (FOR UPDATE): dos altas simultáneas no chocan.
 - Plazo: `due_date` explícita o atajo +1/+2/+3 meses (app/domain/dates.py) desde `start_date` o `today` (hoy en
   la planta, lo pasa el router). `original_due_date` = `due_date` al crear y no cambia nunca.
-- Cambiar `due_date` exige motivo, que queda en el diff.
+- Cambiar `due_date` exige motivo, que queda en el diff. `reschedule` lo hace en bloque (2026-12-05) con las mismas
+  reglas, todo o nada, y un aviso por responsable.
 - Responsable: `can_be_responsible` sobre el candidato leído con bloqueo. No se cambia en `en_revision`. Nadie se
   asigna una acción a sí mismo, salvo el jefe del departamento al crearla (`can_self_assign`, 2026-11-24); un
   coordinador no edita las suyas: las gestiona otro coordinador (`can_edit_action`).
@@ -52,6 +53,7 @@ from app.domain.workflow import (
 )
 from app.models import Action, Comment, Evidence, Plan, User, UserDepartment
 from app.services import audit, notifications
+from app.services import plans as plans_service
 from app.services.actors import actor_of
 from app.services.errors import Conflict, Forbidden, Invalid, NotFound
 from app.services.plans import as_json, reason_or_none
@@ -446,6 +448,86 @@ def update(
         notifications.on_due_changed(db, action=action, plan=plan, actor_id=actor.id, log=log)
     db.commit()
     return action
+
+
+@dataclass(frozen=True)
+class RescheduleResult:
+    changed: int  # acciones con la fecha límite nueva
+    unchanged: int  # ya tenían esa fecha: sin cambio ni entrada en audit_log
+
+
+def reschedule(
+    db: Session, actor: User, plan_id: int, action_ids: Iterable[int], due_date: date, *, reason: str | None
+) -> RescheduleResult:
+    """Reprogramar en bloque (decisión del cliente, 2026-12-05; reglas-negocio §1.1): la misma fecha límite y el mismo
+    motivo para varias acciones del plan, todo o nada en una transacción.
+
+    Cada acción queda como un cambio de fecha normal (`update`): mismo permiso (`can_edit_action`, no las propias),
+    mismo diff en audit_log y `original_due_date` intacta. Si alguna no se puede (completada, cancelada, propia, de
+    otro plan, o con inicio posterior a la fecha nueva) no cambia ninguna. Una entrada del plan resume el cambio y un
+    solo aviso por responsable lleva sus acciones (no uno por acción)."""
+    a = actor_of(actor)
+    if not p.can_manage_plans(a):
+        raise Forbidden
+    ids = list(action_ids)
+    if not ids:
+        raise Invalid("Indica al menos una acción para reprogramar")
+    if len(set(ids)) != len(ids):
+        raise Invalid("Hay acciones repetidas en la lista")
+    if due_date is None:
+        raise Invalid("La fecha límite es obligatoria")
+    if (motivo := reason_or_none(reason)) is None:
+        raise Invalid("Para cambiar la fecha límite indica el motivo")
+
+    plan = db.get(Plan, plan_id, with_for_update=True, populate_existing=True)
+    if plan is None or not plans_service.can_view(actor, plan):
+        raise NotFound(plans_service.NOT_FOUND)
+    if plan.status == PlanStatus.CERRADO:
+        raise Conflict("El plan está cerrado: sus acciones no se pueden modificar")
+    actions = list(
+        db.scalars(
+            select(Action)
+            .where(Action.id.in_(ids), Action.plan_id == plan.id)
+            .order_by(Action.id)  # mismo orden de bloqueo en peticiones simultáneas
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    )
+    if len(actions) != len(ids):
+        raise Invalid("Alguna de las acciones indicadas no pertenece a este plan")
+    actions.sort(key=lambda x: x.seq)
+    if blocked := [
+        x
+        for x in actions
+        if _frozen(plan, x) or not p.can_edit_action(a, actor_is_responsible=x.responsible_id == actor.id)
+    ]:
+        raise Conflict(
+            "Estas acciones no se pueden reprogramar: están completadas o canceladas, o eres su responsable",
+            acciones=[plans_service.action_ref(x, plan) for x in blocked],
+        )
+    if early := [x for x in actions if x.start_date is not None and x.start_date > due_date]:
+        raise Invalid(
+            "La nueva fecha límite es anterior a la fecha de inicio de: " + ", ".join(f"N.º {x.seq}" for x in early)
+        )
+
+    changed = [x for x in actions if x.due_date != due_date]
+    if not changed:
+        return RescheduleResult(changed=0, unchanged=len(actions))
+    for x in changed:
+        diff = {"due_date": [as_json(x.due_date), as_json(due_date)], "motivo": motivo}
+        x.due_date = due_date
+        audit.record(db, entity="action", entity_id=x.id, event="update", user_id=actor.id, diff=diff)
+    log = audit.record(
+        db,
+        entity="plan",
+        entity_id=plan.id,
+        event="reschedule_actions",
+        user_id=actor.id,
+        diff={"acciones": [x.id for x in changed], "due_date": [None, as_json(due_date)], "motivo": motivo},
+    )
+    notifications.on_actions_rescheduled(db, plan=plan, actions=changed, due_date=due_date, actor_id=actor.id, log=log)
+    db.commit()
+    return RescheduleResult(changed=len(changed), unchanged=len(actions) - len(changed))
 
 
 def update_progress(db: Session, actor: User, action_id: int, progress_pct: int) -> Action:

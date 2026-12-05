@@ -137,8 +137,12 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
   sesiones revocadas y enlace de invitación nuevo; motivo en `audit_log`). Ajustes del cliente (2026-11-29): una sola
   tarjeta «Cumplimiento a la fecha» tras «N.º de actividades» (`formatRatio`), sin textos de exigibles, «Por estado» sin
   «Total», cuenta regresiva solo con círculos y «Faltan N días · fecha», filtros por tablero (`filterSelects`,
-  `sanitizeFilters`: estado y condición solo por tarjetas, con chip visible) y barras por departamento en Áreas
-  (`departmentGroups`). `sql/schema_mysql.sql` es solo referencia.
+  `sanitizeFilters`: estado y condición solo por tarjetas, con chip visible) y avance por departamento en Áreas
+  (`departmentGroups`; sin «completadas y sin completar» desde 2026-12-05). Reprogramar en bloque (2026-12-05):
+  `actions.reschedule` (todo o nada, una entrada `update` por acción y otra `reschedule_actions` del plan),
+  `POST /plans/{id}/reprogramar`, `PlanOut.reprogramable`, aviso `fechas_cambiadas` (uno por responsable,
+  `alerts.PLAN_KINDS`); web `src/reschedule.ts`, `components/RescheduleModal.tsx`. `sql/schema_mysql.sql` es solo
+  referencia.
 - El rol `coordinador_planta` se muestra al usuario como **"Aprobador"** (`labels.ts` y mensajes de la API); el
   código, la API y la BD conservan `coordinador_planta`. Crear acciones: `can_create_action` (coordinador de planta
   o jefe del departamento del plan); editarlas sigue en `can_edit_action`; planes e importación, `can_manage_plans`.

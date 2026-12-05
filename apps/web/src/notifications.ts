@@ -30,6 +30,8 @@ const KEY = ['notificaciones'] as const
 /** Consulta periódica del contador: TanStack la pausa con la pestaña oculta (sin websockets). */
 export const POLL_MS = 60_000
 const SUMMARY_KINDS = new Set(['resumen_departamento', 'resumen_planta'])
+/** Avisos de un plan con varias acciones: cuántas, sin el texto de ninguna. */
+const PLAN_KINDS = new Set(['asignadas_plan', 'fechas_cambiadas'])
 
 export function useUnreadCount() {
   return useQuery({
@@ -87,9 +89,11 @@ export function notificationContext(item: NotificationItem): string {
   if (SUMMARY_KINDS.has(item.tipo)) return 'Ver indicadores'
   if (!item.disponible) return UNAVAILABLE
   const where = [item.departamento, item.plan_titulo].filter(Boolean).join(' · ')
-  if (item.tipo === 'asignadas_plan') {
+  if (PLAN_KINDS.has(item.tipo)) {
     const n = item.cantidad ?? 0
-    return `${where} · ${n} ${n === 1 ? 'acción' : 'acciones'}`
+    const parts = [where, `${n} ${n === 1 ? 'acción' : 'acciones'}`]
+    if (item.tipo === 'fechas_cambiadas' && item.fecha_limite) parts.push(`nueva fecha ${formatDate(item.fecha_limite)}`)
+    return parts.filter(Boolean).join(' · ')
   }
   const parts = [where, item.seq !== null ? `N.º ${item.seq}` : null]
   if (item.fecha_limite) parts.push(`vence ${formatDate(item.fecha_limite)}`)
@@ -98,7 +102,7 @@ export function notificationContext(item: NotificationItem): string {
 
 /** Texto de la acción (solo si la API lo entrega: el usuario todavía la ve). */
 export function notificationText(item: NotificationItem): string | null {
-  if (SUMMARY_KINDS.has(item.tipo) || item.tipo === 'asignadas_plan') return null
+  if (SUMMARY_KINDS.has(item.tipo) || PLAN_KINDS.has(item.tipo)) return null
   return item.disponible ? item.texto_accion : UNAVAILABLE
 }
 

@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.deps import current_user
-from app.models import User
+from app.models import Notification, User
 from app.services import notifications as service
 
 router = APIRouter(prefix="/api/v1/notificaciones", tags=["notificaciones"])
@@ -33,7 +33,7 @@ class NotificationOut(BaseModel):
     seq: int | None
     fecha_limite: date | None
     texto_accion: str | None
-    cantidad: int | None  # asignadas_plan: cuántas acciones
+    cantidad: int | None  # asignadas_plan y fechas_cambiadas: cuántas acciones
 
     @classmethod
     def of(cls, item: service.BellItem) -> "NotificationOut":
@@ -52,10 +52,16 @@ class NotificationOut(BaseModel):
             departamento=plan.department.name if plan else None,
             plan_titulo=plan.title if plan else None,
             seq=action.seq if action else None,
-            fecha_limite=action.due_date if action else None,
+            fecha_limite=action.due_date if action else (_notice_due_date(n) if plan else None),
             texto_accion=item.action_text,
             cantidad=len(acciones) if item.visible and isinstance(acciones, list) else None,
         )
+
+
+def _notice_due_date(n: Notification) -> date | None:
+    """Aviso de plan al reprogramar en bloque: la fecha nueva que lleva en `data` (sin acción propia)."""
+    value = (n.data or {}).get("due_date") if n.action_id is None else None
+    return date.fromisoformat(value) if isinstance(value, str) else None
 
 
 class BellOut(BaseModel):

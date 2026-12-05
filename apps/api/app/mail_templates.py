@@ -13,7 +13,7 @@ from email.message import EmailMessage
 from email.utils import formatdate, make_msgid, parseaddr
 from html import escape
 
-from app.domain.alerts import NoticeKind
+from app.domain.alerts import PLAN_KINDS, NoticeKind
 from app.domain.condition import Condition
 
 # Nombre visible de la app (marca del cliente) en asunto, saludo y pie; el código conserva sus nombres.
@@ -33,6 +33,7 @@ KIND_TITLE = {
     NoticeKind.ASIGNADA: "Acción asignada",
     NoticeKind.ASIGNADAS_PLAN: "Acciones asignadas (plan activado)",
     NoticeKind.FECHA_CAMBIADA: "Fecha límite cambiada",
+    NoticeKind.FECHAS_CAMBIADAS: "Fechas límite reprogramadas",
     NoticeKind.POR_REVISAR: "Evidencia por revisar",
     NoticeKind.RECHAZADA: "Evidencia rechazada",
     NoticeKind.APROBADA: "Acción aprobada",
@@ -78,7 +79,15 @@ class ActionLine:
     due_date: date | None = None
     condition: Condition | None = None
     days: int | None = None
-    count: int | None = None  # asignadas_plan: cuántas acciones
+    count: int | None = None  # asignadas_plan y fechas_cambiadas: cuántas acciones
+
+
+def _plan_detail(x: ActionLine) -> str:
+    """Avisos de un plan con varias acciones: cuántas (y la fecha nueva al reprogramar), nunca sus textos."""
+    detail = f"{x.count or 0} acción(es) a tu cargo"
+    if x.kind == NoticeKind.FECHAS_CAMBIADAS:
+        detail += f" · nueva fecha límite {fmt_date(x.due_date)}"
+    return detail
 
 
 @dataclass(frozen=True)
@@ -145,8 +154,8 @@ def subject(n: int) -> str:
 
 def _line_text(x: ActionLine) -> list[str]:
     title = KIND_TITLE[x.kind]
-    if x.kind == NoticeKind.ASIGNADAS_PLAN:
-        detail = f"{x.count or 0} acción(es) a tu cargo"
+    if x.kind in PLAN_KINDS:
+        detail = _plan_detail(x)
     else:
         parts = [f"N.º {x.seq}" if x.seq is not None else None, f"fecha límite {fmt_date(x.due_date)}"]
         if x.condition is not None:
@@ -213,8 +222,8 @@ def _a(url: str, label: str) -> str:
 
 
 def _line_html(x: ActionLine) -> str:
-    if x.kind == NoticeKind.ASIGNADAS_PLAN:
-        detail = escape(f"{x.count or 0} acción(es) a tu cargo")
+    if x.kind in PLAN_KINDS:
+        detail = escape(_plan_detail(x))
     else:
         parts = [f"N.º {x.seq}" if x.seq is not None else "", f"Fecha límite {fmt_date(x.due_date)}"]
         if x.condition is not None:

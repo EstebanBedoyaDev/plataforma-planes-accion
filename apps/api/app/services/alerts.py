@@ -31,6 +31,7 @@ from app.domain.alerts import (
     ALERTABLE_STATUSES,
     DEADLINE_KINDS,
     EXTRA_WARNING_DAYS,
+    PLAN_KINDS,
     RESPONSIBLE_KINDS,
     REVIEW_KINDS,
     NoticeKind,
@@ -334,7 +335,7 @@ def _still_valid(db: Session, user: User, n: Notification) -> bool:
     plan = n.plan
     if plan is None or not plans_service.can_view(user, plan):
         return False
-    if kind == NoticeKind.ASIGNADAS_PLAN:
+    if kind in PLAN_KINDS:
         return plan.status == PlanStatus.ACTIVO and bool(_still_assigned(db, user, n))
     action = n.action
     if action is None:
@@ -358,18 +359,22 @@ def _still_valid(db: Session, user: User, n: Notification) -> bool:
 
 
 def _still_assigned(db: Session, user: User, n: Notification) -> list[Action]:
-    ids = (n.data or {}).get("acciones") or []
-    return list(
-        db.scalars(
-            select(Action)
-            .where(
-                Action.id.in_(ids),
-                Action.responsible_id == user.id,
-                Action.status.in_(OPEN_ACTION_STATUSES),
-            )
-            .order_by(Action.seq)
-        )
-    )
+    """Las acciones del aviso de plan que siguen a cargo del destinatario y abiertas; al reprogramar en bloque, además
+    con la fecha del aviso (si se volvió a mover, ese aviso ya no la describe)."""
+    data = n.data or {}
+    where = [
+        Action.id.in_(data.get("acciones") or []),
+        Action.responsible_id == user.id,
+        Action.status.in_(OPEN_ACTION_STATUSES),
+    ]
+    if NoticeKind(n.kind) == NoticeKind.FECHAS_CAMBIADAS:
+        where.append(Action.due_date == _notice_due_date(n))
+    return list(db.scalars(select(Action).where(*where).order_by(Action.seq)))
+
+
+def _notice_due_date(n: Notification) -> date | None:
+    value = (n.data or {}).get("due_date")
+    return date.fromisoformat(value) if value else None
 
 
 # ---------- armado del correo ----------
@@ -379,8 +384,13 @@ def _line(db: Session, user: User, n: Notification, today: date, base: str) -> A
     kind = NoticeKind(n.kind)
     plan = n.plan
     common = {"kind": kind, "department": plan.department.name, "plan_title": plan.title}
-    if kind == NoticeKind.ASIGNADAS_PLAN:
-        return ActionLine(**common, link=base + notifications.link(n), count=len(_still_assigned(db, user, n)))
+    if kind in PLAN_KINDS:
+        return ActionLine(
+            **common,
+            link=base + notifications.link(n),
+            count=len(_still_assigned(db, user, n)),
+            due_date=_notice_due_date(n) if kind == NoticeKind.FECHAS_CAMBIADAS else None,
+        )
     a = n.action
     t = indicators.timing(a, today)
     return ActionLine(

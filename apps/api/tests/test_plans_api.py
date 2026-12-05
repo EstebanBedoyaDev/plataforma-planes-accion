@@ -69,6 +69,7 @@ def test_coordinator_creates_plan_and_actions(db, org, login_as, fixed_today):
         "editable": True,
         "acciones_creables": True,
         "responsable_obligatorio": False,
+        "reprogramable": True,
         "indicadores": {
             "total": 0,
             "completadas": 0,
