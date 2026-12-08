@@ -23,7 +23,7 @@ def migrated(alembic_cfg):
 def test_upgrade_creates_all_tables(engine, migrated):
     tables = set(inspect(engine).get_table_names())
     expected = set(Base.metadata.tables)
-    assert len(expected) == 21
+    assert len(expected) == 26
     assert tables == expected | {"alembic_version"}
 
 

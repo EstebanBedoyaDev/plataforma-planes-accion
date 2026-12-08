@@ -24,6 +24,7 @@ cierra con el tag `fase-N`.
 | 7 | Alertas por correo (Gmail, cuenta dedicada) (job diario) + notificaciones en la app | correr el job 2 veces no duplica correos |
 | 8 | Tablero visual (plan, departamento, planta), formato de Infraestructura en el importador (fechas por prioridad), campos distrito/finca/categoría, fecha de finalización del plan, el jefe puede ser responsable de sus acciones | Infraestructura (~165 acciones) importado sin rechazos; tableros usables a 390 px |
 | 9 | Exportar a Excel/PDF, despliegue (Oracle Cloud Always Free + DuckDNS + Caddy, `docs/despliegue.md`), backups, carga de datos reales, piloto con RH y SSO | restauración de backup probada |
+| 10 | Módulo de contratistas, etapa 1 (reglas-negocio §11): registro, contratos, revisores por tema e importador (PR 1); cuestionario CUM-FOR-RSPO-01 v4.0, bandeja «Por revisar», pedir documentos por WhatsApp y correo, avisos y resumen (PR 2) | los ~51 contratistas importados; un revisor de SSO solo revisa SSO; nadie acepta lo que subió |
 
 Ya hecho (antes de la fase 1): análisis de los Excel, reglas de negocio, modelo de datos, importador con 39 tests.
 
@@ -52,6 +53,32 @@ Detalle en `docs/reglas-negocio.md` §2.1 y §2.4 (v0.7).
    Se mantiene "Retirar" para una evidencia pendiente aún no enviada a revisión.
 3. **Tipos de archivo:** fotos del teléfono, Word y Excel confirmados; el código no cambia (JPG, PNG, PDF, `.docx`,
    `.xlsx`). HEIC, `.doc`/`.xls` y Office con contraseña siguen rechazados (verificación del piloto).
+
+### Decisiones del cliente (2026-12-05 y 2026-12-07) — fase 10, contratistas (etapa 1)
+Detalle en `docs/reglas-negocio.md` §11 (v0.18). Ramas `feat/f10-contratistas-registro` y
+`feat/f10-contratistas-cuestionario` (PR apilados).
+1. **Sin acceso de los contratistas:** la gestora sube lo que llega por WhatsApp o correo; un revisor por tema
+   acepta o rechaza. Menor número de clics.
+2. **Roles:** marcas «Gestor de contratistas» y «Revisor de contratistas» en Usuarios (admin o Aprobador; cambiarlas
+   cierra sesiones) y pantalla «Revisores por tema» (Legal 1 y 6, Laboral 2, SSO 3, Ambiental 4, Trazabilidad 5).
+   Aprobador y admin hacen y revisan todo. Nadie acepta ni rechaza lo que subió. **Gerencia no ve el módulo** salvo
+   que se le dé una marca (2026-12-07).
+3. **Ficha y categorías:** 7 categorías fijas, varias por contratista con un solo cuestionario; activo/inactivo,
+   nada se borra. **Trabajadores = asignados al servicio** (2026-12-07).
+4. **Importador:** hoja «Contratistas» del consolidado o plantilla oficial; una **empresa ya registrada se omite y
+   se avisa** (2026-12-07); **alcance «servicio general» por defecto** (ajuste al aprobar el plan, 2026-12-07).
+5. **Contrato:** PDF que sube solo la empresa, con número y vigencia; lo ven Aprobador, admin, gestores y revisores
+   de Legal.
+6. **Cuestionario (PR 2):** plantilla versionada en código con nombres cortos; aplicabilidad automática (sección 5
+   solo para cadena de suministro o cultivo/extractora; **SSO separado en menos de 10 / 10 o más** trabajadores,
+   2026-12-07); Sí con archivos (los tipos de las evidencias; el mismo archivo puede servir para varios requisitos,
+   repetido solo se rechaza en el mismo) o **Sí sin archivo con observación obligatoria**; No con fecha de
+   compromiso hasta el 31/12/2027; N/A con explicación. Independiente de `EVIDENCIAS_HABILITADAS`.
+7. **Revisión, mensajes, avisos y resumen (PR 2):** bandeja con vista previa segura (PDF con `pdfjs-dist` ≥ 4.2.67 en
+   canvas, sin relajar la CSP), aceptar o rechazar con motivo y pasar al siguiente; enlaces `wa.me` (código 502 por
+   defecto) y `mailto:`; avisos solo con conteos y enlaces; resumen por categoría y por tema.
+8. **Fuera (etapa 2):** compromisos como planes de acción, avisos de vencimiento, enlace para el contratista,
+   encuesta de 15 preguntas y reabrir un requisito aceptado.
 
 ### Decisiones del cliente (2026-12-05) — admin, buscar y filtrar, reprogramar en bloque
 Detalle en `docs/reglas-negocio.md` v0.15 (y v0.16 con los puntos 1 y 2). Se entregan en dos PR: primero 3 y 4,

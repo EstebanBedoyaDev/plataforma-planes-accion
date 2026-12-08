@@ -7,6 +7,7 @@ from app.config import evidences_enabled, get_settings
 from app.db import get_db
 from app.deps import SESSION_INVALID, current_user, optional_session
 from app.domain import permissions as p
+from app.domain.contractors import Topic
 from app.domain.departments import DepartmentKind
 from app.domain.permissions import DeptRole, GlobalRole
 from app.models import User, UserSession
@@ -47,6 +48,12 @@ class PermisosOut(BaseModel):
     # Tableros que ofrece la web (reglas-negocio §4.1): ve algún departamento activo de ese tipo
     ver_tablero_areas: bool
     ver_tablero_infraestructura: bool
+    # Contratistas (reglas-negocio §11)
+    ver_contratistas: bool
+    gestionar_contratistas: bool  # fichas, importar, contratos, responder y subir documentos
+    temas_revision: list[str]  # temas que puede aceptar o rechazar (todos para un aprobador)
+    ver_contratos: bool
+    gestionar_revisores: bool  # pantalla «Revisores por tema»
 
     @classmethod
     def of(cls, user: User, db: Session) -> "PermisosOut":
@@ -62,6 +69,11 @@ class PermisosOut(BaseModel):
             roles_departamento_asignables=[r for r in DeptRole if r in de_departamento],
             ver_tablero_areas=DepartmentKind.AREAS in kinds,
             ver_tablero_infraestructura=DepartmentKind.INFRAESTRUCTURA in kinds,
+            ver_contratistas=p.can_view_contractors(a),
+            gestionar_contratistas=p.can_edit_contractors(a),
+            temas_revision=[t.value for t in Topic if p.can_review_topic(a, t)],
+            ver_contratos=p.can_view_contracts(a),
+            gestionar_revisores=p.can_manage_topic_reviewers(a),
         )
 
 

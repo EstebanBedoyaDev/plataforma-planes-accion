@@ -23,7 +23,7 @@ from app.config import utcnow
 from app.domain import permissions as p
 from app.domain.permissions import Actor, DeptRole, GlobalRole
 from app.domain.plans import OPEN_ACTION_STATUSES
-from app.models import Action, Department, Plan, User, UserDepartment
+from app.models import Action, ContractorTopicReviewer, Department, Plan, User, UserDepartment
 from app.services import audit, invitations
 from app.services.actors import actor_of
 from app.services.auth import EMAIL_RE, normalize_email
@@ -260,6 +260,7 @@ def update_user(
             diff={"global_role": [target.global_role, new_role.value]},
         )
         target.global_role = new_role.value
+        _fit_contractor_access(db, actor, target)
         _revoke(db, target, actor, "cambio_rol")
     try:
         return _commit(db, target)
@@ -302,6 +303,66 @@ def set_memberships(db: Session, actor: User, target: User, memberships: Mapping
     )
     _revoke(db, target, actor, "cambio_departamentos")
     return _commit(db, target)
+
+
+def _fit_contractor_access(db: Session, actor: User, target: User) -> None:
+    """Tras cambiar el rol global (reglas-negocio §11.1): un admin o un Aprobador no lleva marcas de contratistas, y
+    quien deja de poder revisar sale de sus temas (si no, los recuperaría sin que nadie se los diera). Misma
+    transacción y mismo orden de cerrojos que `set_contractor_flags` (usuario → temas)."""
+    diff: dict[str, list] = {}
+    if target.global_role in (GlobalRole.ADMIN, GlobalRole.COORDINADOR_PLANTA):
+        for field in ("contractor_manager", "contractor_reviewer"):
+            if getattr(target, field):
+                diff[field] = [True, False]
+                setattr(target, field, False)
+    rows = list(
+        db.scalars(
+            select(ContractorTopicReviewer).where(ContractorTopicReviewer.user_id == target.id).with_for_update()
+        )
+    )
+    if rows and not p.can_be_topic_reviewer(actor_of(target, memberships={})):
+        diff["temas"] = [sorted(r.topic for r in rows), []]
+        for r in rows:
+            db.delete(r)
+    if diff:
+        audit.record(
+            db, entity="user", entity_id=target.id, event="contractor_flags_change", user_id=actor.id, diff=diff
+        )
+        db.expire(target, ["reviewer_topics"])
+
+
+def set_contractor_flags(db: Session, actor: User, target: User, *, manager: bool, reviewer: bool) -> User:
+    """Marcas «Gestor de contratistas» y «Revisor de contratistas» (reglas-negocio §11): las da quien gestiona a la
+    persona, nunca a un aprobador. Quitar la de revisor la saca de todos sus temas. Revoca sus sesiones."""
+    a = actor_of(actor)
+    _require(p.can_manage_users(a))
+    current = _lock_target(db, target)
+    _require(p.can_set_contractor_flags(a, _locked_actor(target, current)))
+    diff: dict[str, list] = {}
+    if bool(target.contractor_manager) != manager:
+        diff["contractor_manager"] = [bool(target.contractor_manager), manager]
+    if bool(target.contractor_reviewer) != reviewer:
+        diff["contractor_reviewer"] = [bool(target.contractor_reviewer), reviewer]
+    if not diff:
+        return target
+    if not reviewer:
+        rows = list(
+            db.scalars(
+                select(ContractorTopicReviewer).where(ContractorTopicReviewer.user_id == target.id).with_for_update()
+            )
+        )
+        if rows:
+            diff["temas"] = [sorted(r.topic for r in rows), []]
+            for r in rows:
+                db.delete(r)
+    target.contractor_manager = manager
+    target.contractor_reviewer = reviewer
+    audit.record(db, entity="user", entity_id=target.id, event="contractor_flags_change", user_id=actor.id, diff=diff)
+    _revoke(db, target, actor, "cambio_permisos_contratistas")
+    db.commit()
+    db.expire(target, ["reviewer_topics"])
+    db.refresh(target)
+    return target
 
 
 def deactivate(db: Session, actor: User, target: User) -> User:

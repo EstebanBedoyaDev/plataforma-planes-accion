@@ -30,6 +30,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from app.domain.condition import DEFAULT_WARN_DAYS, Status
+from app.domain.contractors import Category, RiskLevel, Scope, Topic
 from app.domain.departments import DepartmentKind
 
 
@@ -86,7 +87,13 @@ class User(TimestampMixin, Base):
         Enum("admin", "coordinador_planta", "gerencia", "usuario", name="global_role"), default="usuario"
     )
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Módulo de contratistas (reglas-negocio §11): marcas que dan el admin o el Aprobador en Usuarios; cambiarlas
+    # revoca las sesiones del usuario. Los temas del revisor están en `contractor_topic_reviewers`.
+    contractor_manager: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    contractor_reviewer: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     memberships: Mapped[list[UserDepartment]] = relationship(back_populates="user")
+    # selectin: en listas (Usuarios, candidatos) una sola consulta para todos, no una por usuario
+    reviewer_topics: Mapped[list[ContractorTopicReviewer]] = relationship(viewonly=True, lazy="selectin")
 
 
 class UserDepartment(Base):
@@ -440,3 +447,96 @@ class ImportBatch(Base):
     storage_key: Mapped[str | None] = mapped_column(String(36), unique=True)  # UUID, nunca el nombre original
     size_bytes: Mapped[int | None] = mapped_column(Integer)
     mime_type: Mapped[str | None] = mapped_column(String(120))
+
+
+# ---------- Contratistas (reglas-negocio §11, fase 10) ----------
+
+TOPIC_ENUM = Enum(*[t.value for t in Topic], name="contractor_topic")
+
+
+class ContractorTopicReviewer(Base):
+    """Revisores por tema: uno o varios usuarios por tema (los asigna un aprobador)."""
+
+    __tablename__ = "contractor_topic_reviewers"
+    topic: Mapped[str] = mapped_column(TOPIC_ENUM, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True, index=True)
+
+
+class Contractor(TimestampMixin, Base):
+    """Contratista de servicios con su ficha (sección 0 del formato CUM-FOR-RSPO-01). Nada se borra: se desactiva.
+
+    No guarda el DPI del representante ni listas de trabajadores (mínimo necesario): esos van como documentos.
+    """
+
+    __tablename__ = "contractors"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(160))  # empresa o nombre comercial
+    name_key: Mapped[str] = mapped_column(String(160), unique=True)  # normalizado: no se repite una empresa
+    contact_name: Mapped[str | None] = mapped_column(String(160))
+    phone: Mapped[str | None] = mapped_column(String(60))
+    email: Mapped[str | None] = mapped_column(String(190))
+    farm: Mapped[str | None] = mapped_column(String(100))
+    user_area: Mapped[str | None] = mapped_column(String(100))  # área usuaria en Agroaceite
+    service: Mapped[str | None] = mapped_column(String(160))
+    legal_name: Mapped[str | None] = mapped_column(String(200))  # razón social
+    tax_id: Mapped[str | None] = mapped_column(String(30))  # NIT
+    legal_representative: Mapped[str | None] = mapped_column(String(160))
+    workers_assigned: Mapped[int | None] = mapped_column(Integer)  # decide la aplicabilidad de SSO (2026-12-07)
+    workers_total: Mapped[int | None] = mapped_column(Integer)
+    uses_subcontractors: Mapped[bool | None] = mapped_column(Boolean)
+    subcontractors: Mapped[str | None] = mapped_column(String(500))
+    activity_scope: Mapped[str | None] = mapped_column(Enum(*[s.value for s in Scope], name="contractor_scope"))
+    risk_level: Mapped[str | None] = mapped_column(Enum(*[r.value for r in RiskLevel], name="contractor_risk"))
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Versión del cuestionario con la que nació: una versión nueva no cambia las evaluaciones hechas.
+    template_code: Mapped[str] = mapped_column(String(30))
+    template_version: Mapped[str] = mapped_column(String(10))
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    categories: Mapped[list[ContractorCategory]] = relationship(cascade="all, delete-orphan")
+    contracts: Mapped[list[ContractorContract]] = relationship(
+        order_by="(ContractorContract.start_date.desc(), ContractorContract.id.desc())", viewonly=True
+    )
+
+
+class ContractorCategory(Base):
+    __tablename__ = "contractor_categories"
+    contractor_id: Mapped[int] = mapped_column(ForeignKey("contractors.id"), primary_key=True)
+    category: Mapped[str] = mapped_column(
+        Enum(*[c.value for c in Category], name="contractor_category"), primary_key=True
+    )
+
+
+class ContractorContract(Base):
+    """Contrato (PDF) con número y vigencia. Lo sube la empresa; se guarda la historia (vigente = inicio más
+    reciente). El archivo se trata como una evidencia (§2.4): UUID en disco, nunca el nombre en audit_log."""
+
+    __tablename__ = "contractor_contracts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    contractor_id: Mapped[int] = mapped_column(ForeignKey("contractors.id"), index=True)
+    number: Mapped[str] = mapped_column(String(60))
+    start_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date] = mapped_column(Date)
+    file_name: Mapped[str] = mapped_column(String(255))
+    storage_key: Mapped[str] = mapped_column(String(36), unique=True)
+    mime_type: Mapped[str] = mapped_column(String(120))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))
+    uploaded_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime)  # UTC, lo fija el servicio con utcnow()
+    uploader: Mapped[User] = relationship(foreign_keys=[uploaded_by])
+
+
+class ContractorImportBatch(Base):
+    """Importación de la lista de contratistas: `preview` → `confirmado` o `descartado` (regla 5). `report` guarda
+    solo conteos, advertencias y nº y motivo de las filas omitidas: nunca datos de las filas. No se guarda el archivo
+    (trae datos personales de contacto)."""
+
+    __tablename__ = "contractor_import_batches"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    file_name: Mapped[str] = mapped_column(String(255))
+    sha256: Mapped[str] = mapped_column(String(64), index=True)
+    status: Mapped[str] = mapped_column(Enum("preview", "confirmado", "descartado", name="contractor_import_status"))
+    report: Mapped[dict] = mapped_column(JSON)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime)  # UTC
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime)  # UTC

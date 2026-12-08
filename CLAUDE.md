@@ -150,7 +150,15 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
   (`action_snapshots`, marcador `snapshot_runs`) que toma el job de avisos (`progress_history.take`, rebobinando
   `audit_log`; la primera vez reconstruye con comprobación por plan), series puras en `app/domain/progress_history.py`,
   `GET /plans/{id}/tablero/evolucion` y `GET /tablero/evolucion` (sin filtros de estado ni condición); web
-  `src/evolution.ts`, `components/ProgressEvolution.tsx`. `sql/schema_mysql.sql` es solo
+  `src/evolution.ts`, `components/ProgressEvolution.tsx`. Fase 10, contratistas (reglas-negocio §11; los contratistas
+  no entran): dominio `app/domain/contractors.py` (categorías, temas, ficha) y permisos `can_*contractor*`/`can_review_topic`
+  en `permissions.py` (`Actor.contractor_manager`, `contractor_reviewer`, `reviewer_topics`); marcas en `users`
+  (`users.set_contractor_flags`, `PUT /users/{id}/permisos-contratistas`, cierra sesiones) y revisores por tema
+  (`contractor_topic_reviewers`, `app/services/contractor_reviewers.py`); `app/services/contractors.py` (ficha y contrato
+  PDF), importador `app/importers/excel_contractors.py` + `app/services/contractor_imports.py` (plantilla
+  `plantilla_contratistas.xlsx`, `make template`), router `app/routers/contractors.py` (`/api/v1/contratistas`); web
+  `src/contractors.ts`, `routes/Contractor*Page.tsx` (carga diferida), `components/ContractorForm.tsx`. Independiente de
+  `EVIDENCIAS_HABILITADAS`. `sql/schema_mysql.sql` es solo
   referencia.
 - El rol `coordinador_planta` se muestra al usuario como **"Aprobador"** (`labels.ts` y mensajes de la API); el
   código, la API y la BD conservan `coordinador_planta`. Lo del Aprobador se comprueba con `permissions.is_approver`

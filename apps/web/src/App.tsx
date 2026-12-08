@@ -1,5 +1,5 @@
 import { Loader } from '@mantine/core'
-import { lazy, Suspense } from 'react'
+import { lazy, type ReactNode, Suspense } from 'react'
 import { Navigate, Route, Routes } from 'react-router'
 
 import { AppLayout } from './routes/AppLayout'
@@ -17,6 +17,13 @@ import { UsersPage } from './routes/UsersPage'
 
 // Carga diferida: FullCalendar no entra en el paquete principal
 const CalendarPage = lazy(() => import('./routes/CalendarPage'))
+// Contratistas (fase 10): módulo aparte, fuera del paquete principal
+const ContractorsPage = lazy(() => import('./routes/ContractorsPage'))
+const ContractorDetailPage = lazy(() => import('./routes/ContractorDetailPage'))
+const ContractorReviewersPage = lazy(() => import('./routes/ContractorReviewersPage'))
+const ContractorImportPage = lazy(() => import('./routes/ContractorImportPage'))
+
+const lazyPage = (page: ReactNode) => <Suspense fallback={<Loader aria-label="Cargando" />}>{page}</Suspense>
 
 export function App() {
   return (
@@ -45,6 +52,10 @@ export function App() {
             }
           />
           <Route path="importar" element={<ImportPage />} />
+          <Route path="contratistas" element={lazyPage(<ContractorsPage />)} />
+          <Route path="contratistas/revisores" element={lazyPage(<ContractorReviewersPage />)} />
+          <Route path="contratistas/importar" element={lazyPage(<ContractorImportPage />)} />
+          <Route path="contratistas/:id" element={lazyPage(<ContractorDetailPage />)} />
           <Route path="mi-cuenta" element={<MyAccountPage />} />
         </Route>
       </Route>

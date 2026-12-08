@@ -176,3 +176,41 @@ def zip_bomb(data: bytes) -> bytes:
             zout.writestr(item, zin.read(item.filename))
         zout.writestr("xl/relleno.xml", b" " * (120 * 1024 * 1024))
     return out.getvalue()
+
+
+# Contratistas (reglas-negocio §11): columnas de la hoja «Contratistas» del cliente, con datos ficticios.
+CONTRACTOR_REAL_HEADERS = [
+    "N.º",
+    "Categoría",
+    "También en",
+    "Servicio",
+    "Empresa / nombre comercial",
+    "Contacto (propietario o representante)",
+    "Teléfono",
+    "Correo",
+    "Finca",
+    "Área usuaria en Agroaceite",
+    "Origen del dato",
+    "Qué cambió con el listado actualizado",
+    "Revisar",
+    "¿Datos correctos? (Sí / No)",
+    "Corrección (si aplica)",
+]
+
+
+def contractors_xlsx(
+    rows, *, headers=CONTRACTOR_REAL_HEADERS, header_row: int = 1, sheet: str = "Contratistas"
+) -> bytes:
+    """Una hoja con la fila de encabezados en `header_row` y las filas debajo (otra hoja «Cómo usar» delante)."""
+    wb = openpyxl.Workbook()
+    wb.active.title = "Cómo usar"
+    wb.active["A1"] = "Instrucciones ficticias"
+    ws = wb.create_sheet(sheet)
+    for c, h in enumerate(headers, start=1):
+        ws.cell(header_row, c, h)
+    for r, row in enumerate(rows, start=header_row + 1):
+        for c, v in enumerate(row, start=1):
+            ws.cell(r, c, v)
+    buf = BytesIO()
+    wb.save(buf)
+    return buf.getvalue()

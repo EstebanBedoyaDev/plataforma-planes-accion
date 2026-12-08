@@ -1,6 +1,6 @@
 # Reglas de negocio
 
-Estado: **v0.17** (v0.2: decisiones de la reunión con el cliente; v0.3: decisiones de diseño que cierran los
+Estado: **v0.18** (v0.2: decisiones de la reunión con el cliente; v0.3: decisiones de diseño que cierran los
 pendientes de v0.2; ambas registradas el 2026-10-15; v0.4: el cliente decide quién crea acciones y el nombre
 visible "Aprobador", 2026-11-10; v0.5: umbral de "por vencer" e indicadores, 2026-11-11; v0.6: evidencias y archivo original, 2026-11-15; v0.7: gerencia abre las evidencias, conservación y tipos confirmados por el
 cliente, y vistas de solo lectura de la fase 6 (§10), 2026-11-16; v0.8: avisos por correo y en la app (§5), 2026-11-19; v0.9: el jefe puede ser responsable de sus acciones, campos
@@ -15,7 +15,8 @@ total, una sola tarjeta, cuenta regresiva mínima, filtros por tablero y barras 
 2026-11-29; v0.15: reprogramar en bloque (§1.1, §5.1) y sin el gráfico «Por departamento: completadas y sin
 completar» en Áreas (§4.1), 2026-12-05; v0.16: el administrador actúa como Aprobador (§2.1) y buscar y filtrar acciones
 en el detalle del plan (§10), 2026-12-05; v0.17: evolución diaria del cumplimiento — fotos diarias por acción,
-reconstrucción desde `audit_log` y gráfico en los tableros (§4.2, §5.4, §5.6), 2026-12-05). El proyecto se organiza
+reconstrucción desde `audit_log` y gráfico en los tableros (§4.2, §5.4, §5.6), 2026-12-05; v0.18: módulo de
+contratistas, etapa 1 — registro, contratos, revisores por tema y cuestionario RSPO (§11), 2026-12-05 y 2026-12-07). El proyecto se organiza
 en **9 fases** (fase 9 = exportar, despliegue, datos reales y piloto) (fase N = antiguo sprint N−1; las referencias "S1"… de este documento son históricas). Los puntos marcados ❓ siguen abiertos; los marcados
 **PENDIENTE** los debe decidir el cliente: no se implementa una solución propia (como mucho, la propuesta por
 defecto o el valor provisional que se indique). La numeración de secciones se conserva porque el código cita `§8`.
@@ -826,3 +827,114 @@ sin hora; la web las trata como cadenas AAAA-MM-DD o días enteros en UTC (`apps
   coordinador de planta, ve todos). Filtros: departamento (nunca amplía la visibilidad), "Solo mis acciones" (de las que es responsable),
   "Ocultar cerradas" (completadas) y "Mostrar canceladas" (ocultas por defecto). Rango de máximo 12 meses
   (366 días; más → 422); sin rango, el mes de hoy en la planta. Respuesta ligera: sin evidencias.
+
+## 11. Contratistas (decidido 2026-12-05 y 2026-12-07, fase 10)
+
+Unos 51 contratistas de servicios necesitan el «alta de proveedor crítico RSPO» (formulario **CUM-FOR-RSPO-01
+v4.0**). **Los contratistas no entran a la plataforma:** mandan sus documentos por WhatsApp o correo, una **gestora**
+los sube y un **revisor por tema** los acepta o rechaza. Criterio rector: el menor número de clics. Es un módulo
+aparte de los planes de acción: no cuenta en indicadores ni tableros y no depende de `EVIDENCIAS_HABILITADAS`.
+Se entrega en dos PR: (1) registro, permisos, revisores, importador y contrato; (2) cuestionario, bandeja «Por
+revisar», pedir documentos, avisos y resumen (§11.5–§11.8).
+
+### 11.1 Permisos (`app/domain/permissions.py`)
+- Dos **marcas** por usuario, que da el admin (a cualquiera) o el Aprobador (a quien puede gestionar: usuarios sin
+  rol global), en Usuarios: **«Gestor de contratistas»** y **«Revisor de contratistas»**. No se dan a un admin ni a un
+  Aprobador (ya pueden todo). Cambiarlas se audita (`user`/`contractor_flags_change`) y **cierra las sesiones** de la
+  persona (motivo `cambio_permisos_contratistas`); quitar la de revisor borra sus temas en la misma transacción.
+  Al cambiar el rol global, quien pasa a admin o Aprobador pierde las marcas, y quien deja de poder revisar (el admin,
+  o un Aprobador que vuelve a usuario sin marca) sale de sus temas, en la misma transacción y auditado.
+- **Revisores por tema** (pantalla del Aprobador): Legal = secciones 1 y 6, Laboral = 2, SSO = 3, Ambiental = 4,
+  Trazabilidad = 5. Se puede asignar a quien tiene la marca de revisor o es coordinador de planta (activo, no admin).
+  Cada cambio se audita por usuario afectado (`user`/`contractor_topics_change`); no cierra sesiones (los temas se
+  leen de la BD en cada petición).
+
+| Puede | Quién |
+|---|---|
+| Ver el módulo | Aprobador (coordinador de planta o admin), gestor o revisor; siempre activo. Gerencia no (decisión 2026-12-07), salvo que se le dé una marca |
+| Editar fichas, dar de alta, importar, activar/desactivar, subir contrato, responder y subir documentos | Aprobador o gestor |
+| Aceptar o rechazar un requisito del tema *T* | Aprobador, o revisor asignado a *T*; **nunca quien lo envió o subió alguno de sus archivos** (tampoco el Aprobador) |
+| Ver y descargar el contrato | Aprobador, gestor o revisor de Legal |
+| Asignar revisores por tema | Aprobador |
+
+La web no tiene reglas propias: el menú y los botones salen de `/auth/me` (`ver_contratistas`,
+`gestionar_contratistas`, `temas_revision`, `ver_contratos`, `gestionar_revisores`), de `editable` y
+`contratos_visibles` del contratista y de `permisos_contratistas_editables` de cada usuario.
+
+### 11.2 Ficha del contratista
+- **Categorías fijas** (una o varias; responde **un solo** cuestionario): Transporte de Fruta, Transporte de Aceite,
+  Transporte de Personal, Maquinaria, Comedores, Seguridad y Riego.
+- Contacto: empresa / nombre comercial (obligatorio, único sin distinguir mayúsculas, tildes ni espacios), contacto,
+  teléfono, correo (opcional), finca, área usuaria y servicio.
+- Sección 0 del formulario: razón social, NIT, representante legal, **trabajadores asignados al servicio** (definen
+  qué requisitos de SSO aplican; decisión 2026-12-07) y totales, si usa subcontratistas y cuáles, **alcance de la
+  actividad** (cultivo o extractora, cadena de suministro, servicio general) y nivel de riesgo (medio, alto,
+  crítico).
+- Datos personales: el mínimo necesario. Del representante solo el nombre (su DPI es un documento del cuestionario,
+  no un dato de la ficha); nunca listas de trabajadores. Nada de esto va a correos ni a logs.
+- **Activo/inactivo; nada se borra.** Un contratista inactivo no se edita ni recibe documentos hasta reactivarlo.
+- Cada contratista guarda el código y la versión del cuestionario con que nació (`CUM-FOR-RSPO-01` / `4.0`).
+- Toda escritura (alta, edición con diff, activar, desactivar, importación) queda en `audit_log`. **Mínimo estricto
+  en el historial** (decisión del cliente al revisar el PR 1, 2026-12-07): de los datos personales —contacto,
+  teléfono, correo, representante legal y NIT— el diff registra solo que cambiaron (`{"phone": "cambió"}`), sin el
+  valor anterior ni el nuevo, al crear, editar e importar; los datos de la empresa (nombre, categorías, finca, área,
+  servicio, alcance, riesgo, trabajadores, activo…) conservan sus valores.
+
+### 11.3 Contrato
+Lo sube solo la empresa (Aprobador o gestor): **un PDF** con número (máx. 60), inicio y fin (fin ≥ inicio). Se
+guarda la historia; el **vigente** es el de inicio más reciente y se marca «Vencido» si su fin ya pasó (sin avisos de
+vencimiento en la etapa 1). Archivo con `storage.stage`/`keep`, tipo por contenido, tope `EVIDENCE_MAX_MB`, servido
+solo por `GET /contratistas/contratos/{id}/archivo` (`attachment`, `nosniff`, `no-store`); cada descarga se audita.
+El nombre original nunca va a logs ni a `audit_log`.
+
+### 11.4 Importador de contratistas
+Vista previa → confirmación humana → commit transaccional (como §9), por `POST /contratistas/importar/vista-previa`
+y `/importar/{lote}/confirmar` (reenvía el archivo; sha256 distinto = 409).
+- Acepta la hoja «Contratistas» del consolidado del cliente o la **plantilla oficial**
+  (`app/importers/plantilla_contratistas.xlsx`, `make template`): encabezados *Categoría* y *Empresa / nombre
+  comercial* obligatorios; opcionales *N.º, También en, Servicio, Contacto, Teléfono, Correo, Finca, Área usuaria*.
+  No se importan las columnas de control del consolidado; una fila marcada «No» en *¿Datos correctos?* o con
+  *Corrección* se importa con advertencia (sin repetir el valor).
+- **Se omiten, con motivo:** fila sin empresa, categoría vacía o desconocida, empresa repetida en el archivo y
+  **empresa ya registrada** (decisión 2026-12-07: «la omite y lo avisa»; se edita en su ficha). Confirmar con
+  omitidas exige marcarlo.
+- Un correo inválido se importa sin correo, con advertencia. El **alcance queda en «servicio general»** (las 7
+  categorías son servicios; ajuste del cliente al aprobar el plan, 2026-12-07), editable en la ficha y avisado en la
+  vista previa: solo queda por completar el número de trabajadores.
+- El archivo no se guarda (trae datos personales); el lote guarda nombre, sha256 y el resumen.
+
+### 11.5 Cuestionario (PR 2)
+Plantilla **inmutable definida en código** (`app/domain/contractor_questionnaire.py`), con una prueba que fija su
+huella; una v5 sería otra constante. Cada requisito tiene clave, sección, tema, **nombre corto** (los que aparecen en
+mensajes y bandeja), texto del formulario y regla de aplicabilidad.
+- **Aplicabilidad automática:** la sección 5 (Trazabilidad) solo con alcance «cadena de suministro» o «cultivo o
+  extractora». SSO: comunes siempre; con **menos de 10** trabajadores asignados, Plan de Prevención, Monitor de SSO
+  y Registro del monitor; con **10 o más**, Plan de SSO y Comité bipartito (decisión 2026-12-07). Sin el dato, esos
+  requisitos quedan **sin determinar** y el contratista no puede quedar «Completo».
+- **Respuestas:** **Sí** con uno o varios archivos (tipos de las evidencias: PDF, JPG, PNG, Word y Excel sin macros;
+  el mismo archivo repetido se rechaza solo dentro del mismo requisito) o, para declaraciones, sin archivo con
+  **observación obligatoria** (máx. 500); la declaración firmada de la sección 6 exige archivo y solo admite «Sí».
+  **No** exige fecha de compromiso entre hoy de la planta y el tope de la plantilla (31/12/2027). **N/A** exige
+  explicación (máx. 500).
+- Nada se borra: cada respuesta es un envío; el estado del requisito es el del último. Un envío aceptado no se cambia
+  en la etapa 1.
+
+### 11.6 Revisión y estado (PR 2)
+- Bandeja «Por revisar» con lo del tema del revisor, de contratistas activos, sin lo propio; vista previa segura
+  (imágenes y PDF dibujado en canvas, sin relajar la CSP; Word y Excel se descargan). **Aceptar** o **Rechazar con
+  motivo**, y pasa sola al siguiente.
+- Estado calculado, nunca guardado: **Completo** (todo lo aplicable chequeado y ficha completa), **Con compromisos**
+  (todo chequeado y algún «No» aceptado) o **Pendiente**; con «N de M requisitos chequeados».
+
+### 11.7 Pedir documentos (PR 2)
+Un clic: enlace `wa.me` (código de país configurable, `CONTRACTOR_PHONE_COUNTRY_CODE`, 502 por defecto) y `mailto:`,
+con un mensaje armado con los nombres cortos de lo que falta o fue rechazado.
+
+### 11.8 Avisos y resumen (PR 2)
+Con el sistema de §5, solo conteos y enlaces (nunca nombres de contratistas ni textos): a cada revisor, «Tienes N
+documentos por revisar» (diario, descartado si llega a 0; nunca al admin); a los gestores, cuando se rechaza algo.
+Resumen por categoría (completos, con compromisos, pendientes) y por revisar por tema.
+
+### 11.9 Fuera de la etapa 1
+Compromisos como planes de acción, avisos de vencimiento (contrato y compromisos), enlace para que el contratista
+suba sus documentos, la encuesta de 15 preguntas y reabrir un requisito aceptado.

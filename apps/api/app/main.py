@@ -10,6 +10,7 @@ from app.routers import (
     actions,
     auth,
     calendar,
+    contractors,
     dashboards,
     departments,
     evidences,
@@ -55,6 +56,9 @@ app = FastAPI(title="Plataforma de Planes de Acción", version="0.1.0", **_DOCS)
 MAX_BODY = 1024 * 1024
 MULTIPART_EXTRA = 512 * 1024  # el resto del formulario multipart
 EVIDENCE_UPLOAD = re.compile(r"^/api/v1/actions/\d+/evidencias/?$")
+# Contratistas (reglas-negocio §11): contrato en PDF (tope de las evidencias) e importador (tope del de planes).
+CONTRACT_UPLOAD = re.compile(r"^/api/v1/contratistas/\d+/contratos/?$")
+CONTRACTOR_IMPORT = "/api/v1/contratistas/importar/"
 BODY_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 
@@ -62,7 +66,9 @@ def _body_limit(method: str, path: str) -> tuple[int, str, bool]:
     """(tope, mensaje 413, ¿exige Content-Length?) de la petición. Las subidas siempre lo exigen."""
     if method == "POST" and path.startswith(imports.router.prefix):
         return imports.MAX_REQUEST, imports.TOO_LARGE, True
-    if method == "POST" and EVIDENCE_UPLOAD.match(path):
+    if method == "POST" and path.startswith(CONTRACTOR_IMPORT):
+        return imports.MAX_REQUEST, imports.TOO_LARGE, True
+    if method == "POST" and (EVIDENCE_UPLOAD.match(path) or CONTRACT_UPLOAD.match(path)):
         max_bytes = get_settings().evidence_max_bytes
         return max_bytes + MULTIPART_EXTRA, too_large_message(max_bytes), True
     return MAX_BODY, "La petición es demasiado grande", False
@@ -97,6 +103,7 @@ app.include_router(evidences.router)
 app.include_router(calendar.router)
 app.include_router(notifications.router)
 app.include_router(dashboards.router)
+app.include_router(contractors.router)
 
 # Errores de los servicios -> HTTP. 409 incluye `acciones` / `planes` cuando hay algo que impide el cambio.
 ERROR_STATUS = {

@@ -6,6 +6,7 @@ import pytest
 
 from app.domain import permissions as p
 from app.domain.condition import Status as S
+from app.domain.contractors import Topic
 from app.domain.permissions import Actor, DeptRole, GlobalRole
 from app.domain.plans import PlanStatus as P
 from app.domain.workflow import TransitionError, check_transition
@@ -362,6 +363,15 @@ BOOL_CHECKS = {
         action_status=S.EN_PROGRESO,
         plan_status=P.ACTIVO,
     ),
+    # Contratistas (§11)
+    "can_view_contractors": p.can_view_contractors,
+    "can_edit_contractors": p.can_edit_contractors,
+    "can_review_topic": lambda a: p.can_review_topic(a, Topic.SSO),
+    "can_review_any_topic": p.can_review_any_topic,
+    "can_view_contracts": p.can_view_contracts,
+    "can_manage_topic_reviewers": p.can_manage_topic_reviewers,
+    "can_set_contractor_flags": lambda a: p.can_set_contractor_flags(a, Actor(GlobalRole.USUARIO)),
+    "can_be_topic_reviewer": p.can_be_topic_reviewer,
 }
 STRONG_ACTORS = {
     "admin": Actor(GlobalRole.ADMIN, {SSO: DeptRole.JEFE}),
