@@ -99,15 +99,23 @@ test('a 390 px los filtros se pliegan y la página no se desplaza de lado', asyn
   await expect(bar.getByLabel('Buscar')).toBeVisible()
   await expect(bar.getByLabel(/^Finca$/)).toBeHidden()
   await bar.getByRole('button', { name: /^Filtros/ }).click()
-  // Los filtros se despliegan con animación: si «Finca» se abre a mitad (CI lento), su lista nace oculta y no se
-  // recoloca. Se vuelve a abrir hasta que la opción se ve (cada clic abre o cierra la lista).
+  // Los filtros se despliegan con animación: mientras «Finca» se mueve, su lista se abre y se cierra sola (CI lento).
+  // Se espera a que el campo quede quieto y se reintenta abrir y elegir hasta que el filtro queda aplicado.
   const finca = bar.getByLabel(/^Finca$/)
+  await expect
+    .poll(async () => {
+      const a = await finca.boundingBox()
+      await page.waitForTimeout(150)
+      const b = await finca.boundingBox()
+      return !!a && !!b && a.y === b.y && a.height === b.height
+    })
+    .toBe(true)
   const option = page.getByRole('option', { name: 'Finca Ficticia Ñandú', exact: true })
   await expect(async () => {
-    await finca.click()
-    await expect(option).toBeVisible({ timeout: 1_000 })
-  }).toPass({ timeout: 15_000 })
-  await option.click()
+    if (!(await option.isVisible())) await finca.click()
+    await option.click({ timeout: 2_000 })
+    await expect(bar.getByRole('button', { name: 'Filtros (1)' })).toBeVisible({ timeout: 1_000 })
+  }).toPass({ timeout: 20_000 })
   await expect(bar.getByRole('button', { name: 'Filtros (1)' })).toBeVisible()
   await expect(bar.getByText(counter(1))).toBeVisible()
   await page.screenshot({ path: path.join(SHOTS_DIR, '390', 'plan-filtros.png'), fullPage: true })
