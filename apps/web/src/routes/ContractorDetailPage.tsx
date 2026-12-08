@@ -21,6 +21,7 @@ import { Link, useOutletContext, useParams } from 'react-router'
 import { downloadFile } from '../api'
 import type { Me } from '../auth'
 import { ErrorAlert } from '../components/ConflictDetails'
+import { DownloadButton } from '../components/DownloadButton'
 import { ContractorForm } from '../components/ContractorForm'
 import { ContractorQuestionnaire } from '../components/ContractorQuestionnaire'
 import { NoAccess } from '../components/NoAccess'
@@ -31,6 +32,7 @@ import {
   useContractor,
   useSetContractorActive,
   useUploadContract,
+  dossierPath,
 } from '../contractors'
 import { fieldErrors } from '../fieldErrors'
 import {
@@ -242,22 +244,34 @@ export default function ContractorDetailPage() {
             )}
           </Group>
         </Stack>
-        {c.editable && (
-          <Group gap="xs">
-            {c.activo && (
+        {(c.editable || c.expediente_descargable) && (
+          <Group gap="xs" align="flex-start">
+            {c.expediente_descargable && (
+              <DownloadButton
+                path={dossierPath(c.id)}
+                fallbackName="expediente.zip"
+                label="Descargar expediente"
+                errorTitle="No se pudo descargar el expediente"
+                variant="default"
+                size="sm"
+              />
+            )}
+            {c.editable && c.activo && (
               <Button size="sm" onClick={() => setEditing(true)}>
                 Editar ficha
               </Button>
             )}
-            <Button
-              size="sm"
-              variant="default"
-              color={c.activo ? 'red' : undefined}
-              loading={setActive.isPending}
-              onClick={() => setActive.mutate({ id: c.id, activo: !c.activo })}
-            >
-              {c.activo ? 'Desactivar' : 'Reactivar'}
-            </Button>
+            {c.editable && (
+              <Button
+                size="sm"
+                variant="default"
+                color={c.activo ? 'red' : undefined}
+                loading={setActive.isPending}
+                onClick={() => setActive.mutate({ id: c.id, activo: !c.activo })}
+              >
+                {c.activo ? 'Desactivar' : 'Reactivar'}
+              </Button>
+            )}
           </Group>
         )}
       </Group>

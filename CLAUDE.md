@@ -177,7 +177,11 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
   `Actor.contractor_department_ids`, cargado en `actor_of`), `app/domain/contractor_commitments.py` (textos fijos),
   `app/services/contractor_commitments.py` (`on_accepted`, `on_reopened`, `on_contractor_changed`,
   `set_responsible`, `summary`), tablas `contractor_settings` y `contractor_commitments`; en su `audit_log` nunca el
-  hallazgo ni la acción. `sql/schema_mysql.sql` es solo
+  hallazgo ni la acción. Exportación para auditoría (§11.11): `app/domain/contractor_export.py` (celdas, códigos,
+  `safe` contra fórmulas), `app/services/contractor_exports.py` (`GET /contratistas/exportar`,
+  `GET /contratistas/{id}/expediente`), `permissions.can_export_contractors`/`can_download_dossier`,
+  `permisos.exportar_contratistas` y `expediente_descargable`; web `components/DownloadButton.tsx`.
+  `sql/schema_mysql.sql` es solo
   referencia.
 - El rol `coordinador_planta` se muestra al usuario como **"Aprobador"** (`labels.ts` y mensajes de la API); el
   código, la API y la BD conservan `coordinador_planta`. Lo del Aprobador se comprueba con `permissions.is_approver`

@@ -170,6 +170,7 @@ PERMISOS = {
         "ver_contratos": True,
         "gestionar_revisores": True,
         "ver_estado_correos": True,
+        "exportar_contratistas": True,
     },
     "coord": {
         "ver_planes": True,
@@ -186,6 +187,7 @@ PERMISOS = {
         "ver_contratos": True,
         "gestionar_revisores": True,
         "ver_estado_correos": True,
+        "exportar_contratistas": True,
     },
     "gerencia": {
         "ver_planes": True,
@@ -202,6 +204,7 @@ PERMISOS = {
         "ver_contratos": False,
         "gestionar_revisores": False,
         "ver_estado_correos": False,
+        "exportar_contratistas": False,
     },
     "resp": {
         "ver_planes": True,
@@ -218,6 +221,7 @@ PERMISOS = {
         "ver_contratos": False,
         "gestionar_revisores": False,
         "ver_estado_correos": False,
+        "exportar_contratistas": False,
     },
 }
 

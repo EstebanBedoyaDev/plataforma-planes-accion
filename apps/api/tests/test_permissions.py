@@ -329,6 +329,8 @@ def test_responsible_required_on_create_for_whoever_cannot_edit_later(actor, exp
 # ---------- Actor inactivo: nada ----------
 
 BOOL_CHECKS = {
+    "can_export_contractors": p.can_export_contractors,
+    "can_download_dossier": p.can_download_dossier,
     "is_plant_coordinator": p.is_plant_coordinator,
     "is_approver": p.is_approver,
     "can_view_department": lambda a: p.can_view_department(a, SSO),

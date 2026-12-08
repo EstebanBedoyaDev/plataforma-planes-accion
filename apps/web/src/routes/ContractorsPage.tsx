@@ -23,6 +23,7 @@ import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } fro
 
 import type { Me } from '../auth'
 import { ErrorAlert } from '../components/ConflictDetails'
+import { DownloadButton } from '../components/DownloadButton'
 import { ContractorForm } from '../components/ContractorForm'
 import { ContractorProgress } from '../components/ContractorQuestionnaire'
 import { NoAccess } from '../components/NoAccess'
@@ -36,6 +37,7 @@ import {
   summaryCards,
   commitmentsText,
   useContractorSummary,
+  EXPORT_PATH,
 } from '../contractors'
 import { CONTRACTOR_CATEGORY_LABEL, CONTRACTOR_TOPIC_LABEL } from '../labels'
 
@@ -170,6 +172,16 @@ export default function ContractorsPage() {
             <Button component={Link} to="/contratistas/revisar" size="sm">
               Por revisar
             </Button>
+          )}
+          {me.permisos.exportar_contratistas && (
+            <DownloadButton
+              path={EXPORT_PATH}
+              fallbackName="contratistas.xlsx"
+              label="Exportar Excel"
+              errorTitle="No se pudo exportar"
+              variant="default"
+              size="sm"
+            />
           )}
           {me.permisos.gestionar_revisores && (
             <Button component={Link} to="/contratistas/revisores" variant="default" size="sm">

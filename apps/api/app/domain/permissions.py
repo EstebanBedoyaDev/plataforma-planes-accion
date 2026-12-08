@@ -317,6 +317,18 @@ def can_view_contracts(a: Actor) -> bool:
     return can_edit_contractors(a) or can_review_topic(a, Topic.LEGAL)
 
 
+def can_export_contractors(a: Actor) -> bool:
+    """Excel de contratistas para auditoría (2026-12-08, §11.11): Aprobador, gestores y revisores de Legal (quienes ven
+    contratos)."""
+    return can_view_contracts(a)
+
+
+def can_download_dossier(a: Actor) -> bool:
+    """Expediente ZIP de un contratista (2026-12-08, §11.11): quien ve algún documento (de un tema o el contrato). El
+    contenido se limita a lo que cada quien ya ve."""
+    return can_view_contracts(a) or any(can_download_requirement_file(a, t) for t in Topic)
+
+
 def can_manage_topic_reviewers(a: Actor) -> bool:
     """Pantalla «Revisores por tema»: los aprobadores."""
     return is_approver(a)
