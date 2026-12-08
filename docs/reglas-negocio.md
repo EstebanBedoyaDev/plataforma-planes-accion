@@ -16,7 +16,7 @@ total, una sola tarjeta, cuenta regresiva mínima, filtros por tablero y barras 
 completar» en Áreas (§4.1), 2026-12-05; v0.16: el administrador actúa como Aprobador (§2.1) y buscar y filtrar acciones
 en el detalle del plan (§10), 2026-12-05; v0.17: evolución diaria del cumplimiento — fotos diarias por acción,
 reconstrucción desde `audit_log` y gráfico en los tableros (§4.2, §5.4, §5.6), 2026-12-05; v0.18: módulo de
-contratistas, etapa 1 — registro, contratos, revisores por tema y cuestionario RSPO (§11), 2026-12-05 y 2026-12-07; v0.19: avisos de temas sin revisor a los coordinadores (§11.8), 2026-12-08; v0.20: alerta en la app cuando los correos no salen (§5.4), 2026-12-08; v0.21: contratistas, etapa 2 — reabrir un requisito, «Por revisar» por revisor y vencimientos (§11.5, §11.6, §11.8), 2026-12-08; v0.22: compromisos de contratistas como plan de acción (§11.10, §2.2.1, §2.1, §4), 2026-12-08). El proyecto se organiza
+contratistas, etapa 1 — registro, contratos, revisores por tema y cuestionario RSPO (§11), 2026-12-05 y 2026-12-07; v0.19: avisos de temas sin revisor a los coordinadores (§11.8), 2026-12-08; v0.20: alerta en la app cuando los correos no salen (§5.4), 2026-12-08; v0.21: contratistas, etapa 2 — reabrir un requisito, «Por revisar» por revisor y vencimientos (§11.5, §11.6, §11.8), 2026-12-08; v0.22: compromisos de contratistas como plan de acción (§11.10, §2.2.1, §2.1, §4), 2026-12-08; v0.23: exportación de contratistas para auditoría (§11.11), 2026-12-08). El proyecto se organiza
 en **9 fases** (fase 9 = exportar, despliegue, datos reales y piloto) (fase N = antiguo sprint N−1; las referencias "S1"… de este documento son históricas). Los puntos marcados ❓ siguen abiertos; los marcados
 **PENDIENTE** los debe decidir el cliente: no se implementa una solución propia (como mucho, la propuesta por
 defecto o el valor provisional que se indique). La numeración de secciones se conserva porque el código cita `§8`.
@@ -1059,3 +1059,22 @@ llegaron en la etapa 2 (2026-12-08).
   campos. Vínculo en `contractor_commitments`; configuración en `contractor_settings` (una fila).
 - **Resumen del módulo** (`GET /contratistas/resumen` → `compromisos`): abiertos, por vencer y vencidos, con enlace al
   plan solo para quien lo puede ver.
+
+### 11.11 Exportación para auditoría (decisión del cliente, 2026-12-08)
+- **Excel de todos los contratistas** (`GET /contratistas/exportar`, botón «Exportar Excel» en la lista): Aprobador,
+  admin, gestores y revisores de Legal (quienes ven contratos; los demás, 403). Activos e inactivos, con empresa,
+  categorías, activo, estado, avance «N de M», contrato vigente (número, fin, vigente/vencido), compromisos abiertos
+  (§11.10) y **una columna por requisito** (`S1-03 Nombre corto`: Aceptado, Por revisar, Rechazado, Reabierto, Falta,
+  «No · dd/mm/aaaa», N/A, No aplica, Vencido, Falta un dato de la ficha). **Sin datos personales:** nunca contacto,
+  teléfono, correo, NIT ni representante legal. Textos que empiezan con `= + - @` llevan un apóstrofo (no se
+  interpretan como fórmula).
+- **Expediente ZIP de un contratista** (`GET /contratistas/{id}/expediente`, «Descargar expediente» en la ficha):
+  solo lo que quien descarga **ya puede ver**: los documentos **aceptados** (último envío, requisito que aplica) de
+  los temas que puede descargar (§11.6) y el contrato vigente si ve contratos. Nombres saneados por requisito
+  (`S1-03_Patente-de-comercio/01.pdf`, `contrato/01.pdf`; extensión por el tipo validado, **nunca el nombre
+  original**) y `resumen.xlsx` (código, requisito, tema, estado, respuesta, revisor, fecha de revisión, compromiso,
+  vence el, archivos incluidos). Quien no ve ningún documento (revisor sin temas), 403; fuera del módulo, 404. El ZIP
+  se arma en un temporal que se borra al terminar de enviarlo o si se corta la descarga (y, de respaldo, cualquier
+  expediente temporal de más de una hora al armar el siguiente).
+- **`audit_log`** de cada descarga: `contractor`/`export` (`entity_id` 0, n.º de contratistas) y
+  `contractor`/`export_dossier` (n.º de archivos y si incluyó el contrato), sin nombres de archivo ni de empresas.

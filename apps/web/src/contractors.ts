@@ -85,6 +85,8 @@ export interface Contractor extends ContractorListItem {
   contratos_visibles: boolean
   /** Puede subir un contrato ahora (lo calcula la API). */
   contrato_subible: boolean
+  /** «Descargar expediente»: ve algún documento del contratista (lo calcula la API). */
+  expediente_descargable: boolean
   /** El primero es el vigente (inicio más reciente). */
   contratos: Contract[]
 }
@@ -105,6 +107,7 @@ export type ContractorInput = Partial<
     | 'editable'
     | 'contratos_visibles'
     | 'contrato_subible'
+    | 'expediente_descargable'
     | 'contratos'
   >
 >
@@ -574,4 +577,12 @@ export function commitmentsText(c: ContractorSummary['compromisos']): string {
   if (c.por_vencer) parts.push(`${c.por_vencer} por vencer`)
   if (c.vencidos) parts.push(`${c.vencidos} vencido${c.vencidos === 1 ? '' : 's'}`)
   return parts.join(' · ')
+}
+
+/** Excel de todos los contratistas para auditoría (§11.11). */
+export const EXPORT_PATH = '/api/v1/contratistas/exportar'
+
+/** Expediente ZIP de un contratista: documentos aceptados que quien descarga ya puede ver, contrato y resumen. */
+export function dossierPath(id: number): string {
+  return `/api/v1/contratistas/${id}/expediente`
 }

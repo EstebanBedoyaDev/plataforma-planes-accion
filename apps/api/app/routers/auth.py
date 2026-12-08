@@ -55,6 +55,7 @@ class PermisosOut(BaseModel):
     ver_contratos: bool
     gestionar_revisores: bool  # pantalla «Revisores por tema»
     ver_estado_correos: bool  # alerta «Los correos no están saliendo» (admin y Aprobadores, 2026-12-08)
+    exportar_contratistas: bool  # Excel y expediente para auditoría (2026-12-08)
 
     @classmethod
     def of(cls, user: User, db: Session) -> "PermisosOut":
@@ -76,6 +77,7 @@ class PermisosOut(BaseModel):
             ver_contratos=p.can_view_contracts(a),
             gestionar_revisores=p.can_manage_topic_reviewers(a),
             ver_estado_correos=p.can_view_mail_health(a),
+            exportar_contratistas=p.can_export_contractors(a),
         )
 
 

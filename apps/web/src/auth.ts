@@ -33,6 +33,8 @@ export interface Permisos {
   gestionar_revisores: boolean
   /** Alerta «Los correos no están saliendo» (admin y Aprobadores, 2026-12-08). */
   ver_estado_correos: boolean
+  /** Excel de contratistas para auditoría (Aprobador, gestores y revisores de Legal). */
+  exportar_contratistas: boolean
 }
 
 /** Funciones encendidas en este despliegue: la UI solo oculta lo apagado. */

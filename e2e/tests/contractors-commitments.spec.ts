@@ -1,4 +1,4 @@
-/** Compromisos de contratistas como plan de acción (2026-12-08; reglas-negocio §11.9): el Aprobador elige la gestora en
+/** Compromisos de contratistas como plan de acción (2026-12-08; reglas-negocio §11.10): el Aprobador elige la gestora en
  * «Revisores por tema», cada «No» aceptado es una acción del plan «Compromisos de contratistas», el «Sí» aceptado la
  * cierra sola y gerencia sin marca no ve el plan. Capturas en escritorio y 390 px. Datos ficticios @example.com. */
 import path from 'node:path'

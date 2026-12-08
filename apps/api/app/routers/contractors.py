@@ -8,7 +8,7 @@ Las rutas fijas (`/revisores`, `/importar/…`, `/contratos/…`, `/por-revisar`
 from datetime import date, datetime
 
 from fastapi import APIRouter, Depends, File, Form, Response, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
@@ -20,10 +20,11 @@ from app.domain import permissions as p
 from app.domain.contractors import Category, RiskLevel, Scope, Topic
 from app.importers.excel_contractors import TEMPLATE_PATH, ContractorDraft
 from app.models import Contractor, ContractorContract, ContractorFile, ContractorSubmission, User
-from app.routers.evidences import file_download
+from app.routers.evidences import DOWNLOAD_HEADERS, file_download
 from app.routers.imports import XLSX, read_upload
 from app.services import contractor_answers as answers_service
 from app.services import contractor_commitments as commitments_service
+from app.services import contractor_exports as exports_service
 from app.services import contractor_imports as imports_service
 from app.services import contractor_reviewers as reviewers_service
 from app.services import contractors as service
@@ -277,6 +278,7 @@ class ContractorOut(ContractorListOut):
     editable: bool  # puede cambiar la ficha, activarla o desactivarla y subir contratos
     contratos_visibles: bool
     contrato_subible: bool  # puede subir un contrato ahora (edita contratistas y este está activo)
+    expediente_descargable: bool  # «Descargar expediente» (ve algún documento: un tema o el contrato)
     contratos: list[ContractOut]  # vacía si no los puede ver; el primero es el vigente (inicio más reciente)
 
     @classmethod
@@ -294,6 +296,7 @@ class ContractorOut(ContractorListOut):
             editable=p.can_edit_contractors(a),
             contratos_visibles=visible,
             contrato_subible=p.can_edit_contractors(a) and c.active,
+            expediente_descargable=p.can_download_dossier(a),
             contratos=[ContractOut.of(k, today) for k in c.contracts] if visible else [],
         )
 
@@ -455,6 +458,22 @@ class ImportPreviewOut(BaseModel):
 class ImportConfirmOut(BaseModel):
     creados: int
     omitidas: int
+
+
+@router.get("/exportar")
+def export_list(
+    user: User = Depends(current_user), db: Session = Depends(get_db), today: date = Depends(plant_today_dep)
+) -> Response:
+    """Excel de todos los contratistas para auditoría (sin datos personales)."""
+    data = exports_service.export_list(db, user, today=today)
+    return Response(
+        data,
+        media_type=exports_service.XLSX,
+        headers={
+            **DOWNLOAD_HEADERS,
+            "Content-Disposition": f'attachment; filename="contratistas-{today.isoformat()}.xlsx"',
+        },
+    )
 
 
 @router.get("/importar/plantilla")
@@ -765,6 +784,23 @@ def upload_requirement_file(
 
 
 # ---------- un contratista ----------
+
+
+@router.get("/{contratista_id}/expediente")
+def dossier(
+    contratista_id: int,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+    today: date = Depends(plant_today_dep),
+) -> FileResponse:
+    """Expediente ZIP para auditoría: documentos aceptados que quien descarga ya puede ver, contrato vigente y resumen.
+    Archivo temporal: se borra al terminar de enviarlo."""
+    d = exports_service.dossier(db, user, contratista_id, today=today)
+    return StreamingResponse(
+        exports_service.stream_and_delete(d.path),
+        media_type=exports_service.ZIP,
+        headers={**DOWNLOAD_HEADERS, "Content-Disposition": f'attachment; filename="{d.file_name}"'},
+    )
 
 
 @router.get("/{contratista_id}")

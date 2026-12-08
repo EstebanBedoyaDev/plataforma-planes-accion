@@ -93,6 +93,7 @@ def test_login_ok_sets_httponly_cookie_and_me_works(db, user):
             "ver_contratos": False,
             "gestionar_revisores": False,
             "ver_estado_correos": False,
+            "exportar_contratistas": False,
         },
         "funciones": {"evidencias": False},
     }
