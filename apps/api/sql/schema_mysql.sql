@@ -23,7 +23,7 @@ CREATE TABLE departments (
 	site VARCHAR(120), 
 	warn_days INTEGER NOT NULL, 
 	active BOOL NOT NULL, 
-	kind ENUM('areas','infraestructura') NOT NULL DEFAULT 'areas', 
+	kind ENUM('areas','infraestructura','contratistas') NOT NULL DEFAULT 'areas', 
 	created_at DATETIME NOT NULL DEFAULT (now()), 
 	updated_at DATETIME NOT NULL DEFAULT (now()), 
 	CONSTRAINT pk_departments PRIMARY KEY (id), 
@@ -362,6 +362,17 @@ CREATE TABLE contractor_files (
 
 CREATE INDEX ix_contractor_files_submission_id ON contractor_files (submission_id);
 
+CREATE TABLE contractor_settings (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	commitments_plan_id INTEGER, 
+	commitments_responsible_id INTEGER, 
+	updated_at DATETIME NOT NULL, 
+	CONSTRAINT pk_contractor_settings PRIMARY KEY (id), 
+	CONSTRAINT fk_contractor_settings_commitments_plan_id_plans FOREIGN KEY(commitments_plan_id) REFERENCES plans (id), 
+	CONSTRAINT fk_contractor_settings_commitments_responsible_id_users FOREIGN KEY(commitments_responsible_id) REFERENCES users (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+
 CREATE TABLE import_batches (
 	id INTEGER NOT NULL AUTO_INCREMENT, 
 	file_name VARCHAR(255) NOT NULL, 
@@ -411,6 +422,20 @@ CREATE TABLE comments (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE INDEX ix_comments_action_id ON comments (action_id);
+
+CREATE TABLE contractor_commitments (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	contractor_id INTEGER NOT NULL, 
+	requirement_key VARCHAR(60) NOT NULL, 
+	action_id INTEGER NOT NULL, 
+	created_at DATETIME NOT NULL, 
+	CONSTRAINT pk_contractor_commitments PRIMARY KEY (id), 
+	CONSTRAINT fk_contractor_commitments_contractor_id_contractors FOREIGN KEY(contractor_id) REFERENCES contractors (id), 
+	CONSTRAINT uq_contractor_commitments_action_id UNIQUE (action_id), 
+	CONSTRAINT fk_contractor_commitments_action_id_actions FOREIGN KEY(action_id) REFERENCES actions (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE INDEX ix_contractor_commitments_req ON contractor_commitments (contractor_id, requirement_key);
 
 CREATE TABLE evidences (
 	id INTEGER NOT NULL AUTO_INCREMENT, 

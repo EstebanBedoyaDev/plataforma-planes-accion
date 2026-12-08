@@ -119,7 +119,7 @@ def test_discarded_if_everything_was_reviewed_before_sending(db, org, smtp, monk
     with monkeypatch.context() as m:
         m.setattr(alerts, "send_pending", lambda *a, **k: None)  # solo genera
         alerts.generate(db, today=TODAY, now=NOW)
-    svc.review(db, org["rev_legal"], s.id, accept=True)
+    svc.review(db, org["rev_legal"], s.id, accept=True, today=TODAY)
     _run(db)
     assert {n.email_status for n in _notes(db, "contratistas_por_revisar")} == {"descartado"}
     assert smtp.messages == []
@@ -127,7 +127,7 @@ def test_discarded_if_everything_was_reviewed_before_sending(db, org, smtp, monk
 
 def test_rejection_notifies_managers_without_names(db, org, smtp):
     s = _answer(db, org, "sso.epp")
-    svc.review(db, org["rev_sso"], s.id, accept=False, comment="Motivo secreto")
+    svc.review(db, org["rev_sso"], s.id, accept=False, comment="Motivo secreto", today=TODAY)
     (n,) = _notes(db, "contratista_rechazado")
     assert n.user_id == org["gestora"].id
     assert notifications.link(n) == f"/contratistas/{org['contractor'].id}"
@@ -139,7 +139,7 @@ def test_rejection_notifies_managers_without_names(db, org, smtp):
 
 def test_rejection_notice_is_discarded_once_answered_again(db, org, smtp):
     s = _answer(db, org, "sso.epp")
-    svc.review(db, org["rev_sso"], s.id, accept=False, comment="Ilegible")
+    svc.review(db, org["rev_sso"], s.id, accept=False, comment="Ilegible", today=TODAY)
     _answer(db, org, "sso.epp")
     _run(db)
     (n,) = _notes(db, "contratista_rechazado")
@@ -153,7 +153,7 @@ def test_rejection_notice_is_discarded_if_inactive_or_no_longer_a_manager(db, or
     other.contractor_manager = True
     db.commit()
     s = _answer(db, org, "sso.epp")
-    svc.review(db, org["rev_sso"], s.id, accept=False, comment="Ilegible")
+    svc.review(db, org["rev_sso"], s.id, accept=False, comment="Ilegible", today=TODAY)
     other.contractor_manager = False
     db.commit()
     _run(db)
@@ -161,7 +161,7 @@ def test_rejection_notice_is_discarded_if_inactive_or_no_longer_a_manager(db, or
     assert by_user == {org["gestora"].id: "enviado", other.id: "descartado"}
 
     s2 = _answer(db, org, "sso.capacitacion")
-    svc.review(db, org["rev_sso"], s2.id, accept=False, comment="Ilegible")
+    svc.review(db, org["rev_sso"], s2.id, accept=False, comment="Ilegible", today=TODAY)
     org["contractor"].active = False
     db.commit()
     _run(db, today=date(2026, 12, 8))
@@ -174,7 +174,7 @@ def test_admin_manager_flag_never_gets_rejection_notices(db, org):
     admin.contractor_manager = True  # no debería pasar (al ser admin se quitan las marcas), pero no depende de eso
     db.commit()
     s = _answer(db, org, "sso.epp")
-    svc.review(db, org["rev_sso"], s.id, accept=False, comment="Ilegible")
+    svc.review(db, org["rev_sso"], s.id, accept=False, comment="Ilegible", today=TODAY)
     assert admin.id not in {n.user_id for n in _notes(db, "contratista_rechazado")}
 
 

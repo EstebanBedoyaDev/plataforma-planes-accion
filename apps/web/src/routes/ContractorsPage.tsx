@@ -34,6 +34,7 @@ import {
   useContractors,
   importNotice,
   summaryCards,
+  commitmentsText,
   useContractorSummary,
 } from '../contractors'
 import { CONTRACTOR_CATEGORY_LABEL, CONTRACTOR_TOPIC_LABEL } from '../labels'
@@ -119,6 +120,14 @@ function SummaryCard({ enabled, mobile }: { enabled: boolean; mobile: boolean })
             ? pending.map((t) => `${CONTRACTOR_TOPIC_LABEL[t.tema]} ${t.por_revisar}`).join(' · ')
             : 'nada pendiente'}
         </Text>
+        <Group gap="xs">
+          <Text size="sm">Compromisos: {commitmentsText(summary.data.compromisos)}</Text>
+          {summary.data.compromisos.plan_id && (
+            <Anchor component={Link} to={`/planes/${summary.data.compromisos.plan_id}`} size="sm">
+              Ver el plan de compromisos
+            </Anchor>
+          )}
+        </Group>
       </Stack>
     </Card>
   )

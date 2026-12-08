@@ -25,6 +25,7 @@ from app.domain.condition import (
     expected_progress,
     sum_compliance,
 )
+from app.domain.departments import INDICATOR_KINDS
 from app.domain.plans import PlanStatus
 from app.models import Action, Department, Plan, User
 from app.services.actors import actor_of
@@ -84,7 +85,8 @@ class DepartmentIndicators:
 
 
 def for_departments(db: Session, actor: User, today: date) -> tuple[list[DepartmentIndicators], Compliance | None]:
-    """Departamentos activos que el actor puede ver, con las acciones de sus planes **activos** (§4).
+    """Departamentos activos que el actor puede ver, con las acciones de sus planes **activos** (§4). Sin los de
+    compromisos de contratistas (`INDICATOR_KINDS`, §11.10).
 
     El total de planta (suma de contadores, cada departamento con su umbral) solo para quien ve todos los
     departamentos (`can_view_all_departments`); para los demás, None.
@@ -92,7 +94,11 @@ def for_departments(db: Session, actor: User, today: date) -> tuple[list[Departm
     a = actor_of(actor)
     departments = [
         d
-        for d in db.scalars(select(Department).where(Department.active.is_(True)).order_by(Department.code))
+        for d in db.scalars(
+            select(Department)
+            .where(Department.active.is_(True), Department.kind.in_([k.value for k in INDICATOR_KINDS]))
+            .order_by(Department.code)
+        )
         if p.can_view_department(a, d.id)
     ]
     ids = [d.id for d in departments]

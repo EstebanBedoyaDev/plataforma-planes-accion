@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.domain import dashboard as dash
 from app.domain import permissions as p
 from app.domain.condition import DEFAULT_WARN_DAYS, Compliance
+from app.domain.departments import INDICATOR_KINDS
 from app.domain.plans import PlanStatus
 from app.models import Action, Department, Plan, User
 from app.services import plans as plans_svc
@@ -137,7 +138,8 @@ def _departments(
             if not depts:
                 raise Forbidden("No tienes departamentos para ver en el tablero")
             scope = SCOPE_DEPARTMENTS
-        return None, scope, [d for d in depts if kind is None or d.kind == kind]
+        # Sin tipo (alcance), solo los que cuentan en indicadores: nunca los compromisos de contratistas (§11.10)
+        return None, scope, [d for d in depts if (d.kind == kind if kind is not None else d.kind in INDICATOR_KINDS)]
     dept = db.get(Department, department_id)
     if dept is None or not dept.active or not p.can_view_department(a, dept.id):
         raise NotFound("Departamento no encontrado")

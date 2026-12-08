@@ -33,8 +33,8 @@ const MENUS: [Role, string, string[]][] = [
       'Mi cuenta',
     ],
   ],
-  // Contratistas (fase 10): solo con la marca, sin planes
-  ['gestora', 'Gestora de contratistas', ['Inicio', 'Contratistas', 'Mi cuenta']],
+  // Contratistas (fase 10) y, como responsable de los compromisos (§11.10), su plan y su calendario
+  ['gestora', 'Gestora de contratistas', ['Inicio', 'Gestión de actividades', 'Calendario', 'Contratistas', 'Mi cuenta']],
 ]
 
 for (const [role, label, items] of MENUS) {

@@ -209,6 +209,7 @@ export const DASHBOARD_TITLE: Record<'areas' | 'infraestructura', string> = {
 export const DEPARTMENT_KIND_LABEL: Record<string, string> = {
   areas: 'Áreas',
   infraestructura: 'Infraestructura',
+  contratistas: 'Compromisos de contratistas',
 }
 
 /** Perfil de columnas que detectó el importador (reglas-negocio §9). */

@@ -34,7 +34,7 @@ from app.domain.alerts import NoticeKind, event_dedupe_key
 from app.domain.contractors import Category, Topic
 from app.file_types import EVIDENCE_KINDS, MIME, safe_display_name
 from app.models import Contractor, ContractorCategory, ContractorFile, ContractorSubmission, User
-from app.services import audit, contractor_reviewers, notifications
+from app.services import audit, contractor_commitments, contractor_reviewers, notifications
 from app.services import contractors as contractors_service
 from app.services.actors import actor_of
 from app.services.errors import Conflict, Forbidden, Invalid, NotFound
@@ -199,14 +199,14 @@ def _latest(db: Session, contractor_id: int, key: str, *, lock: bool = True) -> 
 
 
 def renewable(s: ContractorSubmission | None, today: date | None) -> bool:
-    """Un aceptado cuyo «Vence el» ya pasó o vence en 0–30 días admite un envío nuevo (la renovación); el aceptado queda
-    en el historial (etapa 2, 2026-12-08)."""
-    return (
-        s is not None
-        and s.status == q.Review.ACEPTADO
-        and today is not None
-        and q.expiry_of(s.expires_on, today) is not None
-    )
+    """Un aceptado que admite un envío nuevo (el aceptado queda en el historial, 2026-12-08): un «No» con compromiso
+    (llega el documento, otra fecha o N/A: §11.10) o un «Sí» cuyo «Vence el» ya pasó o vence en 0–30 días
+    (renovación)."""
+    if s is None or s.status != q.Review.ACEPTADO:
+        return False
+    if s.answer == q.Answer.NO:
+        return True
+    return today is not None and q.expiry_of(s.expires_on, today) is not None
 
 
 def _check_answerable(
@@ -431,7 +431,7 @@ def review(
     accept: bool,
     comment: str | None = None,
     expires_on: date | None = None,
-    today: date | None = None,
+    today: date,
 ) -> ContractorSubmission:
     """Aceptar (requisito chequeado; con «Vence el» opcional si es un «Sí») o rechazar con motivo (avisa a los
     gestores). Con commit."""
@@ -461,6 +461,9 @@ def review(
     took_part = s.submitted_by == actor.id or actor.id in uploaders
     if not p.can_review_submission(a, r.topic, actor_took_part=took_part):
         raise Forbidden("Nadie acepta ni rechaza lo que envió o subió")
+    if accept and contractor_commitments.open_responsible_id(db, c.id, r.key) == actor.id:
+        # aceptar cerraría, cancelaría o reprogramaría su propia acción de compromiso (regla 2, §11.10)
+        raise Forbidden("Eres responsable del compromiso de este requisito: lo acepta otro revisor")
     if expires_on is not None and s.answer != q.Answer.SI:
         raise Invalid("Solo un «Sí» lleva fecha de vencimiento")
     if expires_on is not None and expires_on != s.expires_on:
@@ -483,13 +486,15 @@ def review(
         user_id=actor.id,
         diff={"status": [q.Review.POR_REVISAR.value, new.value], "requisito": s.requirement_key},
     )
-    if not accept:
+    if accept:  # compromisos como plan de acción (§11.10): crear, reprogramar, cerrar o cancelar su acción
+        contractor_commitments.on_accepted(db, actor, s, c, r, today=today)
+    else:
         _notify_rejected(db, s, actor_id=actor.id, log=log)
     db.commit()
     return s
 
 
-def reopen(db: Session, actor: User, submission_id: int, *, reason: str | None) -> ContractorSubmission:
+def reopen(db: Session, actor: User, submission_id: int, *, reason: str | None, today: date) -> ContractorSubmission:
     """Reabrir un requisito aceptado (Aprobador, motivo obligatorio): vuelve a «falta». Solo el último envío del
     requisito, de un contratista activo y que siga aplicando. El motivo queda en la fila, nunca en audit_log. Con
     commit."""
@@ -526,6 +531,7 @@ def reopen(db: Session, actor: User, submission_id: int, *, reason: str | None) 
         user_id=actor.id,
         diff={"status": [q.Review.ACEPTADO.value, q.Review.REABIERTA.value], "requisito": s.requirement_key},
     )
+    contractor_commitments.on_reopened(db, actor, s, today=today)
     db.commit()
     return s
 

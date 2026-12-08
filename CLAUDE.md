@@ -61,7 +61,9 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
    `app/domain/completion.py`). Evidencias apagadas con `EVIDENCIAS_HABILITADAS=false` (por defecto): con `true` vuelve el
    flujo anterior (responsable sube → `en_revision` → otro aprobador aprueba; no aprueba ni rechaza quien subió evidencia).
    El admin hace todo lo del Aprobador (ve todos los departamentos sin membresías) y conserva departamentos y usuarios,
-   pero nunca es responsable de acciones ni recibe avisos o correos (reglas-negocio §2.1).
+   pero nunca es responsable de acciones ni recibe avisos o correos (reglas-negocio §2.1). **Excepción** (2026-12-08,
+   reglas-negocio §11.10): la acción de un compromiso de contratista se cierra sola al aceptar el revisor del tema el
+   documento (`contractor_commitments.on_accepted`: completada, avance 100, «Verificado en Contratistas»).
 3. **Fechas como `DATE`** (sin hora), en la zona horaria de la planta. Nunca usar `date.today()` dentro de la
    lógica de dominio: recibir `today` como parámetro. **Marcas de tiempo (`DateTime`: created_at, updated_at,
    audit_log.at…) siempre en UTC** (`app/db.py` fija `time_zone='+00:00'` por conexión; en Python usar `app.config.utcnow()`, nunca
@@ -170,7 +172,12 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
   `reabierta`, `permissions.can_reopen_requirement`), «Vence el» de un «Sí» (`contractor_submissions.expires_on`,
   `q.validate_expiry`; vencido = falta, calculado en `q.evaluate(..., today=)`), `por_revisar_propios` en la ficha y
   avisos de vencimiento del job a los gestores (`app/services/contractor_expiries.py`: `contrato_por_vencer`,
-  `contrato_vence_hoy`, `documento_por_vencer`). `sql/schema_mysql.sql` es solo
+  `contrato_vence_hoy`, `documento_por_vencer`). Compromisos como plan de acción (§11.10): `DepartmentKind.CONTRATISTAS`
+  (fuera de `INDICATOR_KINDS`: indicadores, `/tablero` sin departamento, resúmenes; gerencia sin marca no lo ve:
+  `Actor.contractor_department_ids`, cargado en `actor_of`), `app/domain/contractor_commitments.py` (textos fijos),
+  `app/services/contractor_commitments.py` (`on_accepted`, `on_reopened`, `on_contractor_changed`,
+  `set_responsible`, `summary`), tablas `contractor_settings` y `contractor_commitments`; en su `audit_log` nunca el
+  hallazgo ni la acción. `sql/schema_mysql.sql` es solo
   referencia.
 - El rol `coordinador_planta` se muestra al usuario como **"Aprobador"** (`labels.ts` y mensajes de la API); el
   código, la API y la BD conservan `coordinador_planta`. Lo del Aprobador se comprueba con `permissions.is_approver`

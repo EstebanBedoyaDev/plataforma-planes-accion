@@ -134,7 +134,11 @@ def test_seed_succeeds(seeded):
 def test_departments(seeded):
     _, factory = seeded
     with factory() as db:
-        assert sorted(d.code for d in db.scalars(select(Department))) == ["CAL", "INF", "RH", "SSO"]
+        assert sorted(d.code for d in db.scalars(select(Department))) == ["CAL", "CONTR", "INF", "RH", "SSO"]
+        contr = db.scalars(select(Department).where(Department.code == "CONTR")).one()
+        assert contr.kind == "contratistas"  # compromisos de contratistas (§11.9), creado al elegir la gestora
+        (plan,) = db.scalars(select(Plan).where(Plan.department_id == contr.id)).all()
+        assert [a.category for a in plan.actions] == ["SSO"]  # el «No» aceptado del seed
 
 
 def test_users_roles_and_passwords(seeded):
@@ -153,7 +157,7 @@ def test_users_roles_and_passwords(seeded):
         others = [u for u in users if u.password_hash is not None]
         assert all(verify_password(PASSWORD, u.password_hash) for u in others)
 
-        for dept in db.scalars(select(Department)):
+        for dept in db.scalars(select(Department).where(Department.kind != "contratistas")):
             roles = [m.role for m in db.scalars(select(UserDepartment).where(UserDepartment.department_id == dept.id))]
             assert roles.count("jefe") == 1, dept.code
             assert roles.count("responsable") >= 2, dept.code
@@ -239,7 +243,7 @@ def test_departments_use_default_warn_days_and_show_each_open_condition(seeded):
     """Departamentos nuevos con 15 días de aviso; cada uno con alguna acción "por vencer" (reglas-negocio §3)."""
     _, factory = seeded
     with factory() as db:
-        for dept in db.scalars(select(Department)):
+        for dept in db.scalars(select(Department).where(Department.kind != "contratistas")):
             assert dept.warn_days == DEFAULT_WARN_DAYS == 15
             conditions = {
                 compute_condition(
@@ -413,8 +417,10 @@ def test_infra_like_plan_has_grouping_fields_for_the_charts(seeded):
         assert len(acts) == 40
         assert all(a.district and a.farm and a.category for a in acts)
         assert {a.area for a in acts} == set(seed.INFRA_AREAS) and len(seed.INFRA_AREAS) == 2  # filtro "Área" (8b)
-        # en el resto de la planta nadie usa áreas (los gráficos y el filtro solo salen donde hay datos)
-        assert db.scalar(select(func.count()).select_from(Action).where(Action.area.is_not(None))) == 40
+        # en el resto de la planta nadie usa áreas (los gráficos y el filtro solo salen donde hay datos), salvo el
+        # compromiso de contratistas, que lleva las categorías del contratista (§11.9)
+        with_area = select(func.count()).select_from(Action).join(Plan).join(Department)
+        assert db.scalar(with_area.where(Action.area.is_not(None), Department.kind != "contratistas")) == 40
         assert {a.priority for a in acts} == {"alta", "media", "baja"}
         assert len({a.category for a in acts}) >= 4 and len({a.district for a in acts}) >= 3
         assert {Status.PENDIENTE, Status.EN_PROGRESO, Status.COMPLETADA} <= {a.status for a in acts}

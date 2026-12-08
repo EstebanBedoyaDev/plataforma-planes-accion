@@ -25,7 +25,7 @@ from app.domain import permissions as p
 from app.domain.contractors import ContractorRuleError, RiskLevel, Scope
 from app.file_types import MIME, FileKind, safe_display_name
 from app.models import Contractor, ContractorCategory, ContractorContract, User
-from app.services import audit
+from app.services import audit, contractor_commitments
 from app.services.actors import actor_of
 from app.services.auth import EMAIL_RE, normalize_email
 from app.services.errors import Conflict, Forbidden, Invalid, NotFound
@@ -210,7 +210,13 @@ def create(db: Session, actor: User, fields: dict[str, Any], categories: list[st
 
 
 def update(
-    db: Session, actor: User, c: Contractor, fields: dict[str, Any], categories: list[str] | None = None
+    db: Session,
+    actor: User,
+    c: Contractor,
+    fields: dict[str, Any],
+    categories: list[str] | None = None,
+    *,
+    today: date,
 ) -> Contractor:
     """Cambia los campos dados (los demás no se tocan). Un campo en None lo vacía (salvo la empresa)."""
     ensure_can_edit(actor)
@@ -244,6 +250,9 @@ def update(
             for cat in cats or []
         ]
     audit.record(db, entity="contractor", entity_id=c.id, event="update", user_id=actor.id, diff=diff)
+    db.flush()
+    db.refresh(c)  # categorías y ficha nuevas para decidir qué compromisos ya no aplican (§11.10)
+    contractor_commitments.on_contractor_changed(db, actor, c, today=today)
     try:
         db.commit()
     except IntegrityError as e:
@@ -253,7 +262,7 @@ def update(
     return c
 
 
-def set_active(db: Session, actor: User, c: Contractor, active: bool) -> Contractor:
+def set_active(db: Session, actor: User, c: Contractor, active: bool, *, today: date) -> Contractor:
     """Desactivar o reactivar (nada se borra). Idempotente."""
     ensure_can_edit(actor)
     _lock(db, c)
@@ -268,6 +277,8 @@ def set_active(db: Session, actor: User, c: Contractor, active: bool) -> Contrac
         user_id=actor.id,
         diff={"active": [not active, active]},
     )
+    if not active:  # sus compromisos abiertos se cancelan (§11.10)
+        contractor_commitments.on_contractor_changed(db, actor, c, today=today)
     db.commit()
     return c
 

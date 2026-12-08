@@ -23,6 +23,7 @@ from app.models import Contractor, ContractorContract, ContractorFile, Contracto
 from app.routers.evidences import file_download
 from app.routers.imports import XLSX, read_upload
 from app.services import contractor_answers as answers_service
+from app.services import contractor_commitments as commitments_service
 from app.services import contractor_imports as imports_service
 from app.services import contractor_reviewers as reviewers_service
 from app.services import contractors as service
@@ -579,9 +580,19 @@ class TopicPendingOut(BaseModel):
     por_revisar: int
 
 
+class CommitmentsSummaryOut(BaseModel):
+    """Compromisos de contratistas como plan de acción (§11.10): acciones abiertas, por vencer y vencidas."""
+
+    abiertos: int
+    por_vencer: int
+    vencidos: int
+    plan_id: int | None  # solo si quien consulta puede ver el plan
+
+
 class SummaryOut(BaseModel):
     categorias: list[CategorySummaryOut]
     temas: list[TopicPendingOut]
+    compromisos: CommitmentsSummaryOut
 
 
 @router.get("/resumen")
@@ -597,7 +608,55 @@ def summary(
             for c in s.categories
         ],
         temas=[TopicPendingOut(tema=t, por_revisar=n) for t, n in s.by_topic.items()],
+        compromisos=_commitments_summary(db, user, today),
     )
+
+
+def _commitments_summary(db: Session, user: User, today: date) -> CommitmentsSummaryOut:
+    c = commitments_service.summary(db, user, today)
+    return CommitmentsSummaryOut(abiertos=c.open, por_vencer=c.due_soon, vencidos=c.overdue, plan_id=c.plan_id)
+
+
+class CommitmentsResponsibleOut(BaseModel):
+    responsable: PersonRefOut | None
+    candidatos: list[PersonRefOut]  # gestores activos (nunca el admin)
+    plan_id: int | None
+
+    @classmethod
+    def of(cls, v: commitments_service.ResponsibleView) -> "CommitmentsResponsibleOut":
+        def ref(u: User) -> PersonRefOut:
+            return PersonRefOut(id=u.id, nombre=u.full_name)
+
+        return cls(
+            responsable=ref(v.responsible) if v.responsible else None,
+            candidatos=[ref(u) for u in v.candidates],
+            plan_id=v.plan_id,
+        )
+
+
+class CommitmentsResponsibleIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    usuario_id: int | None
+
+
+@router.get("/compromisos/responsable")
+def commitments_responsible(
+    user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> CommitmentsResponsibleOut:
+    """Responsable de los compromisos (Aprobador, en «Revisores por tema»)."""
+    return CommitmentsResponsibleOut.of(commitments_service.responsible_view(db, user))
+
+
+@router.put("/compromisos/responsable")
+def set_commitments_responsible(
+    body: CommitmentsResponsibleIn,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+    today: date = Depends(plant_today_dep),
+) -> CommitmentsResponsibleOut:
+    """Elegir la gestora: crea si falta el departamento «Contratistas» y el plan de compromisos (§11.10)."""
+    v = commitments_service.set_responsible(db, user, body.usuario_id, today=today)
+    return CommitmentsResponsibleOut.of(v)
 
 
 @router.get("/archivos/{archivo_id}")
@@ -652,10 +711,14 @@ def reject(
 
 @router.post("/envios/{envio_id}/reabrir")
 def reopen(
-    envio_id: int, body: ReopenIn, user: User = Depends(current_user), db: Session = Depends(get_db)
+    envio_id: int,
+    body: ReopenIn,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+    today: date = Depends(plant_today_dep),
 ) -> SubmissionOut:
     """Reabrir un requisito aceptado (Aprobador, con motivo): vuelve a «falta» (etapa 2, 2026-12-08)."""
-    s = answers_service.reopen(db, user, envio_id, reason=body.motivo)
+    s = answers_service.reopen(db, user, envio_id, reason=body.motivo, today=today)
     return SubmissionOut.of(db, s, with_files=True)
 
 
@@ -726,7 +789,7 @@ def update(
     cats = list(body.categorias) if "categorias" in body.model_fields_set and body.categorias is not None else None
     if "categorias" in body.model_fields_set and body.categorias is None:
         cats = []  # «sin categorías» no se permite: el servicio responde 422
-    c = service.update(db, user, c, body.fields(), cats)
+    c = service.update(db, user, c, body.fields(), cats, today=today)
     return ContractorOut.of_detail(db, c, user, today)
 
 
@@ -737,7 +800,7 @@ def deactivate(
     db: Session = Depends(get_db),
     today: date = Depends(plant_today_dep),
 ) -> ContractorOut:
-    c = service.set_active(db, user, service.get(db, user, contratista_id), False)
+    c = service.set_active(db, user, service.get(db, user, contratista_id), False, today=today)
     return ContractorOut.of_detail(db, c, user, today)
 
 
@@ -748,5 +811,5 @@ def reactivate(
     db: Session = Depends(get_db),
     today: date = Depends(plant_today_dep),
 ) -> ContractorOut:
-    c = service.set_active(db, user, service.get(db, user, contratista_id), True)
+    c = service.set_active(db, user, service.get(db, user, contratista_id), True, today=today)
     return ContractorOut.of_detail(db, c, user, today)
