@@ -45,6 +45,7 @@ from app.domain.alerts import (
     summary_dedupe_key,
 )
 from app.domain.condition import Compliance, Condition, Status
+from app.domain.departments import INDICATOR_KINDS
 from app.domain.plans import OPEN_ACTION_STATUSES, PlanStatus
 from app.mail_templates import (
     ActionLine,
@@ -222,7 +223,8 @@ def _summaries(db: Session, today: date, existing: set[str]) -> int:
     week = iso_week(today)
     by_dept: dict[int, list[Action]] = defaultdict(list)
     for a in _open_actions_in_active_plans(db):
-        by_dept[a.plan.department_id].append(a)
+        if a.plan.department.kind in INDICATOR_KINDS:  # los compromisos de contratistas no van en resúmenes (§11.10)
+            by_dept[a.plan.department_id].append(a)
     if not by_dept:
         return 0  # sin acciones abiertas en planes activos: nadie recibe resumen
     created = 0

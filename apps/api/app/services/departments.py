@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.domain import permissions as p
 from app.domain.condition import DEFAULT_WARN_DAYS
-from app.domain.departments import DepartmentKind
+from app.domain.departments import INDICATOR_KINDS, DepartmentKind
 from app.domain.plans import OPEN_ACTION_STATUSES, PlanStatus
 from app.models import Action, Department, Plan, User
 from app.services import audit
@@ -45,7 +45,7 @@ def _clean(field: str, value: object) -> object:
     if field == "site":
         return (str(value).strip() or None) if value is not None else None
     if field == "kind":
-        if value not in {k.value for k in DepartmentKind}:
+        if value not in {k.value for k in INDICATOR_KINDS}:  # «contratistas» lo pone solo el sistema (§11.10)
             raise Invalid("El tipo debe ser áreas o infraestructura")
         return str(value)
     return value
@@ -136,6 +136,8 @@ def update(db: Session, actor: User, dept_id: int, changes: Mapping[str, object]
             diff[field] = [getattr(dept, field), value]
     if not diff:
         return dept
+    if "kind" in diff and dept.kind == DepartmentKind.CONTRATISTAS:
+        raise Conflict("El tipo del departamento de compromisos de contratistas lo maneja el sistema")
     if diff.get("active") == [True, False]:
         ensure_no_open_work(db, dept)
     if "code" in diff:

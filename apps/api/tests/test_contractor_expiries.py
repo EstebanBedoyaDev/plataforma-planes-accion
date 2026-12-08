@@ -145,7 +145,7 @@ def test_only_the_current_contract_counts(db, org, smtp):
 def test_inactive_contractor_gets_no_notices(db, org, smtp):
     _contract(db, org, TODAY + timedelta(days=10))
     _doc(db, org, TODAY + timedelta(days=10))
-    contractors_svc.set_active(db, org["gestora"], org["contractor"], False)
+    contractors_svc.set_active(db, org["gestora"], org["contractor"], False, today=TODAY)
     _run(db, TODAY)
     assert _notes(db) == []
 

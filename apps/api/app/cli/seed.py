@@ -31,6 +31,7 @@ from app.security import MIN_PASSWORD_LEN
 from app.services import (
     actions,
     contractor_answers,
+    contractor_commitments,
     contractor_reviewers,
     contractors,
     departments,
@@ -411,6 +412,8 @@ def _contractors(db: Session, admin: User, titular: User, password: str, today: 
     for topic, ids in by_topic.items():
         if ids:
             contractor_reviewers.set_topic(db, titular, topic, ids)
+    # Responsable de los compromisos (§11.10): crea el departamento «Contratistas» y su plan
+    contractor_commitments.set_responsible(db, titular, gestora.id, today=today)
     created = []
     for i, (name, cats, contact, phone, email) in enumerate(CONTRACTORS):
         fields = {
@@ -458,8 +461,8 @@ def _questionnaire(db: Session, gestora: User, reviewers: dict[Topic, User], cid
         today=today,
     )
     legal = contractor_answers.latest_by_contractor(db, [cid])[cid]["legal.escritura"]
-    contractor_answers.review(db, reviewers[Topic.LEGAL], legal.id, accept=True)
-    contractor_answers.review(db, reviewers[Topic.SSO], no.id, accept=True)
+    contractor_answers.review(db, reviewers[Topic.LEGAL], legal.id, accept=True, today=today)
+    contractor_answers.review(db, reviewers[Topic.SSO], no.id, accept=True, today=today)
 
 
 def _infra_plan(db: Session, titular: User, dept: Department, people: dict[str, User], today: date) -> int:

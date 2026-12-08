@@ -23,7 +23,7 @@ def migrated(alembic_cfg):
 def test_upgrade_creates_all_tables(engine, migrated):
     tables = set(inspect(engine).get_table_names())
     expected = set(Base.metadata.tables)
-    assert len(expected) == 28
+    assert len(expected) == 30
     assert tables == expected | {"alembic_version"}
 
 
@@ -199,11 +199,33 @@ def test_contractors_stage2_downgrade_turns_reopened_into_rejected(engine, migra
         assert not cols & {"expires_on", "reopened_by", "reopened_at", "reopen_reason"}
         with engine.connect() as conn:
             assert conn.execute(text("SELECT status FROM contractor_submissions")).scalar_one() == "rechazado"
-        command.upgrade(migrated, STAGE2_REV)
+        command.upgrade(migrated, "head")
         command.check(migrated)
     finally:
         with engine.begin() as conn:
             for table in ("contractor_submissions", "contractors"):
                 conn.execute(text(f"DELETE FROM {table}"))
+        _cleanup(engine)
+        command.upgrade(migrated, "head")
+
+
+COMMITMENTS_REV, BEFORE_COMMITMENTS_REV = "a7c5e2d9b0f1", STAGE2_REV
+
+
+def test_commitments_downgrade_turns_contractor_departments_into_areas(engine, migrated):
+    """Compromisos de contratistas (2026-12-08): bajar pasa el departamento `contratistas` a `areas` antes de quitar
+    el valor del ENUM y borra las dos tablas nuevas (sin `drop_index` suelto); volver a subir deja todo igual."""
+    try:
+        with engine.begin() as conn:
+            _insert_org(conn)
+            conn.execute(text("UPDATE departments SET kind = 'contratistas' WHERE id = 2"))
+        command.downgrade(migrated, BEFORE_COMMITMENTS_REV)
+        tables = set(inspect(engine).get_table_names())
+        assert not tables & {"contractor_settings", "contractor_commitments"}
+        with engine.connect() as conn:
+            assert conn.execute(text("SELECT kind FROM departments WHERE id = 2")).scalar_one() == "areas"
+        command.upgrade(migrated, "head")
+        command.check(migrated)
+    finally:
         _cleanup(engine)
         command.upgrade(migrated, "head")

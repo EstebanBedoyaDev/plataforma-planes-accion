@@ -56,6 +56,8 @@ class Actor:
     contractor_manager: bool = False
     contractor_reviewer: bool = False
     reviewer_topics: frozenset[Topic] = frozenset()
+    # Departamentos de tipo «contratistas» (compromisos, §11.10): gerencia no los ve por ver todo (2026-12-08).
+    contractor_department_ids: frozenset[int] = frozenset()
 
 
 # Roles que el coordinador de planta puede asignar; los globales solo los asigna el admin.
@@ -83,9 +85,15 @@ def can_view_all_departments(a: Actor) -> bool:
 
 
 def can_view_department(a: Actor, department_id: int) -> bool:
+    """Los compromisos de contratistas (§11.10) solo los ven sus miembros, el Aprobador y gerencia con marca de
+    contratistas: gerencia sin marca no (decisión del cliente, 2026-12-08)."""
     if not a.active:
         return False
-    return can_view_all_departments(a) or department_id in a.memberships
+    if department_id in a.memberships:
+        return True
+    if department_id in a.contractor_department_ids:
+        return is_approver(a) or (can_view_all_departments(a) and (a.contractor_manager or a.contractor_reviewer))
+    return can_view_all_departments(a)
 
 
 def can_view_any_department(a: Actor) -> bool:

@@ -13,7 +13,8 @@ export interface Department {
   tipo: DepartmentKind
 }
 
-export type DepartmentKind = 'areas' | 'infraestructura'
+/** `contratistas`: compromisos de contratistas (§11.10); lo pone el sistema, el admin no lo elige. */
+export type DepartmentKind = 'areas' | 'infraestructura' | 'contratistas'
 
 export interface DepartmentInput {
   codigo: string

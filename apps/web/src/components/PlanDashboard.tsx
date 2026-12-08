@@ -29,7 +29,7 @@ export default function PlanDashboard({ plan, onOpen }: { plan: PlanDetail; onOp
       filters={filters}
       onFilters={setFilters}
       hoy={d.hoy_planta}
-      kind={plan.departamento.tipo}
+      kind={plan.departamento.tipo === 'infraestructura' ? 'infraestructura' : 'areas'}
       evolution={<ProgressEvolution query={evolution} />}
     >
       {!d.fecha_fin && (

@@ -15,6 +15,7 @@ import {
   questionnaireViewCounts,
   importNotice,
   summaryCards,
+  commitmentsText,
 } from './contractors'
 
 function item(over: Partial<ContractorListItem>): ContractorListItem {
@@ -271,5 +272,15 @@ describe('importNotice', () => {
     expect(importNotice(null)).toBeNull()
     expect(importNotice({ importados: { creados: '2' } })).toBeNull()
     expect(importNotice({ aviso: 'otro' })).toBeNull()
+  })
+})
+
+describe('commitmentsText', () => {
+  it('resume abiertos, por vencer y vencidos', () => {
+    expect(commitmentsText({ abiertos: 0, por_vencer: 0, vencidos: 0, plan_id: null })).toBe('ninguno abierto')
+    expect(commitmentsText({ abiertos: 1, por_vencer: 0, vencidos: 1, plan_id: 3 })).toBe('1 abierto · 1 vencido')
+    expect(commitmentsText({ abiertos: 3, por_vencer: 1, vencidos: 2, plan_id: 3 })).toBe(
+      '3 abiertos · 1 por vencer · 2 vencidos',
+    )
   })
 })

@@ -22,7 +22,9 @@ API_FIELDS = {
     "tipo": "kind",
 }
 # Tablero donde salen sus planes (reglas-negocio §4.1); lo cambia el admin
-Kind = Literal["areas", "infraestructura"]
+Kind = Literal["areas", "infraestructura"]  # lo que elige el admin
+# «contratistas» (compromisos, §11.10) lo pone solo el sistema: sale, pero no se elige
+KindOut = Literal["areas", "infraestructura", "contratistas"]
 
 
 class DepartmentOut(BaseModel):
@@ -32,7 +34,7 @@ class DepartmentOut(BaseModel):
     sede: str | None
     dias_aviso: int
     activo: bool
-    tipo: Kind
+    tipo: KindOut
 
     @classmethod
     def of(cls, d: Department) -> "DepartmentOut":

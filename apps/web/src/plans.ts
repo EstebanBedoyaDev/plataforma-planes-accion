@@ -26,7 +26,7 @@ export interface DepartmentRef {
   codigo: string
   nombre: string
   /** Tablero donde salen sus planes: «Indicadores – Áreas» o «– Infraestructura» (lo fija el admin). */
-  tipo: 'areas' | 'infraestructura'
+  tipo: 'areas' | 'infraestructura' | 'contratistas'
 }
 
 export interface Person {

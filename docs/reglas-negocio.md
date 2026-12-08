@@ -16,7 +16,7 @@ total, una sola tarjeta, cuenta regresiva mínima, filtros por tablero y barras 
 completar» en Áreas (§4.1), 2026-12-05; v0.16: el administrador actúa como Aprobador (§2.1) y buscar y filtrar acciones
 en el detalle del plan (§10), 2026-12-05; v0.17: evolución diaria del cumplimiento — fotos diarias por acción,
 reconstrucción desde `audit_log` y gráfico en los tableros (§4.2, §5.4, §5.6), 2026-12-05; v0.18: módulo de
-contratistas, etapa 1 — registro, contratos, revisores por tema y cuestionario RSPO (§11), 2026-12-05 y 2026-12-07; v0.19: avisos de temas sin revisor a los coordinadores (§11.8), 2026-12-08; v0.20: alerta en la app cuando los correos no salen (§5.4), 2026-12-08; v0.21: contratistas, etapa 2 — reabrir un requisito, «Por revisar» por revisor y vencimientos (§11.5, §11.6, §11.8), 2026-12-08). El proyecto se organiza
+contratistas, etapa 1 — registro, contratos, revisores por tema y cuestionario RSPO (§11), 2026-12-05 y 2026-12-07; v0.19: avisos de temas sin revisor a los coordinadores (§11.8), 2026-12-08; v0.20: alerta en la app cuando los correos no salen (§5.4), 2026-12-08; v0.21: contratistas, etapa 2 — reabrir un requisito, «Por revisar» por revisor y vencimientos (§11.5, §11.6, §11.8), 2026-12-08; v0.22: compromisos de contratistas como plan de acción (§11.10, §2.2.1, §2.1, §4), 2026-12-08). El proyecto se organiza
 en **9 fases** (fase 9 = exportar, despliegue, datos reales y piloto) (fase N = antiguo sprint N−1; las referencias "S1"… de este documento son históricas). Los puntos marcados ❓ siguen abiertos; los marcados
 **PENDIENTE** los debe decidir el cliente: no se implementa una solución propia (como mucho, la propuesta por
 defecto o el valor provisional que se indique). La numeración de secciones se conserva porque el código cita `§8`.
@@ -77,7 +77,7 @@ filtro "Área" de los tableros (§4.1).
 | Rol | Alcance | Qué hace |
 |---|---|---|
 | **Coordinador de planta** (`global_role`; en la interfaz, **"Aprobador"**) | todos los departamentos | crea planes, importa, crea y edita acciones, las asigna a responsables y, junto con el admin (2026-12-05), es quien **marca cumplidas** (§2.2.1), aprueba, rechaza, cancela, reabre o reactiva acciones |
-| Gerencia (`global_role`) | todos los departamentos | consulta en lectura de todos los departamentos y **abre las evidencias** (archivo, nombre, quién la subió y comentario de revisión, igual que el jefe; decidido por el cliente, 2026-11-16, §2.4) |
+| Gerencia (`global_role`) | todos los departamentos (salvo el de compromisos de contratistas si no tiene marca de contratistas, §11.10) | consulta en lectura de todos los departamentos y **abre las evidencias** (archivo, nombre, quién la subió y comentario de revisión, igual que el jefe; decidido por el cliente, 2026-11-16, §2.4) |
 | Administrador (`global_role`) | todos los departamentos | **todo lo del coordinador de planta** (decidido por el cliente, 2026-12-05: crea y edita planes, importa, crea y edita acciones, marca cumplidas, aprueba, rechaza, cancela, reabre y reactiva, descarga el archivo original y ve evidencias y la nota «Cómo se verificó») y además gestiona usuarios, departamentos y configuración y asigna cualquier rol; **nunca** es responsable de acciones ni recibe avisos |
 | Jefe de departamento (rol por departamento) | su departamento | ve el avance de su departamento y **crea acciones** en sus planes (fija la fecha límite y el responsable, obligatorio, al crear; puede elegirse **a sí mismo**); después no las edita ni cambia su fecha |
 | Consulta (rol por departamento) | su departamento | solo lectura |
@@ -178,6 +178,10 @@ flujo con evidencias descrito en el resto de §2.2 y en §2.4, sin «Marcar cump
   2026-12-05); los demás ven la
   fecha de cumplimiento sin la nota. Nunca va en correos ni en logs.
 - Fecha, nota, avance 100 y el cambio de estado quedan en el diff de `audit_log` (evento `transition`).
+- **Excepción: compromisos de contratistas** (decisión del cliente, 2026-12-08, §11.10). La acción de un compromiso
+  se cierra **sola** cuando el revisor del tema acepta el documento en Contratistas: `completada`, avance 100,
+  cumplida el día de la aceptación y «Cómo se verificó» = «Verificado en Contratistas», con el revisor como usuario en
+  `audit_log`. La verificación es esa aceptación, que ya exige que el revisor no haya enviado ni subido el documento.
 - **Avance:** jefes y responsables (con los permisos actuales de `can_update_progress`: el responsable o quien puede
   editar la acción) lo actualizan de **0 a 99 %**; el 100 % solo se registra al marcarla cumplida (`PATCH …/avance`
   con 100 → 422). Con las evidencias encendidas sigue de 0 a 100, como antes.
@@ -344,6 +348,9 @@ solo para mostrar.
   de 166 sin ninguna vencida = 7 %). El mismo cálculo en API (`Compliance.cumplimiento_a_la_fecha`), web (inicio,
   tableros, tabla por departamento, cabecera del plan y Gestión de actividades) y resúmenes por correo.
 - **Oportunidad** = completadas a tiempo / completadas (sin cambios).
+- Los planes del departamento de **compromisos de contratistas** (tipo `contratistas`, §11.10) **no cuentan** en
+  indicadores, tableros de alcance (`/tablero` sin departamento), inicio ni resúmenes semanales (decisión del
+  cliente, 2026-12-08). El tablero del propio plan sí funciona.
 - Canceladas se excluyen de todo.
 - **Completada tarde (decidido, 2026-11-11):** cuenta como cumplida en cumplimiento a la fecha y **no** en
   oportunidad. Una completada importada sin fecha de cierre tampoco suma en oportunidad.
@@ -1015,5 +1022,40 @@ Con el sistema de §5, **solo conteos y enlaces** (nunca nombres de contratistas
   (solo activos; uno en dos categorías cuenta en ambas), y documentos por revisar por tema.
 
 ### 11.9 Fuera de la etapa 1
-Compromisos como planes de acción, enlace para que el contratista suba sus documentos y la encuesta de 15 preguntas.
-Reabrir un requisito y los avisos de vencimiento de contratos y documentos llegaron en la etapa 2 (2026-12-08).
+Enlace para que el contratista suba sus documentos y la encuesta de 15 preguntas (siguen fuera hasta que el cliente
+los pida, 2026-12-08). Reabrir un requisito, los avisos de vencimiento y los compromisos como plan de acción (§11.10)
+llegaron en la etapa 2 (2026-12-08).
+
+### 11.10 Compromisos como plan de acción (decisión del cliente, 2026-12-08)
+- **Plan y departamento:** el plan «Compromisos de contratistas» (activo, desde el día en que se crea hasta el tope de
+  la plantilla, 31/12/2027) vive en un departamento de tipo **`contratistas`** («Contratistas», código `CONTR`) que
+  crea el sistema; el admin no pone ni quita ese tipo (422/409). Fuera de indicadores, tableros de alcance, inicio y
+  resúmenes semanales (§4). Lo ven sus miembros, el Aprobador y gerencia **solo con marca** de contratistas.
+- **Responsable** (`PUT /contratistas/compromisos/responsable`, Aprobador, en «Revisores por tema»): una persona activa
+  con la marca de gestora (nunca el admin). Al elegirla, en una transacción auditada: crea si falta el departamento
+  y el plan, le da la membresía `responsable` y le pasa las acciones abiertas sin responsable o de la anterior (aviso
+  `asignada`). Sin responsable (se puede quitar; no crea nada), las acciones nacen «Sin responsable» y la pantalla lo
+  advierte; también si la elegida dejó de poder serlo (inactiva, sin la marca o sin la membresía). La membresía solo
+  se añade (da permisos, no quita: no cierra sesiones); la gestora anterior la conserva hasta que se la quiten en
+  Usuarios. Las acciones siguen en «Mis acciones», calendario y avisos de plazo de la gestora como cualquier otra.
+- **Aceptar un «No»** con fecha de compromiso crea la acción: hallazgo «<Empresa>: falta <nombre corto>», acción
+  «Presentar <nombre corto>», fecha límite = compromiso (`original_due_date` igual), inicio = hoy (o la fecha de
+  compromiso si se acepta después de ella: nunca inicio posterior al límite), categoría = tema
+  (Legal, SSO…), área = categorías del contratista («, », máx. 100), finca = la del contratista. Un «No» aceptado se
+  puede volver a responder (llega el documento, otra fecha o N/A). Mientras el nuevo envío está por revisar, el
+  requisito cuenta como por revisar.
+  - Otro «No» aceptado con **otra fecha** reprograma la acción abierta con motivo «Nueva fecha de compromiso aceptada
+    en Contratistas» (`original_due_date` no cambia; aviso `fecha_cambiada`).
+  - Un **«Sí»** aceptado la **cierra sola** (§2.2.1, excepción).
+  - Un **«N/A»** aceptado, **reabrir** el «No», un requisito que **deja de aplicar** por un cambio de ficha o el
+    contratista **desactivado** la **cancelan** con un comentario fijo («Aceptado como N/A en Contratistas»,
+    «Requisito reabierto en Contratistas», «El requisito ya no aplica en Contratistas», «Contratista desactivado en
+    Contratistas»). Reabrir un «Sí» deja la acción cumplida como historia; un «No» posterior crea otra. Reactivar un
+    contratista no recrea acciones: se crean al aceptar su próximo «No».
+  - **Nadie acepta un envío cuyo compromiso abierto tiene a su nombre** (403; rechazarlo sí puede): aceptarlo
+    cerraría, cancelaría o reprogramaría su propia acción (regla 2).
+- **`audit_log`** de esas acciones (crear, reprogramar, cerrar, cancelar): **nunca** el hallazgo ni el texto de la
+  acción (llevan el nombre de la empresa, a veces el de una persona); sí `contractor_id`, `requirement_key` y los demás
+  campos. Vínculo en `contractor_commitments`; configuración en `contractor_settings` (una fila).
+- **Resumen del módulo** (`GET /contratistas/resumen` → `compromisos`): abiertos, por vencer y vencidos, con enlace al
+  plan solo para quien lo puede ver.

@@ -297,6 +297,8 @@ export function useReopenSubmission() {
 export interface ContractorSummary {
   categorias: { categoria: ContractorCategory; completos: number; con_compromisos: number; pendientes: number }[]
   temas: { tema: ContractorTopic; por_revisar: number }[]
+  /** Compromisos como plan de acción (§11.10). `plan_id` solo si quien consulta puede ver el plan. */
+  compromisos: { abiertos: number; por_vencer: number; vencidos: number; plan_id: number | null }
 }
 
 export function useContractorSummary(enabled = true) {
@@ -533,4 +535,43 @@ export function contractorChanges(before: Contractor, after: ContractorInput): C
     }
   }
   return out as ContractorInput
+}
+
+/** Responsable de los compromisos (§11.10): la gestora que recibe las acciones del plan «Compromisos de contratistas». */
+export interface CommitmentsResponsible {
+  responsable: PersonRef | null
+  candidatos: PersonRef[]
+  plan_id: number | null
+}
+
+export function useCommitmentsResponsible(enabled = true) {
+  return useQuery({
+    queryKey: [...KEY, 'commitments-responsible'],
+    queryFn: () => api<CommitmentsResponsible>('/api/v1/contratistas/compromisos/responsable'),
+    enabled,
+  })
+}
+
+export function useSetCommitmentsResponsible() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (usuario_id: number | null) =>
+      api<CommitmentsResponsible>('/api/v1/contratistas/compromisos/responsable', {
+        method: 'PUT',
+        body: JSON.stringify({ usuario_id }),
+      }),
+    onSuccess: (data) => {
+      qc.setQueryData([...KEY, 'commitments-responsible'], data)
+      void qc.invalidateQueries({ queryKey: KEY })
+    },
+  })
+}
+
+/** Una línea del resumen de compromisos (§11.10): «2 abiertos · 1 por vencer · 1 vencido». */
+export function commitmentsText(c: ContractorSummary['compromisos']): string {
+  if (c.abiertos === 0) return 'ninguno abierto'
+  const parts = [`${c.abiertos} abierto${c.abiertos === 1 ? '' : 's'}`]
+  if (c.por_vencer) parts.push(`${c.por_vencer} por vencer`)
+  if (c.vencidos) parts.push(`${c.vencidos} vencido${c.vencidos === 1 ? '' : 's'}`)
+  return parts.join(' · ')
 }

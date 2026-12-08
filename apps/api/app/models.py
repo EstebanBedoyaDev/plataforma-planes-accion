@@ -594,3 +594,30 @@ class ContractorFile(Base):
     sha256: Mapped[str] = mapped_column(String(64))
     uploaded_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
     uploaded_at: Mapped[datetime] = mapped_column(DateTime)  # UTC
+
+
+class ContractorSettings(Base):
+    """Configuración del módulo de contratistas, una sola fila (id = 1): el plan de compromisos y su responsable
+    (2026-12-08, §11.10). Lo fija el Aprobador en «Revisores por tema»."""
+
+    __tablename__ = "contractor_settings"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    commitments_plan_id: Mapped[int | None] = mapped_column(ForeignKey("plans.id"))
+    commitments_responsible_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime)  # UTC
+    plan: Mapped[Plan | None] = relationship()
+    responsible: Mapped[User | None] = relationship()
+
+
+class ContractorCommitment(Base):
+    """Vínculo de un «No» aceptado con la acción de su compromiso (§11.10). El vigente de un requisito es el último por
+    id; una acción cerrada queda como historia y un «No» posterior crea otra."""
+
+    __tablename__ = "contractor_commitments"
+    __table_args__ = (Index("ix_contractor_commitments_req", "contractor_id", "requirement_key"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    contractor_id: Mapped[int] = mapped_column(ForeignKey("contractors.id"))
+    requirement_key: Mapped[str] = mapped_column(String(60))
+    action_id: Mapped[int] = mapped_column(ForeignKey("actions.id"), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)  # UTC
+    action: Mapped[Action] = relationship()
