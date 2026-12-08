@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.deps import current_user
+from app.domain.alerts import NoticeKind
 from app.models import Notification, User
 from app.services import notifications as service
 
@@ -33,13 +34,14 @@ class NotificationOut(BaseModel):
     seq: int | None
     fecha_limite: date | None
     texto_accion: str | None
-    cantidad: int | None  # asignadas_plan y fechas_cambiadas: cuántas acciones
+    cantidad: int | None  # asignadas_plan y fechas_cambiadas: cuántas acciones; contratistas_por_revisar: documentos
 
     @classmethod
     def of(cls, item: service.BellItem) -> "NotificationOut":
         n = item.notification
         plan, action = (n.plan, n.action) if item.visible else (None, None)
         acciones = (n.data or {}).get("acciones")
+        documentos = (n.data or {}).get("documentos") if n.kind == NoticeKind.CONTRATISTAS_POR_REVISAR else None
         return cls(
             id=n.id,
             tipo=n.kind,
@@ -54,7 +56,9 @@ class NotificationOut(BaseModel):
             seq=action.seq if action else None,
             fecha_limite=action.due_date if action else (_notice_due_date(n) if plan else None),
             texto_accion=item.action_text,
-            cantidad=len(acciones) if item.visible and isinstance(acciones, list) else None,
+            cantidad=len(acciones)
+            if item.visible and isinstance(acciones, list)
+            else (documentos if isinstance(documentos, int) else None),
         )
 
 

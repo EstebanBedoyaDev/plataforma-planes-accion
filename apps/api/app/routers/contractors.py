@@ -1,7 +1,8 @@
 """Contratistas (reglas-negocio §11). Router delgado: permisos y reglas en app/services/contractors.py,
-contractor_reviewers.py y contractor_imports.py.
+contractor_reviewers.py, contractor_imports.py y contractor_answers.py (cuestionario, bandeja y resumen).
 
-Las rutas fijas (`/revisores`, `/importar/…`, `/contratos/…`) van antes que `/{contratista_id}`.
+Las rutas fijas (`/revisores`, `/importar/…`, `/contratos/…`, `/por-revisar`, `/resumen`, `/archivos/…`,
+`/envios/…`) van antes que `/{contratista_id}`.
 """
 
 from datetime import date, datetime
@@ -11,14 +12,17 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.db import get_db
 from app.deps import current_user, plant_today_dep
+from app.domain import contractor_questionnaire as q
 from app.domain import permissions as p
 from app.domain.contractors import Category, RiskLevel, Scope, Topic
 from app.importers.excel_contractors import TEMPLATE_PATH, ContractorDraft
-from app.models import Contractor, ContractorContract, User
+from app.models import Contractor, ContractorContract, ContractorFile, ContractorSubmission, User
 from app.routers.evidences import file_download
 from app.routers.imports import XLSX, read_upload
+from app.services import contractor_answers as answers_service
 from app.services import contractor_imports as imports_service
 from app.services import contractor_reviewers as reviewers_service
 from app.services import contractors as service
@@ -28,6 +32,10 @@ router = APIRouter(prefix="/api/v1/contratistas", tags=["contratistas"])
 
 TEMPLATE_NAME = "plantilla_contratistas.xlsx"
 CONTRACT_UPLOAD_PATH = "/api/v1/contratistas/{contratista_id}/contratos"
+REQUIREMENT_UPLOAD_PATH = "/api/v1/contratistas/{contratista_id}/requisitos/{clave}/archivos"
+PREVIEW_MIMES = frozenset(
+    {"application/pdf", "image/jpeg", "image/png"}
+)  # la bandeja los muestra; el resto se descarga
 
 # Nombre en la API -> campo del modelo (ficha).
 API_FIELDS = {
@@ -95,24 +103,138 @@ class ContractorListOut(BaseModel):
     area_usuaria: str | None
     servicio: str | None
     activo: bool
+    # Estado calculado (§11.6): nunca se guarda
+    estado: q.Status
+    chequeados: int  # requisitos aplicables aceptados
+    aplicables: int
 
     @classmethod
-    def fields_of(cls, c: Contractor) -> dict:
+    def fields_of(cls, c: Contractor, ev: q.Evaluation) -> dict:
         return {
             "id": c.id,
             "categorias": service.categories_of(c),
             "activo": c.active,
+            "estado": ev.status,
+            "chequeados": ev.checked,
+            "aplicables": ev.total,
             **{api: getattr(c, model) for api, model in API_FIELDS.items() if api in cls.model_fields},
         }
 
     @classmethod
-    def of(cls, c: Contractor) -> "ContractorListOut":
-        return cls(**cls.fields_of(c))
+    def of(cls, c: Contractor, ev: q.Evaluation) -> "ContractorListOut":
+        return cls(**cls.fields_of(c, ev))
 
 
-class TemplateRefOut(BaseModel):
+class FileOut(BaseModel):
+    id: int
+    nombre: str
+    tipo: str  # MIME detectado por contenido
+    tamano: int
+    previsualizable: bool  # PDF o imagen: la bandeja lo muestra; Word y Excel se descargan
+    subido_por: PersonRefOut
+    subido_en: datetime
+
+    @classmethod
+    def of(cls, f: ContractorFile, uploader: User) -> "FileOut":
+        return cls(
+            id=f.id,
+            nombre=f.file_name,
+            tipo=f.mime_type,
+            tamano=f.size_bytes,
+            previsualizable=f.mime_type in PREVIEW_MIMES,
+            subido_por=PersonRefOut(id=uploader.id, nombre=uploader.full_name),
+            subido_en=f.uploaded_at,
+        )
+
+
+def _person(u: User | None) -> PersonRefOut | None:
+    return PersonRefOut(id=u.id, nombre=u.full_name) if u is not None else None
+
+
+class SubmissionOut(BaseModel):
+    id: int
+    respuesta: q.Answer
+    compromiso: date | None
+    nota: str | None  # explicación del N/A u observación del «Sí»
+    estado: q.Review
+    enviado_por: PersonRefOut
+    enviado_en: datetime
+    revisado_por: PersonRefOut | None
+    revisado_en: datetime | None
+    motivo: str | None  # del rechazo
+    archivos: list[FileOut]
+
+    @classmethod
+    def of(cls, db: Session, s: ContractorSubmission, *, with_files: bool) -> "SubmissionOut":
+        files = [FileOut.of(f, db.get(User, f.uploaded_by)) for f in s.files] if with_files else []
+        return cls(
+            id=s.id,
+            respuesta=q.Answer(s.answer),
+            compromiso=s.commitment_date,
+            nota=s.note,
+            estado=q.Review(s.status),
+            enviado_por=_person(s.submitter),
+            enviado_en=s.submitted_at,
+            revisado_por=_person(s.reviewer),
+            revisado_en=s.reviewed_at,
+            motivo=s.review_comment,
+            archivos=files,
+        )
+
+
+class RequirementOut(BaseModel):
+    clave: str
+    nombre: str  # nombre corto
+    texto: str
+    tema: Topic
+    aplica: q.Applies
+    respuestas_permitidas: list[q.Answer]
+    exige_archivo: bool
+    envio: SubmissionOut | None  # el último (el estado del requisito)
+    respondible: bool
+    revisable: bool
+    descargable: bool
+
+
+class SectionOut(BaseModel):
+    numero: int
+    titulo: str
+    requisitos: list[RequirementOut]
+
+
+class QuestionnaireOut(BaseModel):
     codigo: str
     version: str
+    tope_compromiso: date
+    secciones: list[SectionOut]
+
+    @classmethod
+    def of(cls, db: Session, view: answers_service.QuestionnaireView) -> "QuestionnaireOut":
+        t = view.template
+        by_section: dict[int, list[RequirementOut]] = {n: [] for n in t.sections}
+        for rv in view.requirements:
+            r, s = rv.requirement, rv.submission
+            by_section[r.section].append(
+                RequirementOut(
+                    clave=r.key,
+                    nombre=r.short_name,
+                    texto=r.text,
+                    tema=r.topic,
+                    aplica=rv.applies,
+                    respuestas_permitidas=[a for a in q.Answer if a in r.answers],
+                    exige_archivo=r.file_required,
+                    envio=SubmissionOut.of(db, s, with_files=rv.descargable) if s is not None else None,
+                    respondible=rv.respondible,
+                    revisable=rv.revisable,
+                    descargable=rv.descargable,
+                )
+            )
+        return cls(
+            codigo=t.code,
+            version=t.version,
+            tope_compromiso=t.commitment_cap,
+            secciones=[SectionOut(numero=n, titulo=title, requisitos=by_section[n]) for n, title in t.sections.items()],
+        )
 
 
 class ContractorOut(ContractorListOut):
@@ -125,19 +247,29 @@ class ContractorOut(ContractorListOut):
     subcontratistas: str | None
     alcance: Scope | None
     riesgo: RiskLevel | None
-    cuestionario: TemplateRefOut
+    cuestionario: QuestionnaireOut
+    # Nombres cortos sin respuesta o rechazados: lo que se pide al contratista. Vacía si quien consulta no gestiona
+    # contratistas o el contratista está inactivo (no recibe documentos): sin botones de pedir.
+    faltantes: list[str]
+    faltantes_ficha: list[str]  # datos de la ficha que faltan para quedar «Completo»
+    codigo_pais: str  # para el enlace de WhatsApp (CONTRACTOR_PHONE_COUNTRY_CODE)
     editable: bool  # puede cambiar la ficha, activarla o desactivarla y subir contratos
     contratos_visibles: bool
     contrato_subible: bool  # puede subir un contrato ahora (edita contratistas y este está activo)
     contratos: list[ContractOut]  # vacía si no los puede ver; el primero es el vigente (inicio más reciente)
 
     @classmethod
-    def of_detail(cls, c: Contractor, viewer: User, today: date) -> "ContractorOut":
+    def of_detail(cls, db: Session, c: Contractor, viewer: User, today: date) -> "ContractorOut":
         a = actor_of(viewer)
         visible = p.can_view_contracts(a)
+        view = answers_service.questionnaire(db, viewer, c)
+        ev = view.evaluation
         return cls(
-            **cls.fields_of(c),
-            cuestionario=TemplateRefOut(codigo=c.template_code, version=c.template_version),
+            **cls.fields_of(c, ev),
+            cuestionario=QuestionnaireOut.of(db, view),
+            faltantes=ev.to_request if p.can_edit_contractors(a) and c.active else [],
+            faltantes_ficha=ev.missing_ficha,
+            codigo_pais=get_settings().contractor_phone_country_code,
             editable=p.can_edit_contractors(a),
             contratos_visibles=visible,
             contrato_subible=p.can_edit_contractors(a) and c.active,
@@ -188,7 +320,9 @@ class ContractorIn(ContractorPatch):
 def list_contractors(
     incluir_inactivos: bool = False, user: User = Depends(current_user), db: Session = Depends(get_db)
 ) -> list[ContractorListOut]:
-    return [ContractorListOut.of(c) for c in service.list_contractors(db, user, include_inactive=incluir_inactivos)]
+    rows = service.list_contractors(db, user, include_inactive=incluir_inactivos)
+    evals = answers_service.evaluations(db, rows)
+    return [ContractorListOut.of(c, evals[c.id]) for c in rows]
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -199,7 +333,7 @@ def create(
     today: date = Depends(plant_today_dep),
 ) -> ContractorOut:
     c = service.create(db, user, body.fields(), list(body.categorias))
-    return ContractorOut.of_detail(c, user, today)
+    return ContractorOut.of_detail(db, c, user, today)
 
 
 # ---------- revisores por tema ----------
@@ -358,7 +492,146 @@ def add_contract(
     service.add_contract(
         db, user, contratista_id, archivo.file, archivo.filename, service.ContractIn(numero, inicio, fin)
     )
-    return ContractorOut.of_detail(service.get(db, user, contratista_id), user, today)
+    return ContractorOut.of_detail(db, service.get(db, user, contratista_id), user, today)
+
+
+# ---------- cuestionario: bandeja, resumen, archivos y revisión (§11.5–§11.8) ----------
+
+
+class ContractorRefOut(BaseModel):
+    id: int
+    nombre: str
+
+
+class InboxRequirementOut(BaseModel):
+    clave: str
+    nombre: str
+    texto: str
+    tema: Topic
+    seccion: int
+
+
+class InboxItemOut(BaseModel):
+    envio: SubmissionOut
+    contratista: ContractorRefOut
+    requisito: InboxRequirementOut
+
+
+@router.get("/por-revisar")
+def inbox(user: User = Depends(current_user), db: Session = Depends(get_db)) -> list[InboxItemOut]:
+    """Bandeja: lo de los temas de quien consulta, lo más antiguo primero."""
+    return [
+        InboxItemOut(
+            envio=SubmissionOut.of(db, it.submission, with_files=True),
+            contratista=ContractorRefOut(id=it.contractor.id, nombre=it.contractor.name),
+            requisito=InboxRequirementOut(
+                clave=it.requirement.key,
+                nombre=it.requirement.short_name,
+                texto=it.requirement.text,
+                tema=it.requirement.topic,
+                seccion=it.requirement.section,
+            ),
+        )
+        for it in answers_service.inbox(db, user)
+    ]
+
+
+class CategorySummaryOut(BaseModel):
+    categoria: Category
+    completos: int
+    con_compromisos: int
+    pendientes: int
+
+
+class TopicPendingOut(BaseModel):
+    tema: Topic
+    por_revisar: int
+
+
+class SummaryOut(BaseModel):
+    categorias: list[CategorySummaryOut]
+    temas: list[TopicPendingOut]
+
+
+@router.get("/resumen")
+def summary(user: User = Depends(current_user), db: Session = Depends(get_db)) -> SummaryOut:
+    s = answers_service.summary(db, user)
+    return SummaryOut(
+        categorias=[
+            CategorySummaryOut(
+                categoria=c.category, completos=c.completos, con_compromisos=c.con_compromisos, pendientes=c.pendientes
+            )
+            for c in s.categories
+        ],
+        temas=[TopicPendingOut(tema=t, por_revisar=n) for t, n in s.by_topic.items()],
+    )
+
+
+@router.get("/archivos/{archivo_id}")
+def requirement_file(
+    archivo_id: int, vista: bool = False, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> FileResponse:
+    """Descarga o vista previa (`?vista=true`, se audita como `view`): siempre como adjunto; la web lo lee como
+    blob y lo dibuja (PDF en canvas, imagen con blob:), sin relajar la CSP."""
+    d = answers_service.open_file(db, user, archivo_id, view=vista)
+    return file_download(d.path, d.mime_type, d.file_name)
+
+
+class RejectIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    motivo: str = Field(max_length=2000)
+
+
+@router.post("/envios/{envio_id}/aceptar")
+def accept(envio_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)) -> SubmissionOut:
+    return SubmissionOut.of(db, answers_service.review(db, user, envio_id, accept=True), with_files=True)
+
+
+@router.post("/envios/{envio_id}/rechazar")
+def reject(
+    envio_id: int, body: RejectIn, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> SubmissionOut:
+    s = answers_service.review(db, user, envio_id, accept=False, comment=body.motivo)
+    return SubmissionOut.of(db, s, with_files=True)
+
+
+class AnswerIn(BaseModel):
+    """«No» con `compromiso`, «N/A» con `nota` (explicación) o «Sí» sin archivo con `nota` (observación). Los
+    archivos de un «Sí» van por `/archivos`."""
+
+    model_config = ConfigDict(extra="forbid")
+    respuesta: q.Answer
+    compromiso: date | None = None
+    nota: str | None = Field(None, max_length=2000)
+
+
+@router.post("/{contratista_id}/requisitos/{clave}/respuesta")
+def answer(
+    contratista_id: int,
+    clave: str,
+    body: AnswerIn,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+    today: date = Depends(plant_today_dep),
+) -> ContractorOut:
+    answers_service.answer(
+        db, user, contratista_id, clave, answer=body.respuesta, commitment=body.compromiso, note=body.nota, today=today
+    )
+    return ContractorOut.of_detail(db, service.get(db, user, contratista_id), user, today)
+
+
+@router.post("/{contratista_id}/requisitos/{clave}/archivos", status_code=status.HTTP_201_CREATED)
+def upload_requirement_file(
+    contratista_id: int,
+    clave: str,
+    archivo: UploadFile = File(...),
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+    today: date = Depends(plant_today_dep),
+) -> ContractorOut:
+    """Un archivo por petición (la web sube varios uno tras otro): el tope de cuerpo es el de una evidencia."""
+    answers_service.upload_file(db, user, contratista_id, clave, archivo.file, archivo.filename)
+    return ContractorOut.of_detail(db, service.get(db, user, contratista_id), user, today)
 
 
 # ---------- un contratista ----------
@@ -371,7 +644,7 @@ def detail(
     db: Session = Depends(get_db),
     today: date = Depends(plant_today_dep),
 ) -> ContractorOut:
-    return ContractorOut.of_detail(service.get(db, user, contratista_id), user, today)
+    return ContractorOut.of_detail(db, service.get(db, user, contratista_id), user, today)
 
 
 @router.patch("/{contratista_id}")
@@ -387,7 +660,7 @@ def update(
     if "categorias" in body.model_fields_set and body.categorias is None:
         cats = []  # «sin categorías» no se permite: el servicio responde 422
     c = service.update(db, user, c, body.fields(), cats)
-    return ContractorOut.of_detail(c, user, today)
+    return ContractorOut.of_detail(db, c, user, today)
 
 
 @router.post("/{contratista_id}/desactivar")
@@ -398,7 +671,7 @@ def deactivate(
     today: date = Depends(plant_today_dep),
 ) -> ContractorOut:
     c = service.set_active(db, user, service.get(db, user, contratista_id), False)
-    return ContractorOut.of_detail(c, user, today)
+    return ContractorOut.of_detail(db, c, user, today)
 
 
 @router.post("/{contratista_id}/reactivar")
@@ -409,4 +682,4 @@ def reactivate(
     today: date = Depends(plant_today_dep),
 ) -> ContractorOut:
     c = service.set_active(db, user, service.get(db, user, contratista_id), True)
-    return ContractorOut.of_detail(c, user, today)
+    return ContractorOut.of_detail(db, c, user, today)

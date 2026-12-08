@@ -1,5 +1,6 @@
-"""Job de avisos (docs/reglas-negocio.md §5.4): genera los avisos de plazos y los resúmenes semanales una vez por
-día de la planta y envía por correo los pendientes, agrupados en un correo por persona.
+"""Job de avisos (docs/reglas-negocio.md §5.4): genera los avisos de plazos, los de documentos de contratistas por
+revisar (§11.8) y los resúmenes semanales una vez por día de la planta y envía por correo los pendientes, agrupados
+en un correo por persona.
 
 - `today` (día de la planta) y `now` (UTC) llegan inyectados: nunca `date.today()` aquí.
 - Generación: avisos y marcador `alert_runs.generated_for` en UNA transacción. Si falla a medias, no queda marcado
@@ -35,6 +36,7 @@ from app.domain.alerts import (
     RESPONSIBLE_KINDS,
     REVIEW_KINDS,
     NoticeKind,
+    contractor_reviews_dedupe_key,
     deadline_dedupe_key,
     deadline_notice,
     iso_week,
@@ -45,6 +47,7 @@ from app.domain.condition import Compliance, Condition, Status
 from app.domain.plans import OPEN_ACTION_STATUSES, PlanStatus
 from app.mail_templates import (
     ActionLine,
+    ContractorLine,
     DepartmentSummary,
     Digest,
     ListedAction,
@@ -53,8 +56,18 @@ from app.mail_templates import (
     render_digest,
 )
 from app.mailer import Outcome, SendFailure
-from app.models import Action, AlertRun, Department, Evidence, Notification, Plan, User, UserDepartment
-from app.services import audit, indicators, notifications
+from app.models import (
+    Action,
+    AlertRun,
+    ContractorTopicReviewer,
+    Department,
+    Evidence,
+    Notification,
+    Plan,
+    User,
+    UserDepartment,
+)
+from app.services import audit, contractor_answers, indicators, notifications
 from app.services import plans as plans_service
 from app.services.actors import actor_of
 
@@ -273,6 +286,43 @@ def _summaries(db: Session, today: date, existing: set[str]) -> int:
     return created
 
 
+def _contractor_reviews(db: Session, today: date) -> int:
+    """Uno por día de la planta a cada revisor asignado a algún tema con documentos por revisar (§11.8). Nunca al
+    admin; al coordinador solo si está asignado a un tema (no por ser aprobador)."""
+    existing = set(
+        db.scalars(
+            select(Notification.dedupe_key).where(
+                Notification.kind == NoticeKind.CONTRATISTAS_POR_REVISAR, Notification.for_date == today
+            )
+        )
+    )
+    reviewers = db.scalars(
+        select(User)
+        .where(
+            User.active.is_(True),
+            User.global_role != p.GlobalRole.ADMIN,
+            User.id.in_(select(ContractorTopicReviewer.user_id)),
+        )
+        .order_by(User.id)
+    ).all()
+    created = 0
+    for user in reviewers:
+        key = contractor_reviews_dedupe_key(user.id, today)
+        if key in existing:
+            continue
+        count = contractor_answers.pending_count_for(db, user)
+        if count and notifications.add(
+            db,
+            recipient=user,
+            kind=NoticeKind.CONTRATISTAS_POR_REVISAR,
+            dedupe_key=key,
+            for_date=today,
+            data={"documentos": count},
+        ):
+            created += 1
+    return created
+
+
 def generate(db: Session, *, today: date, now: datetime) -> tuple[int, AlertRun | None]:
     """Avisos de plazos y (si toca) resúmenes del día `today`, con el marcador, en una sola transacción.
     Devuelve (creados, fila de alert_runs) o (0, None) si el día ya estaba generado."""
@@ -287,6 +337,7 @@ def generate(db: Session, *, today: date, now: datetime) -> tuple[int, AlertRun 
                 )
             )
             created = _deadline_notices(db, today, existing)
+            created += _contractor_reviews(db, today)
             if summaries_due(today, previous_generation=previous):
                 week = iso_week(today)
                 existing |= set(
@@ -333,6 +384,10 @@ def _still_valid(db: Session, user: User, n: Notification) -> bool:
         )
     if kind == NoticeKind.RESUMEN_PLANTA:
         return user.global_role in (p.GlobalRole.COORDINADOR_PLANTA, p.GlobalRole.GERENCIA)
+    if kind == NoticeKind.CONTRATISTAS_POR_REVISAR:
+        return contractor_answers.pending_count_for(db, user) > 0  # se recalcula: si ya revisó todo, se descarta
+    if kind == NoticeKind.CONTRATISTA_RECHAZADO:
+        return p.can_edit_contractors(actor) and contractor_answers.rejection_still_open(db, n.data)
     plan = n.plan
     if plan is None or not plans_service.can_view(user, plan):
         return False
@@ -432,11 +487,16 @@ def _summary_row(name: str, d: dict) -> SummaryRow:
 
 
 def _digest(db: Session, user: User, rows: list[Notification], today: date, base: str) -> Digest:
-    lines, depts, plant = [], [], None
+    lines, depts, plant, contractors = [], [], None, []
     for n in rows:
         kind = NoticeKind(n.kind)
         data = n.data or {}
-        if kind == NoticeKind.RESUMEN_DEPARTAMENTO:
+        if kind == NoticeKind.CONTRATISTAS_POR_REVISAR:
+            count = contractor_answers.pending_count_for(db, user)  # el número de hoy, no el de la generación
+            contractors.append(ContractorLine(kind=kind, link=base + notifications.link(n), count=count))
+        elif kind == NoticeKind.CONTRATISTA_RECHAZADO:
+            contractors.append(ContractorLine(kind=kind, link=base + notifications.link(n)))
+        elif kind == NoticeKind.RESUMEN_DEPARTAMENTO:
             dept = db.get(Department, data["department_id"])
             depts.append(
                 DepartmentSummary(
@@ -457,7 +517,7 @@ def _digest(db: Session, user: User, rows: list[Notification], today: date, base
             )
         else:
             lines.append(_line(db, user, n, today, base))
-    return Digest(lines=lines, departments=depts, plant=plant)
+    return Digest(lines=lines, departments=depts, plant=plant, contractors=contractors)
 
 
 # ---------- envío ----------
@@ -634,6 +694,7 @@ def _simulate(db: Session, *, today: date, now: datetime, generate_today: bool, 
         previous = db.scalar(select(func.max(AlertRun.generated_for)).where(AlertRun.generated_for < today))
         existing = set(db.scalars(select(Notification.dedupe_key)))
         result.created = _deadline_notices(db, today, existing)
+        result.created += _contractor_reviews(db, today)
         if summaries_due(today, previous_generation=previous):
             result.created += _summaries(db, today, existing)
         db.rollback()

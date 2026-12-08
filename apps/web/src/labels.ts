@@ -253,6 +253,8 @@ export const NOTIFICATION_KIND_LABEL: Record<string, string> = {
   vencida_recordatorio: 'Sigue vencida',
   resumen_departamento: 'Resumen semanal del departamento',
   resumen_planta: 'Resumen semanal de la planta',
+  contratistas_por_revisar: 'Documentos de contratistas por revisar',
+  contratista_rechazado: 'Documento de contratista rechazado',
 }
 
 /** Contratistas (reglas-negocio §11). */
@@ -293,4 +295,44 @@ export const CONTRACTOR_RISK_LABEL: Record<string, string> = {
   medio: 'Medio',
   alto: 'Alto',
   critico: 'Crítico',
+}
+
+/** Estado calculado del contratista (§11.6). */
+export const CONTRACTOR_STATUS_LABEL: Record<string, string> = {
+  pendiente: 'Pendiente',
+  con_compromisos: 'Con compromisos',
+  completo: 'Completo',
+}
+
+export const CONTRACTOR_STATUS_COLOR: Record<string, string> = {
+  pendiente: 'yellow',
+  con_compromisos: 'blue',
+  completo: 'green',
+}
+
+export const CONTRACTOR_ANSWER_LABEL: Record<string, string> = {
+  si: 'Sí',
+  no: 'No lo tiene',
+  na: 'No aplica',
+}
+
+/** Chip de cada requisito: el estado de su último envío, o si aplica. */
+export const REQUIREMENT_CHIP_LABEL: Record<string, string> = {
+  sin_respuesta: 'Sin respuesta',
+  por_revisar: 'Por revisar',
+  aceptado: 'Chequeado',
+  rechazado: 'Rechazado',
+  reemplazada: 'Reemplazado',
+  no_aplica: 'No aplica',
+  sin_determinar: 'Falta un dato de la ficha',
+}
+
+export const REQUIREMENT_CHIP_COLOR: Record<string, string> = {
+  sin_respuesta: 'gray',
+  por_revisar: 'yellow',
+  aceptado: 'green',
+  rechazado: 'red',
+  reemplazada: 'gray',
+  no_aplica: 'gray',
+  sin_determinar: 'orange',
 }

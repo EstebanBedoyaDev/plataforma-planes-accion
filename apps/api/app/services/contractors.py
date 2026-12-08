@@ -151,6 +151,11 @@ def _ensure_active(c: Contractor) -> None:
         raise Conflict(INACTIVE)
 
 
+# Para el cuestionario (contractor_answers): mismo cerrojo y misma regla de «activo».
+lock = _lock
+ensure_active = _ensure_active
+
+
 def _name_taken(db: Session, key: str, *, exclude_id: int | None = None) -> bool:
     found = db.scalar(select(Contractor.id).where(Contractor.name_key == key))
     return found is not None and found != exclude_id

@@ -58,6 +58,7 @@ MULTIPART_EXTRA = 512 * 1024  # el resto del formulario multipart
 EVIDENCE_UPLOAD = re.compile(r"^/api/v1/actions/\d+/evidencias/?$")
 # Contratistas (reglas-negocio §11): contrato en PDF (tope de las evidencias) e importador (tope del de planes).
 CONTRACT_UPLOAD = re.compile(r"^/api/v1/contratistas/\d+/contratos/?$")
+REQUIREMENT_UPLOAD = re.compile(r"^/api/v1/contratistas/\d+/requisitos/[a-z_.]+/archivos/?$")
 CONTRACTOR_IMPORT = "/api/v1/contratistas/importar/"
 BODY_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
@@ -68,7 +69,9 @@ def _body_limit(method: str, path: str) -> tuple[int, str, bool]:
         return imports.MAX_REQUEST, imports.TOO_LARGE, True
     if method == "POST" and path.startswith(CONTRACTOR_IMPORT):
         return imports.MAX_REQUEST, imports.TOO_LARGE, True
-    if method == "POST" and (EVIDENCE_UPLOAD.match(path) or CONTRACT_UPLOAD.match(path)):
+    if method == "POST" and (
+        EVIDENCE_UPLOAD.match(path) or CONTRACT_UPLOAD.match(path) or REQUIREMENT_UPLOAD.match(path)
+    ):
         max_bytes = get_settings().evidence_max_bytes
         return max_bytes + MULTIPART_EXTRA, too_large_message(max_bytes), True
     return MAX_BODY, "La petición es demasiado grande", False

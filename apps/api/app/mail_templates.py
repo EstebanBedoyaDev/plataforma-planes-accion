@@ -42,6 +42,8 @@ KIND_TITLE = {
     NoticeKind.VENCE_HOY: "Vence hoy",
     NoticeKind.VENCIDA: "Vencida",
     NoticeKind.VENCIDA_RECORDATORIO: "Sigue vencida (recordatorio semanal)",
+    NoticeKind.CONTRATISTAS_POR_REVISAR: "Documentos de contratistas por revisar",
+    NoticeKind.CONTRATISTA_RECHAZADO: "Documento de contratista rechazado",
 }
 
 FOOTER = (
@@ -126,16 +128,33 @@ class PlantSummary:
 
 
 @dataclass(frozen=True)
+class ContractorLine:
+    """Aviso de contratistas (§11.8): solo un conteo o un enlace, nunca el nombre del contratista ni el documento."""
+
+    kind: NoticeKind
+    link: str
+    count: int | None = None  # contratistas_por_revisar
+
+
+def contractor_text(x: ContractorLine) -> str:
+    if x.kind == NoticeKind.CONTRATISTAS_POR_REVISAR:
+        n = x.count or 0
+        return f"Tienes {n} documento{'s' if n != 1 else ''} por revisar"
+    return "Un revisor rechazó un documento: hay que pedirlo de nuevo"
+
+
+@dataclass(frozen=True)
 class Digest:
     """Todo lo nuevo para una persona en un envío: un solo correo."""
 
     lines: Sequence[ActionLine] = ()
     departments: Sequence[DepartmentSummary] = ()
     plant: PlantSummary | None = None
+    contractors: Sequence[ContractorLine] = ()
 
     @property
     def size(self) -> int:
-        return len(self.lines) + len(self.departments) + (1 if self.plant else 0)
+        return len(self.lines) + len(self.departments) + (1 if self.plant else 0) + len(self.contractors)
 
 
 MAX_LISTED = 20  # acciones por lista en un correo (planes grandes, fase 8); el resto: "y N más en la plataforma"
@@ -186,6 +205,11 @@ def _text(d: Digest) -> str:
             out += _line_text(x)
         if len(d.lines) > MAX_LISTED:
             out.append(f"… {more_text(len(d.lines) - MAX_LISTED)}")
+        out.append("")
+    if d.contractors:
+        out.append("CONTRATISTAS")
+        for x in d.contractors:
+            out += [f"- {KIND_TITLE[x.kind]}: {contractor_text(x)}", f"  {x.link}"]
         out.append("")
     for s in d.departments:
         out += [
@@ -258,6 +282,13 @@ def _html(d: Digest) -> str:
     if d.lines:
         more = f"<p>… {escape(more_text(len(d.lines) - MAX_LISTED))}</p>" if len(d.lines) > MAX_LISTED else ""
         out.append("<h3>Acciones</h3><ul>" + "".join(_line_html(x) for x in d.lines[:MAX_LISTED]) + "</ul>" + more)
+    if d.contractors:
+        items = "".join(
+            f"<li><strong>{escape(KIND_TITLE[x.kind])}</strong>: {escape(contractor_text(x))}<br>"
+            f"{_a(x.link, 'Abrir en la plataforma')}</li>"
+            for x in d.contractors
+        )
+        out.append(f"<h3>Contratistas</h3><ul>{items}</ul>")
     for s in d.departments:
         out.append(
             f"<h3>Resumen semanal · {escape(s.department)}</h3>"

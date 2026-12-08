@@ -9,6 +9,7 @@ import {
   SimpleGrid,
   Stack,
   Switch,
+  Table,
   Tabs,
   Text,
   TextInput,
@@ -22,9 +23,67 @@ import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-rout
 import type { Me } from '../auth'
 import { ErrorAlert } from '../components/ConflictDetails'
 import { ContractorForm } from '../components/ContractorForm'
+import { ContractorProgress } from '../components/ContractorQuestionnaire'
 import { NoAccess } from '../components/NoAccess'
-import { CATEGORIES, type CategoryTab, countByCategory, filterContractors, useContractors } from '../contractors'
-import { CONTRACTOR_CATEGORY_LABEL } from '../labels'
+import {
+  CATEGORIES,
+  type CategoryTab,
+  countByCategory,
+  filterContractors,
+  useContractors,
+  useContractorSummary,
+} from '../contractors'
+import { CONTRACTOR_CATEGORY_LABEL, CONTRACTOR_TOPIC_LABEL } from '../labels'
+
+/** Resumen (§11.6): por categoría y por revisar por tema. */
+function SummaryCard({ enabled }: { enabled: boolean }) {
+  const summary = useContractorSummary(enabled)
+  if (!summary.data) return <ErrorAlert error={summary.error} />
+  const rows = summary.data.categorias.filter((c) => c.completos + c.con_compromisos + c.pendientes > 0)
+  const pending = summary.data.temas.filter((t) => t.por_revisar > 0)
+  return (
+    <Card withBorder padding="md" radius="md">
+      <Stack gap="xs">
+        <Title order={2} size="h4">
+          Resumen
+        </Title>
+        {rows.length > 0 && (
+          <Table.ScrollContainer minWidth={420}>
+            <Table fz="sm" verticalSpacing={4}>
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th>Categoría</Table.Th>
+                  <Table.Th ta="right">Completos</Table.Th>
+                  <Table.Th ta="right">Con compromisos</Table.Th>
+                  <Table.Th ta="right">Pendientes</Table.Th>
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {rows.map((r) => (
+                  <Table.Tr key={r.categoria}>
+                    <Table.Td>{CONTRACTOR_CATEGORY_LABEL[r.categoria]}</Table.Td>
+                    <Table.Td ta="right">{r.completos}</Table.Td>
+                    <Table.Td ta="right">{r.con_compromisos}</Table.Td>
+                    <Table.Td ta="right">{r.pendientes}</Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
+        )}
+        <Text size="xs" c="dimmed">
+          Solo contratistas activos. Un contratista en dos categorías cuenta en las dos.
+        </Text>
+        <Text size="sm">
+          Por revisar:{' '}
+          {pending.length
+            ? pending.map((t) => `${CONTRACTOR_TOPIC_LABEL[t.tema]} ${t.por_revisar}`).join(' · ')
+            : 'nada pendiente'}
+        </Text>
+      </Stack>
+    </Card>
+  )
+}
 
 /** Lista de contratistas por categoría, con búsqueda (reglas-negocio §11). */
 export default function ContractorsPage() {
@@ -57,6 +116,11 @@ export default function ContractorsPage() {
           Contratistas
         </Title>
         <Group gap="xs">
+          {me.permisos.temas_revision.length > 0 && (
+            <Button component={Link} to="/contratistas/revisar" size="sm">
+              Por revisar
+            </Button>
+          )}
           {me.permisos.gestionar_revisores && (
             <Button component={Link} to="/contratistas/revisores" variant="default" size="sm">
               Revisores por tema
@@ -74,6 +138,8 @@ export default function ContractorsPage() {
           )}
         </Group>
       </Group>
+
+      <SummaryCard enabled={me.permisos.ver_contratistas} />
 
       <Group gap="sm" align="flex-end">
         <TextInput
@@ -139,6 +205,7 @@ export default function ContractorsPage() {
               {(c.contacto || c.telefono) && (
                 <Text size="sm">{[c.contacto, c.telefono].filter(Boolean).join(' · ')}</Text>
               )}
+              <ContractorProgress estado={c.estado} chequeados={c.chequeados} aplicables={c.aplicables} />
             </Stack>
           </Card>
         ))}

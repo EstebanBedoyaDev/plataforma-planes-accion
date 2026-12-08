@@ -15,6 +15,7 @@ test('el admin ve los planes y su inicio es el del Aprobador', async ({ apiAs, p
     const quick = page.getByRole('region', { name: 'Accesos rápidos' })
     await expect(quick.getByRole('link').first()).toBeVisible()
     await expect(page.getByRole('region', { name: 'Resumen de Áreas' })).toBeVisible()
+    await page.waitForLoadState('networkidle') // sin consultas a medias: «Mis acciones abiertas» sale mientras carga
     return {
       sections: await page.locator('section[aria-label]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label'))),
       quick: await quick.getByRole('link').allTextContents(),

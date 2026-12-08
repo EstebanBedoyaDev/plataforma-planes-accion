@@ -12,7 +12,19 @@ from app import storage
 from app.cli import seed
 from app.config import get_settings
 from app.domain.condition import DEFAULT_WARN_DAYS, ActionDates, Condition, Status, compute_condition
-from app.models import Action, AuditLog, Contractor, Department, Evidence, Notification, Plan, User, UserDepartment
+from app.models import (
+    Action,
+    AuditLog,
+    Contractor,
+    ContractorFile,
+    ContractorSubmission,
+    Department,
+    Evidence,
+    Notification,
+    Plan,
+    User,
+    UserDepartment,
+)
 from app.security import verify_password
 
 AS_OF = date(2026, 10, 11)
@@ -282,12 +294,27 @@ def test_with_evidences_review_and_completed_have_fake_evidence(seeded_with_evid
 def test_fake_evidence_files_go_through_the_storage(seeded_with_evidences):
     _, factory, seed_storage = seeded_with_evidences
     with factory() as db:
-        rows = db.scalars(select(Evidence)).all()
+        rows = [*db.scalars(select(Evidence)).all(), *db.scalars(select(ContractorFile)).all()]
     assert rows
     assert {ev.mime_type for ev in rows} <= {"application/pdf", "image/png"}
     assert sorted(p.name for p in seed_storage.iterdir() if p.is_file()) == sorted(ev.storage_key for ev in rows)
     for ev in rows:
         assert (seed_storage / ev.storage_key).stat().st_size == ev.size_bytes > 0
+
+
+def test_seeded_questionnaire_has_every_state(seeded_with_evidences):
+    _, factory, _ = seeded_with_evidences
+    with factory() as db:
+        rows = db.scalars(select(ContractorSubmission).order_by(ContractorSubmission.id)).all()
+        states = {(s.requirement_key, s.answer, s.status) for s in rows}
+        assert states == {
+            ("legal.escritura", "si", "aceptado"),
+            ("legal.rtu", "si", "por_revisar"),
+            ("sso.epp", "si", "por_revisar"),
+            ("sso.matriz_peligros", "no", "aceptado"),
+            ("ambiental.licencia", "na", "por_revisar"),
+        }
+        assert all(s.reviewed_by not in (None, s.submitted_by) for s in rows if s.status == "aceptado")
 
 
 def test_an_action_belongs_to_a_plant_coordinator(seeded):

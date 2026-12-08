@@ -66,6 +66,9 @@ class Settings(BaseSettings):
     # Evidencias apagadas por defecto (decisión del cliente, 2026-11-28): el aprobador marca la acción como cumplida.
     # Con true vuelve el flujo anterior (subir evidencia -> en revisión -> aprobar). Nada se borra al apagarlas.
     evidencias_habilitadas: bool = False
+    # Contratistas (reglas-negocio §11.7): código de país que se antepone a un teléfono local de 8 dígitos en el
+    # enlace de WhatsApp (wa.me). Guatemala por defecto.
+    contractor_phone_country_code: str = Field("502", pattern=r"^[1-9][0-9]{0,3}$")
 
     # Correo (reglas-negocio §5). Por defecto, Mailpit de infra/docker-compose.yml. Gmail en producción:
     # smtp.gmail.com, 465 + ssl (o 587 + starttls), la cuenta como usuario y una contraseña de aplicación.

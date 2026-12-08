@@ -24,11 +24,13 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.cli import fake_files
 from app.config import evidences_enabled, get_settings, plant_today
 from app.domain.condition import Status
+from app.domain.contractor_questionnaire import TEMPLATE, Answer
 from app.domain.contractors import Topic
 from app.models import Action, Department, User
 from app.security import MIN_PASSWORD_LEN
 from app.services import (
     actions,
+    contractor_answers,
     contractor_reviewers,
     contractors,
     departments,
@@ -344,7 +346,7 @@ def run(db: Session, password: str, today: date) -> dict[str, int]:
 
     email, name, code, role = PENDING
     users.create_user(db, admin, email=email, full_name=name, global_role="usuario", memberships={depts[code].id: role})
-    n_contractors = _contractors(db, admin, titular, password)
+    n_contractors = _contractors(db, admin, titular, password, today)
 
     start = today - timedelta(days=PLAN_START_DAYS_AGO)
     n_actions = 0
@@ -393,12 +395,15 @@ def run(db: Session, password: str, today: date) -> dict[str, int]:
     }
 
 
-def _contractors(db: Session, admin: User, titular: User, password: str) -> int:
-    """Gestora y revisores (marcas y temas los pone el Aprobador) y contratistas ficticios creados por la gestora."""
+def _contractors(db: Session, admin: User, titular: User, password: str, today: date) -> int:
+    """Gestora y revisores (marcas y temas los pone el Aprobador), contratistas ficticios creados por la gestora y,
+    en el primero, un cuestionario a medias: un documento aceptado, otros por revisar, un «No» y un «N/A»."""
     by_topic: dict[Topic, list[int]] = {t: [] for t in Topic}
     gestora = None
+    reviewers: dict[Topic, User] = {}
     for email, name, manager, topics in CONTRACTOR_USERS:
         user = _create_user(db, admin, password, email, name, "usuario", {})
+        reviewers.update(dict.fromkeys(topics, user))
         users.set_contractor_flags(db, titular, user, manager=manager, reviewer=bool(topics))
         for t in topics:
             by_topic[t].append(user.id)
@@ -406,20 +411,55 @@ def _contractors(db: Session, admin: User, titular: User, password: str) -> int:
     for topic, ids in by_topic.items():
         if ids:
             contractor_reviewers.set_topic(db, titular, topic, ids)
-    for name, cats, contact, phone, email in CONTRACTORS:
-        contractors.create(
-            db,
-            gestora,
-            {
-                "name": name,
-                "contact_name": contact,
-                "phone": phone,
-                "email": email,
-                "activity_scope": "servicio_general",
-            },
-            cats,
-        )
+    created = []
+    for i, (name, cats, contact, phone, email) in enumerate(CONTRACTORS):
+        fields = {
+            "name": name,
+            "contact_name": contact,
+            "phone": phone,
+            "email": email,
+            "activity_scope": "servicio_general",
+        }
+        if i == 0:
+            fields.update(
+                legal_name=name.replace(" (prueba)", ", S.A. (prueba)"),
+                tax_id="0000000-0",
+                legal_representative="Representante Ficticio",
+                workers_assigned=6,
+                risk_level="medio",
+            )
+        created.append(contractors.create(db, gestora, fields, cats))
+    _questionnaire(db, gestora, reviewers, created[0].id, today)
     return len(CONTRACTORS)
+
+
+def _questionnaire(db: Session, gestora: User, reviewers: dict[Topic, User], cid: int, today: date) -> None:
+    for key, text in (("legal.escritura", "Escritura ficticia"), ("legal.rtu", "RTU ficticia")):
+        contractor_answers.upload_file(db, gestora, cid, key, BytesIO(fake_files.pdf(text)), f"{key}.pdf")
+    contractor_answers.upload_file(db, gestora, cid, "sso.epp", BytesIO(fake_files.png()), "entrega-epp.png")
+    no = contractor_answers.answer(
+        db,
+        gestora,
+        cid,
+        "sso.matriz_peligros",
+        answer=Answer.NO,
+        commitment=min(today + timedelta(days=60), TEMPLATE.commitment_cap),
+        note=None,
+        today=today,
+    )
+    contractor_answers.answer(
+        db,
+        gestora,
+        cid,
+        "ambiental.licencia",
+        answer=Answer.NA,
+        commitment=None,
+        note="No genera impacto (prueba)",
+        today=today,
+    )
+    legal = contractor_answers.latest_by_contractor(db, [cid])[cid]["legal.escritura"]
+    contractor_answers.review(db, reviewers[Topic.LEGAL], legal.id, accept=True)
+    contractor_answers.review(db, reviewers[Topic.SSO], no.id, accept=True)
 
 
 def _infra_plan(db: Session, titular: User, dept: Department, people: dict[str, User], today: date) -> int:

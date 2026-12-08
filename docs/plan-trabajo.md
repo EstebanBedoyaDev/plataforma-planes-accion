@@ -74,8 +74,8 @@ Detalle en `docs/reglas-negocio.md` §11 (v0.18). Ramas `feat/f10-contratistas-r
    2026-12-07); Sí con archivos (los tipos de las evidencias; el mismo archivo puede servir para varios requisitos,
    repetido solo se rechaza en el mismo) o **Sí sin archivo con observación obligatoria**; No con fecha de
    compromiso hasta el 31/12/2027; N/A con explicación. Independiente de `EVIDENCIAS_HABILITADAS`.
-7. **Revisión, mensajes, avisos y resumen (PR 2):** bandeja con vista previa segura (PDF con `pdfjs-dist` ≥ 4.2.67 en
-   canvas, sin relajar la CSP), aceptar o rechazar con motivo y pasar al siguiente; enlaces `wa.me` (código 502 por
+7. **Revisión, mensajes, avisos y resumen (PR 2):** bandeja con vista previa segura (PDF con `pdfjs-dist` 6.5.438, ≥ 4.2.67,
+   en canvas, sin relajar la CSP; archivos con `@mantine/dropzone` 9.7.2 y «Tomar foto»), aceptar o rechazar con motivo y pasar al siguiente; enlaces `wa.me` (código 502 por
    defecto) y `mailto:`; avisos solo con conteos y enlaces; resumen por categoría y por tema.
 8. **Fuera (etapa 2):** compromisos como planes de acción, avisos de vencimiento, enlace para el contratista,
    encuesta de 15 preguntas y reabrir un requisito aceptado.

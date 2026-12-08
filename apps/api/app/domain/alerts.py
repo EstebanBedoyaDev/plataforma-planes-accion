@@ -37,6 +37,9 @@ class NoticeKind(StrEnum):
     # Resúmenes semanales (job, primera generación de la semana ISO)
     RESUMEN_DEPARTAMENTO = "resumen_departamento"
     RESUMEN_PLANTA = "resumen_planta"
+    # Contratistas (reglas-negocio §11.8): solo conteos y enlaces, nunca nombres ni textos
+    CONTRATISTAS_POR_REVISAR = "contratistas_por_revisar"  # job, una vez por día de la planta, a cada revisor
+    CONTRATISTA_RECHAZADO = "contratista_rechazado"  # evento, a los gestores
 
 
 DEADLINE_KINDS = frozenset(
@@ -61,6 +64,8 @@ RESPONSIBLE_KINDS = DEADLINE_KINDS | {
 }
 # Avisos de un plan con varias acciones (`data.acciones`), sin `action_id`.
 PLAN_KINDS = frozenset({NoticeKind.ASIGNADAS_PLAN, NoticeKind.FECHAS_CAMBIADAS})
+
+CONTRACTOR_KINDS = frozenset({NoticeKind.CONTRATISTAS_POR_REVISAR, NoticeKind.CONTRATISTA_RECHAZADO})
 
 # Aviso adicional antes del vencimiento: no cambia la condición (§3).
 EXTRA_WARNING_DAYS = 3
@@ -135,6 +140,11 @@ def event_dedupe_key(user_id: int, kind: NoticeKind, ref_id: int, *, audit_id: i
 def summary_dedupe_key(user_id: int, kind: NoticeKind, week: str, *, department_id: int | None = None) -> str:
     dept = f":d{department_id}" if department_id is not None else ""
     return f"{kind}:u{user_id}{dept}:{week}"
+
+
+def contractor_reviews_dedupe_key(user_id: int, today: date) -> str:
+    """Uno por revisor y día de la planta."""
+    return f"{NoticeKind.CONTRATISTAS_POR_REVISAR}:u{user_id}:{today.isoformat()}"
 
 
 def can_receive(*, active: bool, email: str | None, accepted: bool) -> bool:
