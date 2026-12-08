@@ -31,6 +31,7 @@ from app.domain import permissions as p
 from app.domain.alerts import (
     ALERTABLE_STATUSES,
     DEADLINE_KINDS,
+    EXPIRY_KINDS,
     EXTRA_WARNING_DAYS,
     PLAN_KINDS,
     RESPONSIBLE_KINDS,
@@ -67,7 +68,7 @@ from app.models import (
     User,
     UserDepartment,
 )
-from app.services import audit, contractor_answers, indicators, notifications
+from app.services import audit, contractor_answers, contractor_expiries, indicators, notifications
 from app.services import plans as plans_service
 from app.services.actors import actor_of
 
@@ -342,6 +343,7 @@ def generate(db: Session, *, today: date, now: datetime) -> tuple[int, AlertRun 
             )
             created = _deadline_notices(db, today, existing)
             created += _contractor_reviews(db, today)
+            created += contractor_expiries.generate(db, today)
             if summaries_due(today, previous_generation=previous):
                 week = iso_week(today)
                 existing |= set(
@@ -392,6 +394,8 @@ def _still_valid(db: Session, user: User, n: Notification) -> bool:
         return contractor_answers.pending_count_for(db, user) > 0  # se recalcula: si ya revisó todo, se descarta
     if kind == NoticeKind.CONTRATISTA_RECHAZADO:
         return p.can_edit_contractors(actor) and contractor_answers.rejection_still_open(db, n.data)
+    if kind in EXPIRY_KINDS:
+        return p.can_edit_contractors(actor) and contractor_expiries.still_valid(db, user, n)
     plan = n.plan
     if plan is None or not plans_service.can_view(user, plan):
         return False
@@ -500,6 +504,9 @@ def _digest(db: Session, user: User, rows: list[Notification], today: date, base
             contractors.append(ContractorLine(kind=kind, link=base + notifications.link(n), count=count))
         elif kind == NoticeKind.CONTRATISTA_RECHAZADO:
             contractors.append(ContractorLine(kind=kind, link=base + notifications.link(n)))
+        elif kind in EXPIRY_KINDS:
+            on = contractor_expiries.notice_date(n)
+            contractors.append(ContractorLine(kind=kind, link=base + notifications.link(n), on=on))
         elif kind == NoticeKind.RESUMEN_DEPARTAMENTO:
             dept = db.get(Department, data["department_id"])
             depts.append(

@@ -13,8 +13,9 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.deps import current_user
-from app.domain.alerts import NoticeKind
+from app.domain.alerts import EXPIRY_KINDS, NoticeKind
 from app.models import Notification, User
+from app.services import contractor_expiries
 from app.services import notifications as service
 
 router = APIRouter(prefix="/api/v1/notificaciones", tags=["notificaciones"])
@@ -54,7 +55,11 @@ class NotificationOut(BaseModel):
             departamento=plan.department.name if plan else None,
             plan_titulo=plan.title if plan else None,
             seq=action.seq if action else None,
-            fecha_limite=action.due_date if action else (_notice_due_date(n) if plan else None),
+            fecha_limite=action.due_date
+            if action
+            else (
+                _notice_due_date(n) if plan else contractor_expiries.notice_date(n) if n.kind in EXPIRY_KINDS else None
+            ),
             texto_accion=item.action_text,
             cantidad=len(acciones)
             if item.visible and isinstance(acciones, list)

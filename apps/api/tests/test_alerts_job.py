@@ -146,12 +146,11 @@ def test_failed_generation_leaves_no_marker_and_is_retried(db, org, monkeypatch)
     def boom(*a, **k):
         raise RuntimeError("fallo a mitad de la generación")
 
-    monkeypatch.setattr(alerts, "_summaries", boom)
-    with pytest.raises(RuntimeError):
+    with monkeypatch.context() as m, pytest.raises(RuntimeError):  # sin undo(): conserva el SMTP falso
+        m.setattr(alerts, "_summaries", boom)
         _run(db, today=MONDAY)
     db.rollback()
     assert _notes(db) == [] and db.scalar(select(AlertRun.id).where(AlertRun.generated_for == MONDAY)) is None
-    monkeypatch.undo()
     r = _run(db, today=MONDAY)
     assert r.generated and r.created >= 1
     assert db.scalar(select(AlertRun.id).where(AlertRun.generated_for == MONDAY)) is not None

@@ -231,7 +231,12 @@ def link(n: Notification) -> str:
     kind = n.kind
     if kind == NoticeKind.CONTRATISTAS_POR_REVISAR:
         return "/contratistas/revisar"
-    if kind == NoticeKind.CONTRATISTA_RECHAZADO:
+    if kind in (
+        NoticeKind.CONTRATISTA_RECHAZADO,
+        NoticeKind.CONTRATO_POR_VENCER,
+        NoticeKind.CONTRATO_VENCE_HOY,
+        NoticeKind.DOCUMENTO_POR_VENCER,
+    ):
         return f"/contratistas/{int((n.data or {}).get('contratista_id') or 0)}"
     return "/indicadores"  # resúmenes
 

@@ -166,7 +166,11 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
   `CONTRACTOR_PHONE_COUNTRY_CODE`; web `components/ContractorQuestionnaire.tsx` (`@mantine/dropzone` versión exacta),
   `routes/ContractorReviewPage.tsx` (`/contratistas/revisar`), `components/PdfPreview.tsx` (`pdfjs-dist` versión
   exacta, canvas, carga diferida) y `src/contractorMessages.ts` (wa.me y mailto:). Independiente de
-  `EVIDENCIAS_HABILITADAS`. `sql/schema_mysql.sql` es solo
+  `EVIDENCIAS_HABILITADAS`. Etapa 2 (2026-12-08): reabrir un aceptado (`contractor_answers.reopen`, estado
+  `reabierta`, `permissions.can_reopen_requirement`), «Vence el» de un «Sí» (`contractor_submissions.expires_on`,
+  `q.validate_expiry`; vencido = falta, calculado en `q.evaluate(..., today=)`), `por_revisar_propios` en la ficha y
+  avisos de vencimiento del job a los gestores (`app/services/contractor_expiries.py`: `contrato_por_vencer`,
+  `contrato_vence_hoy`, `documento_por_vencer`). `sql/schema_mysql.sql` es solo
   referencia.
 - El rol `coordinador_planta` se muestra al usuario como **"Aprobador"** (`labels.ts` y mensajes de la API); el
   código, la API y la BD conservan `coordinador_planta`. Lo del Aprobador se comprueba con `permissions.is_approver`

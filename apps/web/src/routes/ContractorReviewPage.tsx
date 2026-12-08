@@ -11,6 +11,7 @@ import {
   Stack,
   Text,
   Textarea,
+  TextInput,
   Title,
   UnstyledButton,
 } from '@mantine/core'
@@ -78,8 +79,13 @@ function Decision({ item, onDecided }: { item: InboxItem; onDecided: () => void 
   const review = useReviewSubmission()
   const [rejecting, setRejecting] = useState(false)
   const [motivo, setMotivo] = useState('')
+  // «Vence el» (opcional, solo un «Sí»): llega del envío y el revisor puede fijarlo o corregirlo al aceptar
+  const [vence, setVence] = useState(item.envio.vence ?? '')
   const decide = (accept: boolean) =>
-    review.mutate({ id: item.envio.id, accept, motivo: accept ? undefined : motivo }, { onSuccess: onDecided })
+    review.mutate(
+      { id: item.envio.id, accept, motivo: accept ? undefined : motivo, vence: accept && vence && vence !== item.envio.vence ? vence : undefined },
+      { onSuccess: onDecided },
+    )
 
   return (
     <Stack gap="xs">
@@ -106,7 +112,17 @@ function Decision({ item, onDecided }: { item: InboxItem; onDecided: () => void 
           </Group>
         </>
       ) : (
-        <Group>
+        <Group align="flex-end">
+          {item.envio.respuesta === 'si' && (
+            <TextInput
+              type="date"
+              size="sm"
+              label="Vence el (opcional)"
+              value={vence}
+              onChange={(e) => setVence(e.currentTarget.value)}
+              maw={200}
+            />
+          )}
           <Button color="green" loading={review.isPending} onClick={() => decide(true)}>
             Aceptar
           </Button>

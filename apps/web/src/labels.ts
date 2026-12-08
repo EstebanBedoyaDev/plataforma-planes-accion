@@ -255,6 +255,9 @@ export const NOTIFICATION_KIND_LABEL: Record<string, string> = {
   resumen_planta: 'Resumen semanal de la planta',
   contratistas_por_revisar: 'Documentos de contratistas por revisar',
   contratista_rechazado: 'Documento de contratista rechazado',
+  contrato_por_vencer: 'Contrato de contratista por vencer',
+  contrato_vence_hoy: 'Contrato de contratista vence hoy',
+  documento_por_vencer: 'Documento de contratista por vencer',
 }
 
 /** Contratistas (reglas-negocio §11). */
@@ -330,9 +333,15 @@ export const REQUIREMENT_CHIP_LABEL: Record<string, string> = {
   aceptado: 'Chequeado',
   rechazado: 'Rechazado',
   reemplazada: 'Reemplazado',
+  reabierta: 'Reabierto',
+  vencido: 'Vencido',
   no_aplica: 'No aplica',
   sin_determinar: 'Falta un dato de la ficha',
 }
+
+/** «Vence el» de un documento aceptado (etapa 2, 2026-12-08). Colores con significado, no de marca. */
+export const EXPIRY_LABEL: Record<string, string> = { vence_pronto: 'Vence pronto', vencido: 'Vencido' }
+export const EXPIRY_COLOR: Record<string, string> = { vence_pronto: 'orange', vencido: 'red' }
 
 export const REQUIREMENT_CHIP_COLOR: Record<string, string> = {
   sin_respuesta: 'gray',
@@ -340,6 +349,8 @@ export const REQUIREMENT_CHIP_COLOR: Record<string, string> = {
   aceptado: 'green',
   rechazado: 'red',
   reemplazada: 'gray',
+  reabierta: 'red',
+  vencido: 'red',
   no_aplica: 'gray',
   sin_determinar: 'orange',
 }

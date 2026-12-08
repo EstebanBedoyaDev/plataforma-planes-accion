@@ -32,6 +32,8 @@ function item(over: Partial<ContractorListItem>): ContractorListItem {
     estado: 'pendiente',
     chequeados: 0,
     aplicables: 29,
+    documentos_por_vencer: 0,
+    documentos_vencidos: 0,
     ...over,
   }
 }
@@ -105,6 +107,8 @@ describe('requirementChip', () => {
     respondible: true,
     revisable: false,
     descargable: true,
+    reabrible: false,
+    vencimiento: null,
   }
 
   it('sin envío, sin respuesta; con envío, su estado', () => {
@@ -117,6 +121,13 @@ describe('requirementChip', () => {
     const envio = { estado: 'aceptado' } as Requirement['envio']
     expect(requirementChip({ ...base, aplica: 'no_aplica', envio })).toBe('no_aplica')
     expect(requirementChip({ ...base, aplica: 'sin_determinar' })).toBe('sin_determinar')
+  })
+
+  it('un aceptado vencido se ve como «Vencido» (cuenta como falta); uno reabierto, «reabierta»', () => {
+    const envio = { estado: 'aceptado' } as Requirement['envio']
+    expect(requirementChip({ ...base, envio, vencimiento: 'vencido' })).toBe('vencido')
+    expect(requirementChip({ ...base, envio, vencimiento: 'vence_pronto' })).toBe('aceptado')
+    expect(requirementChip({ ...base, envio: { estado: 'reabierta' } as Requirement['envio'] })).toBe('reabierta')
   })
 })
 
@@ -143,6 +154,8 @@ describe('filtro del cuestionario', () => {
     respondible: true,
     revisable: false,
     descargable: true,
+    reabrible: false,
+    vencimiento: null,
     ...over,
   })
   const envio = (estado: string) => ({ estado }) as Requirement['envio']
@@ -192,6 +205,40 @@ describe('filtro del cuestionario', () => {
 
   it('cuenta cada vista', () => {
     expect(questionnaireViewCounts(SECTIONS)).toEqual({ falta: 2, por_revisar: 1, todo: 7 })
+  })
+
+  it('«Lo que falta» incluye lo reabierto y lo vencido (etapa 2)', () => {
+    const extra: QuestionnaireSection[] = [
+      {
+        numero: 1,
+        titulo: 'Legal',
+        requisitos: [
+          req('reabierta', { envio: envio('reabierta') }),
+          req('vencido', { envio: envio('aceptado'), vencimiento: 'vencido' }),
+          req('vence_pronto', { envio: envio('aceptado'), vencimiento: 'vence_pronto' }),
+        ],
+      },
+    ]
+    expect(filterQuestionnaire(extra, 'falta').flatMap((s) => s.requisitos.map((r) => r.clave))).toEqual([
+      'reabierta',
+      'vencido',
+    ])
+  })
+
+  it('quien solo revisa cuenta en «Por revisar» solo lo que puede revisar', () => {
+    const mine: QuestionnaireSection[] = [
+      {
+        numero: 1,
+        titulo: 'Legal',
+        requisitos: [
+          req('mio', { envio: envio('por_revisar'), revisable: true }),
+          req('ajeno', { envio: envio('por_revisar'), revisable: false }),
+        ],
+      },
+    ]
+    expect(questionnaireViewCounts(mine, true).por_revisar).toBe(1)
+    expect(questionnaireViewCounts(mine, false).por_revisar).toBe(2)
+    expect(filterQuestionnaire(mine, 'por_revisar', new Set(), true)[0].requisitos.map((r) => r.clave)).toEqual(['mio'])
   })
 
   it('por defecto: quien gestiona ve lo que falta; quien solo revisa, lo por revisar', () => {

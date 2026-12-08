@@ -269,16 +269,21 @@ CREATE TABLE contractor_submissions (
 	answer ENUM('si','no','na') NOT NULL, 
 	commitment_date DATE, 
 	note VARCHAR(500), 
-	status ENUM('por_revisar','aceptado','rechazado','reemplazada') NOT NULL, 
+	status ENUM('por_revisar','aceptado','rechazado','reemplazada','reabierta') NOT NULL, 
 	submitted_by INTEGER NOT NULL, 
 	submitted_at DATETIME NOT NULL, 
 	reviewed_by INTEGER, 
 	reviewed_at DATETIME, 
 	review_comment VARCHAR(500), 
+	expires_on DATE, 
+	reopened_by INTEGER, 
+	reopened_at DATETIME, 
+	reopen_reason VARCHAR(500), 
 	CONSTRAINT pk_contractor_submissions PRIMARY KEY (id), 
 	CONSTRAINT fk_contractor_submissions_contractor_id_contractors FOREIGN KEY(contractor_id) REFERENCES contractors (id), 
 	CONSTRAINT fk_contractor_submissions_submitted_by_users FOREIGN KEY(submitted_by) REFERENCES users (id), 
-	CONSTRAINT fk_contractor_submissions_reviewed_by_users FOREIGN KEY(reviewed_by) REFERENCES users (id)
+	CONSTRAINT fk_contractor_submissions_reviewed_by_users FOREIGN KEY(reviewed_by) REFERENCES users (id), 
+	CONSTRAINT fk_contractor_submissions_reopened_by_users FOREIGN KEY(reopened_by) REFERENCES users (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE INDEX ix_contractor_submissions_req ON contractor_submissions (contractor_id, requirement_key);

@@ -293,6 +293,12 @@ def can_review_submission(a: Actor, topic: Topic, *, actor_took_part: bool) -> b
     return not actor_took_part and can_review_topic(a, topic)
 
 
+def can_reopen_requirement(a: Actor, *, actor_took_part: bool) -> bool:
+    """Reabrir un requisito aceptado (etapa 2, 2026-12-08): el Aprobador (coordinador de planta o admin), con motivo;
+    nunca quien envió o subió ese documento (como revisar)."""
+    return not actor_took_part and is_approver(a)
+
+
 def can_download_requirement_file(a: Actor, topic: Topic) -> bool:
     """Ver o descargar un documento del cuestionario: quien lo gestiona (aprobadores y gestores) o lo revisa."""
     return can_edit_contractors(a) or can_review_topic(a, topic)

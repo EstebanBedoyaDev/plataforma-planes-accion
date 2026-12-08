@@ -257,7 +257,13 @@ export default function ContractorsPage() {
               {(c.contacto || c.telefono) && (
                 <Text size="sm">{[c.contacto, c.telefono].filter(Boolean).join(' · ')}</Text>
               )}
-              <ContractorProgress estado={c.estado} chequeados={c.chequeados} aplicables={c.aplicables} />
+              <ContractorProgress
+                estado={c.estado}
+                chequeados={c.chequeados}
+                aplicables={c.aplicables}
+                porVencer={c.documentos_por_vencer}
+                vencidos={c.documentos_vencidos}
+              />
             </Stack>
           </Card>
         ))}

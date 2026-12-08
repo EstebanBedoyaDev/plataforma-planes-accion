@@ -567,10 +567,17 @@ class ContractorSubmission(Base):
     reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime)  # UTC
     review_comment: Mapped[str | None] = mapped_column(String(500))  # motivo del rechazo
+    # «Vence el» de un «Sí» (etapa 2, 2026-12-08): aceptado y vencido cuenta como «falta» (calculado, nunca guardado)
+    expires_on: Mapped[date | None] = mapped_column(Date)
+    # Reabrir un aceptado (Aprobador, con motivo): el motivo queda solo aquí, nunca en audit_log
+    reopened_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    reopened_at: Mapped[datetime | None] = mapped_column(DateTime)  # UTC
+    reopen_reason: Mapped[str | None] = mapped_column(String(500))
     contractor: Mapped[Contractor] = relationship()
     files: Mapped[list[ContractorFile]] = relationship(order_by="ContractorFile.id", viewonly=True)
     submitter: Mapped[User] = relationship(foreign_keys=[submitted_by])
     reviewer: Mapped[User | None] = relationship(foreign_keys=[reviewed_by])
+    reopener: Mapped[User | None] = relationship(foreign_keys=[reopened_by])
 
 
 class ContractorFile(Base):
