@@ -177,6 +177,18 @@ function dispositionName(header: string | null): string | null {
   return plain ? plain[1] : null
 }
 
+/** Archivo autorizado como blob (vista previa de la bandeja de contratistas), con los mismos errores que `api`. */
+export async function fetchBlob(path: string): Promise<Blob> {
+  let res: Response
+  try {
+    res = await fetch(path, { credentials: 'same-origin' })
+  } catch {
+    throw new ApiError(0, FALLBACK_ERROR)
+  }
+  if (!res.ok) throw await toApiError(res)
+  return res.blob()
+}
+
 /**
  * Descarga autorizada (evidencias, archivo original): con la sesión, y los errores como `ApiError` para mostrarlos
  * con ErrorAlert en vez de abrir una página con JSON.

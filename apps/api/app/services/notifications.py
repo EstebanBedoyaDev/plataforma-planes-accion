@@ -78,6 +78,9 @@ def _audit_id(db: Session, log: AuditLog) -> int:
     return log.id
 
 
+audit_id = _audit_id  # para los avisos de otros módulos (contratistas)
+
+
 def _to_responsible(db: Session, kind: NoticeKind, action: Action, plan: Plan, actor_id: int, log: AuditLog) -> None:
     if action.responsible_id is None:
         return
@@ -225,6 +228,11 @@ def link(n: Notification) -> str:
         return f"/planes/{n.plan_id}?accion={n.action_id}"
     if n.plan_id is not None:
         return f"/planes/{n.plan_id}"
+    kind = n.kind
+    if kind == NoticeKind.CONTRATISTAS_POR_REVISAR:
+        return "/contratistas/revisar"
+    if kind == NoticeKind.CONTRATISTA_RECHAZADO:
+        return f"/contratistas/{int((n.data or {}).get('contratista_id') or 0)}"
     return "/indicadores"  # resúmenes
 
 

@@ -261,6 +261,28 @@ CREATE TABLE contractor_contracts (
 
 CREATE INDEX ix_contractor_contracts_contractor_id ON contractor_contracts (contractor_id);
 
+CREATE TABLE contractor_submissions (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	contractor_id INTEGER NOT NULL, 
+	requirement_key VARCHAR(60) NOT NULL, 
+	answer ENUM('si','no','na') NOT NULL, 
+	commitment_date DATE, 
+	note VARCHAR(500), 
+	status ENUM('por_revisar','aceptado','rechazado','reemplazada') NOT NULL, 
+	submitted_by INTEGER NOT NULL, 
+	submitted_at DATETIME NOT NULL, 
+	reviewed_by INTEGER, 
+	reviewed_at DATETIME, 
+	review_comment VARCHAR(500), 
+	CONSTRAINT pk_contractor_submissions PRIMARY KEY (id), 
+	CONSTRAINT fk_contractor_submissions_contractor_id_contractors FOREIGN KEY(contractor_id) REFERENCES contractors (id), 
+	CONSTRAINT fk_contractor_submissions_submitted_by_users FOREIGN KEY(submitted_by) REFERENCES users (id), 
+	CONSTRAINT fk_contractor_submissions_reviewed_by_users FOREIGN KEY(reviewed_by) REFERENCES users (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE INDEX ix_contractor_submissions_req ON contractor_submissions (contractor_id, requirement_key);
+CREATE INDEX ix_contractor_submissions_status ON contractor_submissions (status);
+
 CREATE TABLE plans (
 	id INTEGER NOT NULL AUTO_INCREMENT, 
 	department_id INTEGER NOT NULL, 
@@ -315,6 +337,24 @@ CREATE TABLE actions (
 
 CREATE INDEX ix_actions_due_status ON actions (due_date, status);
 CREATE INDEX ix_actions_responsible_id ON actions (responsible_id);
+
+CREATE TABLE contractor_files (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	submission_id INTEGER NOT NULL, 
+	file_name VARCHAR(255) NOT NULL, 
+	storage_key VARCHAR(36) NOT NULL, 
+	mime_type VARCHAR(120) NOT NULL, 
+	size_bytes INTEGER NOT NULL, 
+	sha256 VARCHAR(64) NOT NULL, 
+	uploaded_by INTEGER NOT NULL, 
+	uploaded_at DATETIME NOT NULL, 
+	CONSTRAINT pk_contractor_files PRIMARY KEY (id), 
+	CONSTRAINT fk_contractor_files_submission_id_contractor_submissions FOREIGN KEY(submission_id) REFERENCES contractor_submissions (id), 
+	CONSTRAINT uq_contractor_files_storage_key UNIQUE (storage_key), 
+	CONSTRAINT fk_contractor_files_uploaded_by_users FOREIGN KEY(uploaded_by) REFERENCES users (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE INDEX ix_contractor_files_submission_id ON contractor_files (submission_id);
 
 CREATE TABLE import_batches (
 	id INTEGER NOT NULL AUTO_INCREMENT, 

@@ -6,6 +6,9 @@ import {
   contractorChanges,
   countByCategory,
   filterContractors,
+  nextInboxId,
+  type Requirement,
+  requirementChip,
 } from './contractors'
 
 function item(over: Partial<ContractorListItem>): ContractorListItem {
@@ -20,6 +23,9 @@ function item(over: Partial<ContractorListItem>): ContractorListItem {
     area_usuaria: null,
     servicio: null,
     activo: true,
+    estado: 'pendiente',
+    chequeados: 0,
+    aplicables: 29,
     ...over,
   }
 }
@@ -77,5 +83,43 @@ describe('contractorChanges', () => {
       categorias: ['riego'],
       trabajadores_asignados: 10,
     })
+  })
+})
+
+describe('requirementChip', () => {
+  const base: Requirement = {
+    clave: 'legal.rtu',
+    nombre: 'Constancia RTU',
+    texto: '',
+    tema: 'legal',
+    aplica: 'aplica',
+    respuestas_permitidas: ['si', 'no', 'na'],
+    exige_archivo: false,
+    envio: null,
+    respondible: true,
+    revisable: false,
+    descargable: true,
+  }
+
+  it('sin envío, sin respuesta; con envío, su estado', () => {
+    expect(requirementChip(base)).toBe('sin_respuesta')
+    const envio = { estado: 'rechazado' } as Requirement['envio']
+    expect(requirementChip({ ...base, envio })).toBe('rechazado')
+  })
+
+  it('lo que no aplica o falta dato manda sobre el envío', () => {
+    const envio = { estado: 'aceptado' } as Requirement['envio']
+    expect(requirementChip({ ...base, aplica: 'no_aplica', envio })).toBe('no_aplica')
+    expect(requirementChip({ ...base, aplica: 'sin_determinar' })).toBe('sin_determinar')
+  })
+})
+
+describe('nextInboxId', () => {
+  it('pasa al que ocupaba su lugar, o al anterior si era el último', () => {
+    expect(nextInboxId([1, 2, 3], 2)).toBe(3)
+    expect(nextInboxId([1, 2, 3], 3)).toBe(2)
+    expect(nextInboxId([1, 2, 3], 1)).toBe(2)
+    expect(nextInboxId([1], 1)).toBeNull()
+    expect(nextInboxId([1, 2], 9)).toBe(1)
   })
 })

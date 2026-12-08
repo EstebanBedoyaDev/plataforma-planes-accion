@@ -1,6 +1,7 @@
 /** Contratistas, etapa 1 (reglas-negocio §11): importar la plantilla oficial, ficha y contrato, quién ve el
- * contrato, revisores por tema, marcas en Usuarios y capturas de las pantallas nuevas (escritorio y 390 px). Datos
- * ficticios @example.com del seed. */
+ * contrato, revisores por tema, marcas en Usuarios, cuestionario (varios archivos, «No» y «N/A»), bandeja «Por revisar»
+ * con vista previa de PDF e imagen bajo la CSP de producción, pedir por WhatsApp y correo, y capturas de las pantallas
+ * nuevas (escritorio y 390 px). Datos ficticios @example.com del seed. */
 import path from 'node:path'
 
 import type { APIRequestContext, Page } from '@playwright/test'
@@ -101,6 +102,104 @@ test('ficha y contrato: la gestora edita y sube el PDF; Legal lo ve y SSO no', a
   expect(denied.status()).toBe(403)
 })
 
+/** PNG de 1×1 válido (generado, sin datos de nadie). */
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64',
+)
+
+test('cuestionario: la gestora responde, Legal revisa en la bandeja y la gestora pide lo que falta', async ({
+  apiAs,
+  pageAs,
+}) => {
+  const name = unique('Contratista cuestionario')
+  const gestoraApi = await apiAs('gestora')
+  const created = await gestoraApi.post('/api/v1/contratistas', {
+    data: {
+      nombre: name,
+      categorias: ['comedores'],
+      contacto: 'Contacto Ficticio',
+      telefono: '5555-0120',
+      correo: 'cuestionario@example.com',
+      razon_social: 'Cuestionario Ficticio, S.A.',
+      nit: '0000000-1',
+      representante_legal: 'Representante Ficticio',
+      trabajadores_asignados: 5,
+      alcance: 'servicio_general',
+      riesgo: 'medio',
+    },
+  })
+  expect(created.status(), await created.text()).toBe(201)
+  const id = ((await created.json()) as { id: number }).id
+
+  // La gestora sube dos archivos de una vez, responde «No lo tiene» y «No aplica»
+  const page = await pageAs('gestora')
+  await page.goto(`/contratistas/${id}`)
+  await expect(page.getByText('0 de 29 requisitos chequeados')).toBeVisible()
+  const escritura = page.getByRole('group', { name: 'Escritura constitutiva' })
+  await escritura.locator('input[type=file][multiple]').setInputFiles([
+    { name: 'escritura.pdf', mimeType: 'application/pdf', buffer: fakePdf('Escritura ficticia') },
+    { name: 'escritura-foto.png', mimeType: 'image/png', buffer: PNG },
+  ])
+  await expect(escritura.getByText('Por revisar')).toBeVisible()
+  await expect(escritura.getByText('escritura-foto.png')).toBeVisible()
+  await expect(escritura.getByText('escritura.pdf')).toBeVisible()
+
+  const patente = page.getByRole('group', { name: 'Patente de comercio' })
+  await patente.getByRole('button', { name: 'No lo tiene' }).click()
+  const no = page.getByRole('dialog', { name: 'No lo tiene' })
+  await no.getByLabel(/fecha de compromiso/).fill(addDays(plantToday(), 30))
+  await no.getByRole('button', { name: 'Guardar' }).click()
+  await expect(no).toBeHidden()
+  await expect(patente.getByText('Por revisar')).toBeVisible()
+
+  const licencia = page.getByRole('group', { name: 'Licencia ambiental' })
+  await licencia.getByRole('button', { name: 'No aplica' }).click()
+  const na = page.getByRole('dialog', { name: 'No aplica' })
+  await na.getByLabel(/Por qué no aplica/).fill('El comedor no genera impacto ambiental (prueba)')
+  await na.getByRole('button', { name: 'Guardar' }).click()
+  await expect(na).toBeHidden()
+  await expect(licencia.getByText('Por revisar')).toBeVisible()
+
+  // Legal revisa en su bandeja: PDF dibujado en canvas, imagen con blob:, acepta y rechaza
+  const legal = await pageAs('revisorLegal')
+  await legal.goto('/contratistas/revisar')
+  await expect(legal.getByRole('heading', { level: 1, name: 'Por revisar' })).toBeVisible()
+  await legal.getByRole('button').filter({ hasText: name }).filter({ hasText: 'Escritura constitutiva' }).click()
+  await expect(legal.getByTestId('pdf-preview').locator('canvas')).toHaveCount(1)
+  await legal.getByText('Archivo 2', { exact: true }).click()
+  await expect(legal.getByRole('img', { name: 'Vista previa: escritura-foto.png' })).toBeVisible()
+  await legal.getByRole('button', { name: 'Aceptar' }).click()
+  await expect(legal.getByRole('button').filter({ hasText: name }).filter({ hasText: 'Escritura' })).toHaveCount(0)
+
+  await legal.getByRole('button').filter({ hasText: name }).filter({ hasText: 'Patente de comercio' }).click()
+  await legal.getByRole('button', { name: 'Rechazar' }).click()
+  await legal.getByLabel(/Motivo del rechazo/).fill('Falta la fecha de compromiso firmada (prueba)')
+  await legal.getByRole('button', { name: 'Rechazar' }).click()
+  await expect(legal.getByRole('button').filter({ hasText: name }).filter({ hasText: 'Patente' })).toHaveCount(0)
+
+  // La gestora ve el resultado y pide lo que falta en un clic
+  await page.reload()
+  await expect(page.getByText('1 de 29 requisitos chequeados')).toBeVisible()
+  await expect(escritura.getByText('Chequeado')).toBeVisible()
+  await expect(patente.getByText('Rechazado: Falta la fecha de compromiso firmada (prueba)')).toBeVisible()
+  const wa = await page.getByRole('link', { name: 'Pedir por WhatsApp' }).getAttribute('href')
+  expect(wa).toMatch(/^https:\/\/wa\.me\/50255550120\?text=/)
+  const text = decodeURIComponent(wa!.split('text=')[1])
+  expect(text).toContain('Hola, Contacto Ficticio:')
+  expect(text).toContain('- Patente de comercio') // rechazado: se vuelve a pedir
+  expect(text).not.toContain('Escritura constitutiva') // chequeado
+  const mail = await page.getByRole('link', { name: 'Pedir por correo' }).getAttribute('href')
+  expect(mail).toMatch(/^mailto:cuestionario@example\.com\?subject=/)
+
+  const bell = (await (await gestoraApi.get('/api/v1/notificaciones?limite=50')).json()) as {
+    avisos: { tipo: string; enlace: string }[]
+  }
+  expect(bell.avisos).toContainEqual(
+    expect.objectContaining({ tipo: 'contratista_rechazado', enlace: `/contratistas/${id}` }),
+  )
+})
+
 test('gerencia y los responsables no ven el módulo', async ({ pageAs }) => {
   for (const role of ['gerencia', 'responsable'] as const) {
     const page = await pageAs(role)
@@ -167,6 +266,7 @@ for (const vp of VIEWPORTS) {
       { name: 'contratista', url: `/contratistas/${id}`, ready: CONTRACTOR },
       { name: 'contratistas-revisores', url: '/contratistas/revisores', ready: 'Revisores por tema' },
       { name: 'contratistas-importar', url: '/contratistas/importar', ready: 'Importar contratistas desde Excel' },
+      { name: 'contratistas-revisar', url: '/contratistas/revisar', ready: 'Por revisar' },
     ]
     const page = await pageAs('aprobador', { viewport: vp })
     for (const s of screens) {

@@ -903,37 +903,68 @@ y `/importar/{lote}/confirmar` (reenvía el archivo; sha256 distinto = 409).
   vista previa: solo queda por completar el número de trabajadores.
 - El archivo no se guarda (trae datos personales); el lote guarda nombre, sha256 y el resumen.
 
-### 11.5 Cuestionario (PR 2)
+### 11.5 Cuestionario
 Plantilla **inmutable definida en código** (`app/domain/contractor_questionnaire.py`), con una prueba que fija su
 huella; una v5 sería otra constante. Cada requisito tiene clave, sección, tema, **nombre corto** (los que aparecen en
-mensajes y bandeja), texto del formulario y regla de aplicabilidad.
+mensajes y bandeja), texto del formulario y regla de aplicabilidad. La pregunta «¿cuántos trabajadores?» de SSO no es
+un requisito: es el dato de la ficha.
 - **Aplicabilidad automática:** la sección 5 (Trazabilidad) solo con alcance «cadena de suministro» o «cultivo o
   extractora». SSO: comunes siempre; con **menos de 10** trabajadores asignados, Plan de Prevención, Monitor de SSO
   y Registro del monitor; con **10 o más**, Plan de SSO y Comité bipartito (decisión 2026-12-07). Sin el dato, esos
-  requisitos quedan **sin determinar** y el contratista no puede quedar «Completo».
-- **Respuestas:** **Sí** con uno o varios archivos (tipos de las evidencias: PDF, JPG, PNG, Word y Excel sin macros;
-  el mismo archivo repetido se rechaza solo dentro del mismo requisito) o, para declaraciones, sin archivo con
-  **observación obligatoria** (máx. 500); la declaración firmada de la sección 6 exige archivo y solo admite «Sí».
-  **No** exige fecha de compromiso entre hoy de la planta y el tope de la plantilla (31/12/2027). **N/A** exige
-  explicación (máx. 500).
-- Nada se borra: cada respuesta es un envío; el estado del requisito es el del último. Un envío aceptado no se cambia
-  en la etapa 1.
+  requisitos quedan **sin determinar** y el contratista no puede quedar «Completo». Aplican 29 requisitos a un
+  servicio general con menos de 10 trabajadores, 28 con 10 o más, y 7 más con Trazabilidad. Si la ficha cambia, lo
+  respondido que deja de aplicar se conserva pero no cuenta (ni sale en la bandeja).
+- **Responde y sube** el Aprobador o un gestor, solo en contratistas activos y requisitos que aplican (si no, 409).
+- **Respuestas:**
+  - **Sí** con uno o varios archivos: tipos de las evidencias (PDF, JPG, PNG, Word y Excel sin macros ni contenido
+    activo; tipo por contenido, tope `EVIDENCE_MAX_MB` cada uno). La web sube **uno por petición**
+    (`POST /contratistas/{id}/requisitos/{clave}/archivos`, mismo tope de cuerpo que una evidencia): el primero crea
+    el envío «Sí · por revisar» y los siguientes se suman mientras siga por revisar, hasta **10 por envío**. El mismo
+    archivo (sha256) repetido se rechaza (409) **solo dentro del mismo requisito** (el envío por revisar y los
+    rechazados; uno reemplazado no cuenta): puede servir para varios.
+  - **Sí sin archivo**, para declaraciones: **observación obligatoria** (máx. 500). La declaración firmada de la
+    sección 6 exige archivo y solo admite «Sí».
+  - **No** exige fecha de compromiso entre hoy de la planta y el tope de la plantilla (31/12/2027).
+  - **N/A** exige explicación (máx. 500).
+  - Las tres últimas van por `POST /contratistas/{id}/requisitos/{clave}/respuesta`.
+- Nada se borra: cada respuesta es un envío (`contractor_submissions`, con sus archivos en `contractor_files`); el
+  estado del requisito es el del último. Una respuesta nueva sobre un envío **por revisar** lo deja `reemplazada`; un
+  envío **rechazado** queda en el historial. Un envío **aceptado** no se cambia en la etapa 1 (409).
+- `audit_log`: requisito, respuesta, fecha de compromiso, estado, tipo, tamaño y sha256. **Nunca** el nombre del
+  archivo ni los textos libres (explicación, observación, motivo), que quedan solo en su fila. Ver o descargar un
+  archivo (`GET /contratistas/archivos/{id}`, `?vista=true` para la vista previa) se audita (`view`/`download`).
+  Lo ven y descargan el Aprobador, los gestores y los revisores del tema.
 
-### 11.6 Revisión y estado (PR 2)
-- Bandeja «Por revisar» con lo del tema del revisor, de contratistas activos, sin lo propio; vista previa segura
-  (imágenes y PDF dibujado en canvas, sin relajar la CSP; Word y Excel se descargan). **Aceptar** o **Rechazar con
-  motivo**, y pasa sola al siguiente.
-- Estado calculado, nunca guardado: **Completo** (todo lo aplicable chequeado y ficha completa), **Con compromisos**
-  (todo chequeado y algún «No» aceptado) o **Pendiente**; con «N de M requisitos chequeados».
+### 11.6 Revisión, bandeja y estado
+- Bandeja **«Por revisar»** (`/contratistas/revisar`, `GET /contratistas/por-revisar`): lo de los temas de quien
+  revisa, de contratistas activos y requisitos que aplican, **sin lo que envió o subió**, lo más antiguo primero.
+  Vista previa segura: imágenes con `blob:` y PDF dibujado en canvas con `pdfjs-dist` (sin iframe ni object, sin
+  relajar la CSP; worker servido desde la propia app, sin WebAssembly ni XFA); Word y Excel se descargan.
+  **Aceptar** (`POST /contratistas/envios/{id}/aceptar`) o **Rechazar con motivo** (`…/rechazar`, máx. 500), y pasa
+  sola al siguiente. Solo se revisa lo que está por revisar, de un contratista activo y en un requisito que sigue aplicando (409 si
+  no).
+- Estado calculado, nunca guardado: **Completo** (todo lo aplicable chequeado y ficha completa: razón social, NIT,
+  representante legal, trabajadores asignados, alcance y nivel de riesgo), **Con compromisos** (todo chequeado y algún
+  «No» aceptado) o **Pendiente**; con «N de M requisitos chequeados» en la lista y la ficha.
 
-### 11.7 Pedir documentos (PR 2)
-Un clic: enlace `wa.me` (código de país configurable, `CONTRACTOR_PHONE_COUNTRY_CODE`, 502 por defecto) y `mailto:`,
-con un mensaje armado con los nombres cortos de lo que falta o fue rechazado.
+### 11.7 Pedir documentos
+Un clic en la ficha: enlace `wa.me` y `mailto:` con un mensaje armado (saludo al contacto, empresa y los **nombres
+cortos** de lo que no tiene respuesta o fue rechazado). La plataforma no envía nada: lo envía la gestora desde su
+WhatsApp o su correo. Teléfono: el primero si hay varios; a uno local de 8 dígitos se le antepone el código de país
+(`CONTRACTOR_PHONE_COUNTRY_CODE`, 502 por defecto); con «+» o «00» se respeta. Sin teléfono válido, sin correo o sin
+nada que pedir, el botón no aparece.
 
-### 11.8 Avisos y resumen (PR 2)
-Con el sistema de §5, solo conteos y enlaces (nunca nombres de contratistas ni textos): a cada revisor, «Tienes N
-documentos por revisar» (diario, descartado si llega a 0; nunca al admin); a los gestores, cuando se rechaza algo.
-Resumen por categoría (completos, con compromisos, pendientes) y por revisar por tema.
+### 11.8 Avisos y resumen
+Con el sistema de §5, **solo conteos y enlaces** (nunca nombres de contratistas ni de requisitos, ni textos):
+- **`contratistas_por_revisar`**: el job lo genera una vez por día de la planta para cada persona **asignada a algún
+  tema** (revisor o coordinador asignado; nunca el admin, ni un Aprobador por serlo) con N > 0 documentos de sus
+  temas (sin los propios); clave `contratistas_por_revisar:u{id}:{fecha}`. Antes de enviar se recalcula N: si llegó
+  a 0, se descarta; el correo dice «Tienes N documentos por revisar» con enlace a `/contratistas/revisar`.
+- **`contratista_rechazado`**: evento en la transacción del rechazo, a cada gestor activo menos quien rechazó, con
+  enlace a `/contratistas/{id}` (en `data` solo los ids). Se descarta si el requisito ya tiene un envío nuevo, el
+  contratista está inactivo o el destinatario ya no gestiona contratistas.
+- **Resumen** (`GET /contratistas/resumen`, en la lista): por categoría, completos, con compromisos y pendientes
+  (solo activos; uno en dos categorías cuenta en ambas), y documentos por revisar por tema.
 
 ### 11.9 Fuera de la etapa 1
 Compromisos como planes de acción, avisos de vencimiento (contrato y compromisos), enlace para que el contratista

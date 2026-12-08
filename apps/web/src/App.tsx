@@ -22,6 +22,7 @@ const ContractorsPage = lazy(() => import('./routes/ContractorsPage'))
 const ContractorDetailPage = lazy(() => import('./routes/ContractorDetailPage'))
 const ContractorReviewersPage = lazy(() => import('./routes/ContractorReviewersPage'))
 const ContractorImportPage = lazy(() => import('./routes/ContractorImportPage'))
+const ContractorReviewPage = lazy(() => import('./routes/ContractorReviewPage'))
 
 const lazyPage = (page: ReactNode) => <Suspense fallback={<Loader aria-label="Cargando" />}>{page}</Suspense>
 
@@ -55,6 +56,7 @@ export function App() {
           <Route path="contratistas" element={lazyPage(<ContractorsPage />)} />
           <Route path="contratistas/revisores" element={lazyPage(<ContractorReviewersPage />)} />
           <Route path="contratistas/importar" element={lazyPage(<ContractorImportPage />)} />
+          <Route path="contratistas/revisar" element={lazyPage(<ContractorReviewPage />)} />
           <Route path="contratistas/:id" element={lazyPage(<ContractorDetailPage />)} />
           <Route path="mi-cuenta" element={<MyAccountPage />} />
         </Route>

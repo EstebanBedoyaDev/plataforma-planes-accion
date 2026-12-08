@@ -35,7 +35,14 @@ export interface ContractorListItem {
   area_usuaria: string | null
   servicio: string | null
   activo: boolean
+  /** Calculado por la API (§11.6): nunca se guarda. */
+  estado: ContractorStatus
+  /** Requisitos aplicables aceptados. */
+  chequeados: number
+  aplicables: number
 }
+
+export type ContractorStatus = 'pendiente' | 'con_compromisos' | 'completo'
 
 export interface PersonRef {
   id: number
@@ -64,7 +71,13 @@ export interface Contractor extends ContractorListItem {
   subcontratistas: string | null
   alcance: ContractorScope | null
   riesgo: ContractorRisk | null
-  cuestionario: { codigo: string; version: string }
+  cuestionario: Questionnaire
+  /** Nombres cortos de lo que falta pedir al contratista (sin respuesta o rechazado). */
+  faltantes: string[]
+  /** Datos de la ficha que faltan para quedar «Completo». */
+  faltantes_ficha: string[]
+  /** Código de país para el enlace de WhatsApp. */
+  codigo_pais: string
   editable: boolean
   contratos_visibles: boolean
   /** Puede subir un contrato ahora (lo calcula la API). */
@@ -77,7 +90,19 @@ export interface Contractor extends ContractorListItem {
 export type ContractorInput = Partial<
   Omit<
     Contractor,
-    'id' | 'activo' | 'cuestionario' | 'editable' | 'contratos_visibles' | 'contrato_subible' | 'contratos'
+    | 'id'
+    | 'activo'
+    | 'estado'
+    | 'chequeados'
+    | 'aplicables'
+    | 'cuestionario'
+    | 'faltantes'
+    | 'faltantes_ficha'
+    | 'codigo_pais'
+    | 'editable'
+    | 'contratos_visibles'
+    | 'contrato_subible'
+    | 'contratos'
   >
 >
 
@@ -136,6 +161,144 @@ export function useUploadContract() {
 }
 
 export const contractFilePath = (contractId: number) => `/api/v1/contratistas/contratos/${contractId}/archivo`
+
+// ---------- cuestionario (§11.5–§11.8) ----------
+
+export type Answer = 'si' | 'no' | 'na'
+export type Review = 'por_revisar' | 'aceptado' | 'rechazado' | 'reemplazada'
+export type Applies = 'aplica' | 'no_aplica' | 'sin_determinar'
+
+export interface RequirementFile {
+  id: number
+  nombre: string
+  /** MIME detectado por contenido. */
+  tipo: string
+  tamano: number
+  /** PDF o imagen: la bandeja lo muestra; Word y Excel se descargan. */
+  previsualizable: boolean
+  subido_por: PersonRef
+  subido_en: string
+}
+
+export interface Submission {
+  id: number
+  respuesta: Answer
+  compromiso: string | null
+  /** Explicación del N/A u observación de un «Sí» sin archivo. */
+  nota: string | null
+  estado: Review
+  enviado_por: PersonRef
+  enviado_en: string
+  revisado_por: PersonRef | null
+  revisado_en: string | null
+  motivo: string | null
+  /** Vacía si quien consulta no puede ver los documentos del tema. */
+  archivos: RequirementFile[]
+}
+
+export interface Requirement {
+  clave: string
+  nombre: string
+  texto: string
+  tema: ContractorTopic
+  aplica: Applies
+  respuestas_permitidas: Answer[]
+  exige_archivo: boolean
+  envio: Submission | null
+  respondible: boolean
+  revisable: boolean
+  descargable: boolean
+}
+
+export interface QuestionnaireSection {
+  numero: number
+  titulo: string
+  requisitos: Requirement[]
+}
+
+export interface Questionnaire {
+  codigo: string
+  version: string
+  tope_compromiso: string
+  secciones: QuestionnaireSection[]
+}
+
+export const requirementFilePath = (fileId: number, preview = false) =>
+  `/api/v1/contratistas/archivos/${fileId}${preview ? '?vista=true' : ''}`
+
+export function useUploadRequirementFile() {
+  return useContractorMutation(({ id, clave, file }: { id: number; clave: string; file: File }) => {
+    const body = new FormData()
+    body.append('archivo', file)
+    return api<Contractor>(`/api/v1/contratistas/${id}/requisitos/${encodeURIComponent(clave)}/archivos`, {
+      method: 'POST',
+      body,
+    })
+  })
+}
+
+export function useAnswerRequirement() {
+  return useContractorMutation(
+    ({ id, clave, ...body }: { id: number; clave: string; respuesta: Answer; compromiso?: string; nota?: string }) =>
+      api<Contractor>(`/api/v1/contratistas/${id}/requisitos/${encodeURIComponent(clave)}/respuesta`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+  )
+}
+
+export interface InboxItem {
+  envio: Submission
+  contratista: PersonRef
+  requisito: { clave: string; nombre: string; texto: string; tema: ContractorTopic; seccion: number }
+}
+
+export function useReviewInbox(enabled = true) {
+  return useQuery({
+    queryKey: [...KEY, 'inbox'],
+    queryFn: () => api<InboxItem[]>('/api/v1/contratistas/por-revisar'),
+    enabled,
+  })
+}
+
+export function useReviewSubmission() {
+  return useContractorMutation(({ id, accept, motivo }: { id: number; accept: boolean; motivo?: string }) =>
+    api<Submission>(`/api/v1/contratistas/envios/${id}/${accept ? 'aceptar' : 'rechazar'}`, {
+      method: 'POST',
+      ...(accept ? {} : { body: JSON.stringify({ motivo }) }),
+    }),
+  )
+}
+
+export interface ContractorSummary {
+  categorias: { categoria: ContractorCategory; completos: number; con_compromisos: number; pendientes: number }[]
+  temas: { tema: ContractorTopic; por_revisar: number }[]
+}
+
+export function useContractorSummary(enabled = true) {
+  return useQuery({
+    queryKey: [...KEY, 'summary'],
+    queryFn: () => api<ContractorSummary>('/api/v1/contratistas/resumen'),
+    enabled,
+  })
+}
+
+/** Estado del requisito para el chip: el del último envío, o si aplica. */
+export type RequirementChip = 'sin_respuesta' | Review | 'no_aplica' | 'sin_determinar'
+
+export function requirementChip(r: Requirement): RequirementChip {
+  if (r.aplica === 'no_aplica') return 'no_aplica'
+  if (r.aplica === 'sin_determinar') return 'sin_determinar'
+  return r.envio?.estado ?? 'sin_respuesta'
+}
+
+/** Siguiente elemento de la bandeja tras decidir uno: el que ocupaba su lugar, o el anterior si era el último. */
+export function nextInboxId(ids: number[], decided: number): number | null {
+  const i = ids.indexOf(decided)
+  const rest = ids.filter((x) => x !== decided)
+  if (!rest.length) return null
+  return rest[Math.min(Math.max(i, 0), rest.length - 1)]
+}
 
 // ---------- revisores por tema ----------
 

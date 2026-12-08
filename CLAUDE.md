@@ -157,7 +157,13 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
   (`contractor_topic_reviewers`, `app/services/contractor_reviewers.py`); `app/services/contractors.py` (ficha y contrato
   PDF), importador `app/importers/excel_contractors.py` + `app/services/contractor_imports.py` (plantilla
   `plantilla_contratistas.xlsx`, `make template`), router `app/routers/contractors.py` (`/api/v1/contratistas`); web
-  `src/contractors.ts`, `routes/Contractor*Page.tsx` (carga diferida), `components/ContractorForm.tsx`. Independiente de
+  `src/contractors.ts`, `routes/Contractor*Page.tsx` (carga diferida), `components/ContractorForm.tsx`. Cuestionario
+  (§11.5–§11.8): plantilla en código con huella fija (`app/domain/contractor_questionnaire.py`), envíos y archivos
+  (`contractor_submissions`, `contractor_files`), `app/services/contractor_answers.py` (responder, subir, revisar,
+  bandeja, resumen), avisos `contratistas_por_revisar` (job) y `contratista_rechazado` (evento), config
+  `CONTRACTOR_PHONE_COUNTRY_CODE`; web `components/ContractorQuestionnaire.tsx` (`@mantine/dropzone` versión exacta),
+  `routes/ContractorReviewPage.tsx` (`/contratistas/revisar`), `components/PdfPreview.tsx` (`pdfjs-dist` versión
+  exacta, canvas, carga diferida) y `src/contractorMessages.ts` (wa.me y mailto:). Independiente de
   `EVIDENCIAS_HABILITADAS`. `sql/schema_mysql.sql` es solo
   referencia.
 - El rol `coordinador_planta` se muestra al usuario como **"Aprobador"** (`labels.ts` y mensajes de la API); el

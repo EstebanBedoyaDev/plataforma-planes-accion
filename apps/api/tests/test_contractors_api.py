@@ -123,7 +123,8 @@ def test_create_with_the_whole_ficha_and_audit(db, org, login_as):
     assert body["nombre"] == "Servicios Ficticios"
     assert body["categorias"] == ["maquinaria", "riego"]
     assert body["correo"] == "contacto@example.com"
-    assert body["cuestionario"] == {"codigo": "CUM-FOR-RSPO-01", "version": "4.0"}
+    cq = body["cuestionario"]
+    assert (cq["codigo"], cq["version"], cq["tope_compromiso"]) == ("CUM-FOR-RSPO-01", "4.0", "2027-12-31")
     assert body["activo"] and body["editable"]
     [log] = _audit(db, "contractor", "create")
     assert log.user_id == org["gestora"].id

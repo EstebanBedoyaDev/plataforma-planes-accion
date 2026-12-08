@@ -22,6 +22,7 @@ import { downloadFile } from '../api'
 import type { Me } from '../auth'
 import { ErrorAlert } from '../components/ConflictDetails'
 import { ContractorForm } from '../components/ContractorForm'
+import { ContractorQuestionnaire } from '../components/ContractorQuestionnaire'
 import { NoAccess } from '../components/NoAccess'
 import {
   type Contract,
@@ -204,7 +205,7 @@ function ContractsCard({ contractor }: { contractor: Contractor }) {
   )
 }
 
-/** Ficha del contratista (reglas-negocio §11). El cuestionario llega en la etapa siguiente. */
+/** Ficha del contratista con su contrato y el cuestionario (reglas-negocio §11). */
 export default function ContractorDetailPage() {
   const me = useOutletContext<Me>()
   const id = Number(useParams().id)
@@ -289,14 +290,13 @@ export default function ContractorDetailPage() {
             <Field label="Subcontratistas">
               {c.usa_subcontratistas == null ? null : c.usa_subcontratistas ? c.subcontratistas || 'Sí' : 'No'}
             </Field>
-            <Field label="Cuestionario">
-              {c.cuestionario.codigo} v{c.cuestionario.version}
-            </Field>
           </SimpleGrid>
         </Stack>
       </Card>
 
       {c.contratos_visibles && <ContractsCard contractor={c} />}
+
+      <ContractorQuestionnaire contractor={c} />
 
       <Modal opened={editing} onClose={() => setEditing(false)} title="Editar ficha" size="lg" fullScreen={mobile}>
         {editing && <ContractorForm contractor={c} onClose={() => setEditing(false)} />}

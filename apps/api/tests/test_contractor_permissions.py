@@ -108,3 +108,27 @@ def test_who_sets_contractor_marks(actor, target, allowed):
 )
 def test_who_can_be_a_topic_reviewer(candidate, allowed):
     assert p.can_be_topic_reviewer(candidate) is allowed
+
+
+# ---------- revisión y descarga de documentos (PR 2) ----------
+
+
+def test_who_reviews_a_submission_of_a_topic():
+    _check(lambda a: p.can_review_submission(a, Topic.SSO, actor_took_part=False), {"admin", "coord", "rev_sso"})
+    _check(lambda a: p.can_review_submission(a, Topic.LEGAL, actor_took_part=False), {"admin", "coord", "rev_legal"})
+
+
+def test_nobody_reviews_what_they_submitted_or_uploaded_not_even_an_approver():
+    for name, actor in ACTORS.items():
+        assert p.can_review_submission(actor, Topic.SSO, actor_took_part=True) is False, name
+
+
+def test_who_downloads_a_requirement_file():
+    _check(
+        lambda a: p.can_download_requirement_file(a, Topic.SSO),
+        {"admin", "coord", "gestora", "gerencia_gestora", "rev_sso"},
+    )
+    _check(
+        lambda a: p.can_download_requirement_file(a, Topic.LEGAL),
+        {"admin", "coord", "gestora", "gerencia_gestora", "rev_legal"},
+    )

@@ -32,6 +32,8 @@ export const POLL_MS = 60_000
 const SUMMARY_KINDS = new Set(['resumen_departamento', 'resumen_planta'])
 /** Avisos de un plan con varias acciones: cuántas, sin el texto de ninguna. */
 const PLAN_KINDS = new Set(['asignadas_plan', 'fechas_cambiadas'])
+/** Contratistas (§11.8): solo conteos y enlaces, sin nombres. */
+const CONTRACTOR_KINDS = new Set(['contratistas_por_revisar', 'contratista_rechazado'])
 
 export function useUnreadCount() {
   return useQuery({
@@ -87,6 +89,11 @@ export function notificationTitle(item: Pick<NotificationItem, 'tipo'>): string 
 /** Segunda línea: dónde y qué. Sin acceso, nada del plan ni de la acción. */
 export function notificationContext(item: NotificationItem): string {
   if (SUMMARY_KINDS.has(item.tipo)) return 'Ver indicadores'
+  if (item.tipo === 'contratistas_por_revisar') {
+    const n = item.cantidad ?? 0
+    return `${n} ${n === 1 ? 'documento' : 'documentos'} por revisar`
+  }
+  if (item.tipo === 'contratista_rechazado') return 'Hay que pedirlo de nuevo al contratista'
   if (!item.disponible) return UNAVAILABLE
   const where = [item.departamento, item.plan_titulo].filter(Boolean).join(' · ')
   if (PLAN_KINDS.has(item.tipo)) {
@@ -102,7 +109,7 @@ export function notificationContext(item: NotificationItem): string {
 
 /** Texto de la acción (solo si la API lo entrega: el usuario todavía la ve). */
 export function notificationText(item: NotificationItem): string | null {
-  if (SUMMARY_KINDS.has(item.tipo) || PLAN_KINDS.has(item.tipo)) return null
+  if (SUMMARY_KINDS.has(item.tipo) || PLAN_KINDS.has(item.tipo) || CONTRACTOR_KINDS.has(item.tipo)) return null
   return item.disponible ? item.texto_accion : UNAVAILABLE
 }
 

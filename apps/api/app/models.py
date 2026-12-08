@@ -30,6 +30,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from app.domain.condition import DEFAULT_WARN_DAYS, Status
+from app.domain.contractor_questionnaire import Answer, Review
 from app.domain.contractors import Category, RiskLevel, Scope, Topic
 from app.domain.departments import DepartmentKind
 
@@ -540,3 +541,46 @@ class ContractorImportBatch(Base):
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime)  # UTC
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime)  # UTC
+
+
+class ContractorSubmission(Base):
+    """Un envío del cuestionario (reglas-negocio §11.5): una respuesta a un requisito. Nada se borra: el estado del
+    requisito es el de su último envío; uno nuevo deja el anterior por revisar como `reemplazada`. `note` es la
+    explicación de un N/A o la observación de un «Sí» (obligatoria sin archivo)."""
+
+    __tablename__ = "contractor_submissions"
+    __table_args__ = (Index("ix_contractor_submissions_req", "contractor_id", "requirement_key"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    contractor_id: Mapped[int] = mapped_column(ForeignKey("contractors.id"))
+    requirement_key: Mapped[str] = mapped_column(String(60))
+    answer: Mapped[str] = mapped_column(Enum(*[a.value for a in Answer], name="contractor_answer"))
+    commitment_date: Mapped[date | None] = mapped_column(Date)  # solo con «No»
+    note: Mapped[str | None] = mapped_column(String(500))
+    status: Mapped[str] = mapped_column(
+        Enum(*[r.value for r in Review], name="contractor_submission_status"), index=True
+    )
+    submitted_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    submitted_at: Mapped[datetime] = mapped_column(DateTime)  # UTC
+    reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime)  # UTC
+    review_comment: Mapped[str | None] = mapped_column(String(500))  # motivo del rechazo
+    contractor: Mapped[Contractor] = relationship()
+    files: Mapped[list[ContractorFile]] = relationship(order_by="ContractorFile.id", viewonly=True)
+    submitter: Mapped[User] = relationship(foreign_keys=[submitted_by])
+    reviewer: Mapped[User | None] = relationship(foreign_keys=[reviewed_by])
+
+
+class ContractorFile(Base):
+    """Archivo de un envío «Sí». Como una evidencia (§2.4): UUID en disco, tipo por contenido, nunca el nombre en
+    audit_log ni en logs."""
+
+    __tablename__ = "contractor_files"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    submission_id: Mapped[int] = mapped_column(ForeignKey("contractor_submissions.id"), index=True)
+    file_name: Mapped[str] = mapped_column(String(255))
+    storage_key: Mapped[str] = mapped_column(String(36), unique=True)
+    mime_type: Mapped[str] = mapped_column(String(120))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))
+    uploaded_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime)  # UTC

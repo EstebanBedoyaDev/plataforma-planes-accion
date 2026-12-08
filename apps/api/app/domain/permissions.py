@@ -282,6 +282,17 @@ def can_review_any_topic(a: Actor) -> bool:
     return any(can_review_topic(a, t) for t in Topic)
 
 
+def can_review_submission(a: Actor, topic: Topic, *, actor_took_part: bool) -> bool:
+    """Aceptar o rechazar un envío del cuestionario: quien revisa su tema, y nunca quien lo envió o subió alguno de
+    sus archivos (tampoco un aprobador)."""
+    return not actor_took_part and can_review_topic(a, topic)
+
+
+def can_download_requirement_file(a: Actor, topic: Topic) -> bool:
+    """Ver o descargar un documento del cuestionario: quien lo gestiona (aprobadores y gestores) o lo revisa."""
+    return can_edit_contractors(a) or can_review_topic(a, topic)
+
+
 def can_view_contracts(a: Actor) -> bool:
     """El contrato de un contratista: aprobadores, gestores y revisores del tema Legal."""
     return can_edit_contractors(a) or can_review_topic(a, Topic.LEGAL)
