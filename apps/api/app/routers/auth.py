@@ -54,6 +54,7 @@ class PermisosOut(BaseModel):
     temas_revision: list[str]  # temas que puede aceptar o rechazar (todos para un aprobador)
     ver_contratos: bool
     gestionar_revisores: bool  # pantalla «Revisores por tema»
+    ver_estado_correos: bool  # alerta «Los correos no están saliendo» (admin y Aprobadores, 2026-12-08)
 
     @classmethod
     def of(cls, user: User, db: Session) -> "PermisosOut":
@@ -74,6 +75,7 @@ class PermisosOut(BaseModel):
             temas_revision=[t.value for t in Topic if p.can_review_topic(a, t)],
             ver_contratos=p.can_view_contracts(a),
             gestionar_revisores=p.can_manage_topic_reviewers(a),
+            ver_estado_correos=p.can_view_mail_health(a),
         )
 
 

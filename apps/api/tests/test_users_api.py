@@ -169,6 +169,7 @@ PERMISOS = {
         "temas_revision": ["legal", "laboral", "sso", "ambiental", "trazabilidad"],
         "ver_contratos": True,
         "gestionar_revisores": True,
+        "ver_estado_correos": True,
     },
     "coord": {
         "ver_planes": True,
@@ -184,6 +185,7 @@ PERMISOS = {
         "temas_revision": ["legal", "laboral", "sso", "ambiental", "trazabilidad"],
         "ver_contratos": True,
         "gestionar_revisores": True,
+        "ver_estado_correos": True,
     },
     "gerencia": {
         "ver_planes": True,
@@ -199,6 +201,7 @@ PERMISOS = {
         "temas_revision": [],
         "ver_contratos": False,
         "gestionar_revisores": False,
+        "ver_estado_correos": False,
     },
     "resp": {
         "ver_planes": True,
@@ -214,6 +217,7 @@ PERMISOS = {
         "temas_revision": [],
         "ver_contratos": False,
         "gestionar_revisores": False,
+        "ver_estado_correos": False,
     },
 }
 

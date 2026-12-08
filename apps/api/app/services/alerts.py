@@ -685,6 +685,7 @@ def _record_sending(db: Session, run_row: AlertRun | None, result: RunResult, *,
             db.add(run_row)
         run_row.finished_at = clock()
         run_row.sent, run_row.failed, run_row.discarded = result.sent, result.failed, result.discarded
+        run_row.stopped_code = result.stopped_code
         db.flush()
         audit.record(db, entity="alert_run", entity_id=run_row.id, event="run", user_id=None, diff=result.counts())
         db.commit()

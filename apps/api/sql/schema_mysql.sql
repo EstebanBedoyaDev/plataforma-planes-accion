@@ -10,6 +10,7 @@ CREATE TABLE alert_runs (
 	sent INTEGER NOT NULL, 
 	failed INTEGER NOT NULL, 
 	discarded INTEGER NOT NULL, 
+	stopped_code VARCHAR(20), 
 	CONSTRAINT pk_alert_runs PRIMARY KEY (id), 
 	CONSTRAINT uq_alert_runs_generated_for UNIQUE (generated_for)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

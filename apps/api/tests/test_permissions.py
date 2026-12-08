@@ -374,6 +374,8 @@ BOOL_CHECKS = {
     "can_be_topic_reviewer": p.can_be_topic_reviewer,
     "can_review_submission": lambda a: p.can_review_submission(a, Topic.SSO, actor_took_part=False),
     "can_download_requirement_file": lambda a: p.can_download_requirement_file(a, Topic.SSO),
+    # Alerta de correos (2026-12-08)
+    "can_view_mail_health": p.can_view_mail_health,
 }
 STRONG_ACTORS = {
     "admin": Actor(GlobalRole.ADMIN, {SSO: DeptRole.JEFE}),

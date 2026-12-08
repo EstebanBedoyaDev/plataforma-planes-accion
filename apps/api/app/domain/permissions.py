@@ -258,6 +258,11 @@ def can_withdraw_evidence(
 # ---------- Contratistas (reglas-negocio §11, fase 10) ----------
 
 
+def can_view_mail_health(a: Actor) -> bool:
+    """Alerta «Los correos no están saliendo» (decisión del cliente, 2026-12-08): el admin y los Aprobadores."""
+    return is_approver(a)
+
+
 def can_view_contractors(a: Actor) -> bool:
     """Menú «Contratistas»: aprobadores, gestores y revisores de contratistas. Gerencia no, salvo con una marca
     (decisión del cliente, 2026-12-07)."""

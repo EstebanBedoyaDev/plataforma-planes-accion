@@ -16,7 +16,7 @@ total, una sola tarjeta, cuenta regresiva mínima, filtros por tablero y barras 
 completar» en Áreas (§4.1), 2026-12-05; v0.16: el administrador actúa como Aprobador (§2.1) y buscar y filtrar acciones
 en el detalle del plan (§10), 2026-12-05; v0.17: evolución diaria del cumplimiento — fotos diarias por acción,
 reconstrucción desde `audit_log` y gráfico en los tableros (§4.2, §5.4, §5.6), 2026-12-05; v0.18: módulo de
-contratistas, etapa 1 — registro, contratos, revisores por tema y cuestionario RSPO (§11), 2026-12-05 y 2026-12-07; v0.19: avisos de temas sin revisor a los coordinadores (§11.8), 2026-12-08). El proyecto se organiza
+contratistas, etapa 1 — registro, contratos, revisores por tema y cuestionario RSPO (§11), 2026-12-05 y 2026-12-07; v0.19: avisos de temas sin revisor a los coordinadores (§11.8), 2026-12-08; v0.20: alerta en la app cuando los correos no salen (§5.4), 2026-12-08). El proyecto se organiza
 en **9 fases** (fase 9 = exportar, despliegue, datos reales y piloto) (fase N = antiguo sprint N−1; las referencias "S1"… de este documento son históricas). Los puntos marcados ❓ siguen abiertos; los marcados
 **PENDIENTE** los debe decidir el cliente: no se implementa una solución propia (como mucho, la propuesta por
 defecto o el valor provisional que se indique). La numeración de secciones se conserva porque el código cita `§8`.
@@ -587,6 +587,18 @@ El job vuelve a comprobar cada aviso; si ya no aplica se marca `descartado` (no 
 - Opciones solo de desarrollo (se niegan con `ENV=production`): `--fecha AAAA-MM-DD` (día simulado) e
   `--ignorar-hora`. `--simular` muestra los conteos sin escribir ni enviar.
 - Al terminar, una línea: creados, enviados, fallidos, descartados y pendientes.
+- **Alerta de correos detenidos** (decisión del cliente, 2026-12-08, tras el fallo del 30/11 que pasó cinco días
+  sin que nadie lo notara): el **admin y los Aprobadores** (`permissions.can_view_mail_health`) ven arriba de cada
+  pantalla «Los correos no están saliendo desde dd/mm/aaaa hh:mm: N pendientes» si hay avisos con el correo
+  `pendiente` creados hace **más de 2 horas** o si la **última ejecución que intentó enviar** (`alert_runs` con
+  `finished_at`: envió, falló, descartó o se detuvo) terminó con el envío detenido (`alert_runs.stopped_code`:
+  autenticación, cuota o remitente) o **sin enviar ninguno y con alguno fallido** (un 4xx en cada correo los lleva a
+  `fallido` en unos 45 min, antes de las 2 h). «Desde»
+  es el pendiente más antiguo, en hora de la planta; N, los pendientes. Se calcula al leer
+  (`GET /api/v1/estado-correos`, `app/domain/mail_health.py`) con lo que ya guardan `notifications` y `alert_runs`:
+  solo una fecha y un conteo, sin datos personales. También salta si el cron no corre o si se alcanza el tope diario
+  (en ambos casos los correos de verdad no están saliendo). La web consulta cada 5 min con la pestaña visible. En
+  desarrollo, sin `make alerts`, cualquier aviso de más de 2 h deja la alerta a la vista: es lo esperado.
 
 ### 5.5 Campana
 - `GET /api/v1/notificaciones` (los últimos N, más recientes primero, con el contador de no leídos),
