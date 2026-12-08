@@ -10,7 +10,7 @@ const MENUS: [Role, string, string[]][] = [
   [
     'aprobador',
     'Aprobador',
-    ['Inicio', 'Gestión de actividades', ...BOTH, 'Calendario', 'Importar', 'Usuarios', 'Mi cuenta'],
+    ['Inicio', 'Gestión de actividades', ...BOTH, 'Calendario', 'Importar', 'Contratistas', 'Usuarios', 'Mi cuenta'],
   ],
   ['gerencia', 'Gerencia', ['Inicio', 'Gestión de actividades', ...BOTH, 'Calendario', 'Mi cuenta']],
   ['jefe', 'Jefe de departamento', RH_READER],
@@ -21,8 +21,20 @@ const MENUS: [Role, string, string[]][] = [
   [
     'admin',
     'Administrador',
-    ['Inicio', 'Gestión de actividades', ...BOTH, 'Calendario', 'Importar', 'Departamentos', 'Usuarios', 'Mi cuenta'],
+    [
+      'Inicio',
+      'Gestión de actividades',
+      ...BOTH,
+      'Calendario',
+      'Importar',
+      'Contratistas',
+      'Departamentos',
+      'Usuarios',
+      'Mi cuenta',
+    ],
   ],
+  // Contratistas (fase 10): solo con la marca, sin planes
+  ['gestora', 'Gestora de contratistas', ['Inicio', 'Contratistas', 'Mi cuenta']],
 ]
 
 for (const [role, label, items] of MENUS) {

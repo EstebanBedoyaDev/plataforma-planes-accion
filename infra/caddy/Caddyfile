@@ -35,7 +35,7 @@
 	# BODY_MAX_SIZE. Resto de la API: 1 MiB (app/main.py MAX_BODY). Unidades MiB, como la API (en Caddy "MB" es decimal).
 	@uploads {
 		method POST
-		path_regexp ^/api/v1/(actions/[0-9]+/evidencias/?|imports/.*)$
+		path_regexp ^/api/v1/(actions/[0-9]+/evidencias/?|imports/.*|contratistas/[0-9]+/contratos/?|contratistas/importar/.*)$
 	}
 	handle @uploads {
 		request_body {

@@ -254,3 +254,43 @@ export const NOTIFICATION_KIND_LABEL: Record<string, string> = {
   resumen_departamento: 'Resumen semanal del departamento',
   resumen_planta: 'Resumen semanal de la planta',
 }
+
+/** Contratistas (reglas-negocio §11). */
+export const CONTRACTOR_CATEGORY_LABEL: Record<string, string> = {
+  transporte_fruta: 'Transporte de Fruta',
+  transporte_aceite: 'Transporte de Aceite',
+  transporte_personal: 'Transporte de Personal',
+  maquinaria: 'Maquinaria',
+  comedores: 'Comedores',
+  seguridad: 'Seguridad',
+  riego: 'Riego',
+}
+
+export const CONTRACTOR_TOPIC_LABEL: Record<string, string> = {
+  legal: 'Legal',
+  laboral: 'Laboral',
+  sso: 'SSO',
+  ambiental: 'Ambiental',
+  trazabilidad: 'Trazabilidad',
+}
+
+/** Secciones del cuestionario que revisa cada tema. */
+export const CONTRACTOR_TOPIC_SECTIONS: Record<string, string> = {
+  legal: 'Secciones 1 y 6: documentos legales y declaración firmada',
+  laboral: 'Sección 2: políticas laborales',
+  sso: 'Sección 3: seguridad y salud ocupacional',
+  ambiental: 'Sección 4: ambiente',
+  trazabilidad: 'Sección 5: trazabilidad (solo cadena de suministro o cultivo/extractora)',
+}
+
+export const CONTRACTOR_SCOPE_LABEL: Record<string, string> = {
+  cultivo_extractora: 'Cultivo o extractora',
+  cadena_suministro: 'Cadena de suministro',
+  servicio_general: 'Servicio general',
+}
+
+export const CONTRACTOR_RISK_LABEL: Record<string, string> = {
+  medio: 'Medio',
+  alto: 'Alto',
+  critico: 'Crítico',
+}

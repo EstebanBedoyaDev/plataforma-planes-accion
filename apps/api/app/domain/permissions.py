@@ -17,6 +17,9 @@
   Descargan (y ven el nombre del archivo) los aprobadores, gerencia, el responsable actual, quien la subió y el
   jefe del departamento, siempre que vean el departamento. Los demás que ven el plan solo ven cuántas
   hay, su fecha y su estado. Retira una evidencia pendiente quien la subió, antes de enviarla a revisión.
+- Contratistas (§11, fase 10): los ven los aprobadores, los gestores y los revisores de contratistas (marcas del
+  usuario, no roles globales); los gestores y los aprobadores editan fichas, importan, suben contratos y responden;
+  cada revisor revisa solo sus temas y los aprobadores, todos. Gerencia no los ve sin una marca.
 Un actor inactivo no tiene ningún permiso.
 """
 
@@ -27,6 +30,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 
 from .condition import Status
+from .contractors import Topic
 from .plans import PlanStatus
 
 
@@ -48,6 +52,10 @@ class Actor:
     global_role: GlobalRole
     memberships: Mapping[int, DeptRole] = field(default_factory=dict)  # department_id -> rol
     active: bool = True
+    # Módulo de contratistas (§11): marcas del usuario y temas que tiene asignados como revisor.
+    contractor_manager: bool = False
+    contractor_reviewer: bool = False
+    reviewer_topics: frozenset[Topic] = frozenset()
 
 
 # Roles que el coordinador de planta puede asignar; los globales solo los asigna el admin.
@@ -245,3 +253,56 @@ def can_withdraw_evidence(
         and review_status == "pendiente"
         and _evidence_window(action_status, plan_status)
     )
+
+
+# ---------- Contratistas (reglas-negocio §11, fase 10) ----------
+
+
+def can_view_contractors(a: Actor) -> bool:
+    """Menú «Contratistas»: aprobadores, gestores y revisores de contratistas. Gerencia no, salvo con una marca
+    (decisión del cliente, 2026-12-07)."""
+    return a.active and (is_approver(a) or a.contractor_manager or a.contractor_reviewer)
+
+
+def can_edit_contractors(a: Actor) -> bool:
+    """Alta, ficha, activar/desactivar, importar, contratos, responder y subir documentos: aprobadores y gestores."""
+    return a.active and (is_approver(a) or a.contractor_manager)
+
+
+def can_review_topic(a: Actor, topic: Topic) -> bool:
+    """Aceptar o rechazar lo de un tema: un aprobador (cualquier tema, respaldo si falta un revisor) o un revisor
+    asignado a ese tema. Que no revise lo que subió él mismo lo decide quien conoce el envío."""
+    if not a.active:
+        return False
+    return is_approver(a) or (a.contractor_reviewer and topic in a.reviewer_topics)
+
+
+def can_review_any_topic(a: Actor) -> bool:
+    """Bandeja «Por revisar»."""
+    return any(can_review_topic(a, t) for t in Topic)
+
+
+def can_view_contracts(a: Actor) -> bool:
+    """El contrato de un contratista: aprobadores, gestores y revisores del tema Legal."""
+    return can_edit_contractors(a) or can_review_topic(a, Topic.LEGAL)
+
+
+def can_manage_topic_reviewers(a: Actor) -> bool:
+    """Pantalla «Revisores por tema»: los aprobadores."""
+    return is_approver(a)
+
+
+def can_set_contractor_flags(a: Actor, target: Actor) -> bool:
+    """Dar o quitar las marcas de gestor y revisor de contratistas (en Usuarios): quien gestiona a esa persona (el
+    admin a cualquiera, el Aprobador solo a usuarios sin rol global). Nunca a un aprobador: ya puede todo."""
+    if target.global_role in (GlobalRole.ADMIN, GlobalRole.COORDINADOR_PLANTA):
+        return False
+    return can_manage_user(a, target)
+
+
+def can_be_topic_reviewer(candidate: Actor) -> bool:
+    """Elegible en «Revisores por tema»: activo con la marca de revisor, o coordinador de planta. El admin nunca (no
+    recibe avisos)."""
+    if not candidate.active or candidate.global_role == GlobalRole.ADMIN:
+        return False
+    return candidate.contractor_reviewer or is_plant_coordinator(candidate)

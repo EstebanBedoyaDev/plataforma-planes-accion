@@ -1,4 +1,4 @@
-import { ActionIcon, Button, Group, Select, Stack, Text, TextInput } from '@mantine/core'
+import { ActionIcon, Button, Checkbox, Group, Select, Stack, Text, TextInput } from '@mantine/core'
 import { type FormEvent, useState } from 'react'
 
 import type { DeptRole, GlobalRole, Permisos } from '../auth'
@@ -10,6 +10,7 @@ import {
   type Membership,
   type User,
   useCreateUser,
+  useSetContractorFlags,
   useSetMemberships,
   useUpdateUser,
 } from '../users'
@@ -45,11 +46,14 @@ export function UserForm({ user, permisos, onClose }: Props) {
   const create = useCreateUser()
   const update = useUpdateUser()
   const setMemberships = useSetMemberships()
+  const setFlags = useSetContractorFlags()
   const [created, setCreated] = useState<{ invitation: Invitation; nombre: string } | null>(null)
 
   const [nombre, setNombre] = useState(user?.nombre ?? '')
   const [email, setEmail] = useState(user?.email ?? '')
   const [rolGlobal, setRolGlobal] = useState<GlobalRole>(user?.rol_global ?? 'usuario')
+  const [gestor, setGestor] = useState(user?.gestor_contratistas ?? false)
+  const [revisor, setRevisor] = useState(user?.revisor_contratistas ?? false)
   const [rows, setRows] = useState<Row[]>(
     user ? user.departamentos.map((d) => ({ departamento_id: d.id, rol: d.rol })) : [],
   )
@@ -66,7 +70,8 @@ export function UserForm({ user, permisos, onClose }: Props) {
   }
 
   const errors = { ...fieldErrors(update.error), ...fieldErrors(setMemberships.error), ...fieldErrors(create.error) }
-  const pending = create.isPending || update.isPending || setMemberships.isPending
+  const pending = create.isPending || update.isPending || setMemberships.isPending || setFlags.isPending
+  const flagsChanged = !!user && (gestor !== user.gestor_contratistas || revisor !== user.revisor_contratistas)
 
   // Roles globales: solo si quien edita puede asignar alguno; el actual se conserva como opción.
   const globalOptions = Array.from(new Set<GlobalRole>([...permisos.roles_globales_asignables, rolGlobal])).map(
@@ -106,6 +111,7 @@ export function UserForm({ user, permisos, onClose }: Props) {
     create.reset()
     update.reset()
     setMemberships.reset()
+    setFlags.reset()
     if (!user) {
       create.mutate(
         { nombre, email, rol_global: rolGlobal, departamentos: memberships },
@@ -129,6 +135,9 @@ export function UserForm({ user, permisos, onClose }: Props) {
       if (!sameMemberships(before, memberships)) {
         await setMemberships.mutateAsync({ id: user.id, departamentos: memberships })
       }
+      if (flagsChanged) {
+        await setFlags.mutateAsync({ id: user.id, gestor_contratistas: gestor, revisor_contratistas: revisor })
+      }
       onClose()
     } catch {
       // el error queda en la mutación correspondiente y se muestra abajo
@@ -145,6 +154,7 @@ export function UserForm({ user, permisos, onClose }: Props) {
           </Text>
         )}
         <ErrorAlert error={setMemberships.error} title="No se pudieron guardar los departamentos" />
+        <ErrorAlert error={setFlags.error} title="No se pudieron guardar los permisos de contratistas" />
 
         <TextInput
           label="Nombre completo"
@@ -233,6 +243,31 @@ export function UserForm({ user, permisos, onClose }: Props) {
             </Button>
           </Group>
         </Stack>
+
+        {user?.permisos_contratistas_editables && (
+          <Stack gap={6}>
+            <Text size="sm" fw={500}>
+              Contratistas
+            </Text>
+            <Checkbox
+              label="Gestor de contratistas"
+              description="Ve los contratistas, edita fichas y sube contratos y documentos"
+              checked={gestor}
+              onChange={(e) => setGestor(e.currentTarget.checked)}
+            />
+            <Checkbox
+              label="Revisor de contratistas"
+              description="Revisa los temas que se le asignen en «Revisores por tema»; quitarlo lo saca de sus temas"
+              checked={revisor}
+              onChange={(e) => setRevisor(e.currentTarget.checked)}
+            />
+            {flagsChanged && (
+              <Text size="xs" c="dimmed">
+                Al guardar se cerrarán las sesiones abiertas de esta persona.
+              </Text>
+            )}
+          </Stack>
+        )}
 
         <Group justify="flex-end" mt="xs">
           <Button variant="default" onClick={onClose}>

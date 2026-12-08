@@ -77,6 +77,8 @@ CREATE TABLE users (
 	full_name VARCHAR(160) NOT NULL, 
 	global_role ENUM('admin','coordinador_planta','gerencia','usuario') NOT NULL, 
 	active BOOL NOT NULL, 
+	contractor_manager BOOL NOT NULL DEFAULT '0', 
+	contractor_reviewer BOOL NOT NULL DEFAULT '0', 
 	created_at DATETIME NOT NULL DEFAULT (now()), 
 	updated_at DATETIME NOT NULL DEFAULT (now()), 
 	CONSTRAINT pk_users PRIMARY KEY (id), 
@@ -121,6 +123,61 @@ CREATE TABLE clauses (
 	CONSTRAINT pk_clauses PRIMARY KEY (id), 
 	CONSTRAINT uq_clauses_standard_id_code UNIQUE (standard_id, code), 
 	CONSTRAINT fk_clauses_standard_id_standards FOREIGN KEY(standard_id) REFERENCES standards (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+
+CREATE TABLE contractor_import_batches (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	file_name VARCHAR(255) NOT NULL, 
+	sha256 VARCHAR(64) NOT NULL, 
+	status ENUM('preview','confirmado','descartado') NOT NULL, 
+	report JSON NOT NULL, 
+	created_by INTEGER, 
+	created_at DATETIME NOT NULL, 
+	resolved_at DATETIME, 
+	CONSTRAINT pk_contractor_import_batches PRIMARY KEY (id), 
+	CONSTRAINT fk_contractor_import_batches_created_by_users FOREIGN KEY(created_by) REFERENCES users (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE INDEX ix_contractor_import_batches_sha256 ON contractor_import_batches (sha256);
+
+CREATE TABLE contractor_topic_reviewers (
+	topic ENUM('legal','laboral','sso','ambiental','trazabilidad') NOT NULL, 
+	user_id INTEGER NOT NULL, 
+	CONSTRAINT pk_contractor_topic_reviewers PRIMARY KEY (topic, user_id), 
+	CONSTRAINT fk_contractor_topic_reviewers_user_id_users FOREIGN KEY(user_id) REFERENCES users (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE INDEX ix_contractor_topic_reviewers_user_id ON contractor_topic_reviewers (user_id);
+
+CREATE TABLE contractors (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	name VARCHAR(160) NOT NULL, 
+	name_key VARCHAR(160) NOT NULL, 
+	contact_name VARCHAR(160), 
+	phone VARCHAR(60), 
+	email VARCHAR(190), 
+	farm VARCHAR(100), 
+	user_area VARCHAR(100), 
+	service VARCHAR(160), 
+	legal_name VARCHAR(200), 
+	tax_id VARCHAR(30), 
+	legal_representative VARCHAR(160), 
+	workers_assigned INTEGER, 
+	workers_total INTEGER, 
+	uses_subcontractors BOOL, 
+	subcontractors VARCHAR(500), 
+	activity_scope ENUM('cultivo_extractora','cadena_suministro','servicio_general'), 
+	risk_level ENUM('medio','alto','critico'), 
+	active BOOL NOT NULL, 
+	template_code VARCHAR(30) NOT NULL, 
+	template_version VARCHAR(10) NOT NULL, 
+	created_by INTEGER, 
+	created_at DATETIME NOT NULL DEFAULT (now()), 
+	updated_at DATETIME NOT NULL DEFAULT (now()), 
+	CONSTRAINT pk_contractors PRIMARY KEY (id), 
+	CONSTRAINT uq_contractors_name_key UNIQUE (name_key), 
+	CONSTRAINT fk_contractors_created_by_users FOREIGN KEY(created_by) REFERENCES users (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 
@@ -174,6 +231,35 @@ CREATE TABLE user_sessions (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE INDEX ix_user_sessions_user_id ON user_sessions (user_id);
+
+CREATE TABLE contractor_categories (
+	contractor_id INTEGER NOT NULL, 
+	category ENUM('transporte_fruta','transporte_aceite','transporte_personal','maquinaria','comedores','seguridad','riego') NOT NULL, 
+	CONSTRAINT pk_contractor_categories PRIMARY KEY (contractor_id, category), 
+	CONSTRAINT fk_contractor_categories_contractor_id_contractors FOREIGN KEY(contractor_id) REFERENCES contractors (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+
+CREATE TABLE contractor_contracts (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	contractor_id INTEGER NOT NULL, 
+	number VARCHAR(60) NOT NULL, 
+	start_date DATE NOT NULL, 
+	end_date DATE NOT NULL, 
+	file_name VARCHAR(255) NOT NULL, 
+	storage_key VARCHAR(36) NOT NULL, 
+	mime_type VARCHAR(120) NOT NULL, 
+	size_bytes INTEGER NOT NULL, 
+	sha256 VARCHAR(64) NOT NULL, 
+	uploaded_by INTEGER NOT NULL, 
+	uploaded_at DATETIME NOT NULL, 
+	CONSTRAINT pk_contractor_contracts PRIMARY KEY (id), 
+	CONSTRAINT fk_contractor_contracts_contractor_id_contractors FOREIGN KEY(contractor_id) REFERENCES contractors (id), 
+	CONSTRAINT uq_contractor_contracts_storage_key UNIQUE (storage_key), 
+	CONSTRAINT fk_contractor_contracts_uploaded_by_users FOREIGN KEY(uploaded_by) REFERENCES users (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE INDEX ix_contractor_contracts_contractor_id ON contractor_contracts (contractor_id);
 
 CREATE TABLE plans (
 	id INTEGER NOT NULL AUTO_INCREMENT, 

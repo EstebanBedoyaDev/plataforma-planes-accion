@@ -10,6 +10,10 @@ export const USERS = {
   responsableCal: { email: 'responsable1.cal@example.com', nombre: 'Responsable 1 CAL (prueba)' },
   consulta: { email: 'consulta.rh@example.com', nombre: 'Consulta RH (prueba)' },
   admin: { email: 'admin@example.com', nombre: 'Administración (prueba)' },
+  // Contratistas (fase 10): marcas de Usuarios y temas de «Revisores por tema»
+  gestora: { email: 'gestora.contratistas@example.com', nombre: 'Gestora de contratistas (prueba)' },
+  revisorLegal: { email: 'revisor.legal@example.com', nombre: 'Revisión Legal (prueba)' },
+  revisorSso: { email: 'revisor.sso@example.com', nombre: 'Revisión SSO y Laboral (prueba)' },
 } as const
 
 export type Role = keyof typeof USERS
@@ -21,3 +25,6 @@ export const PLANS = {
   cal: 'Plan de acción CAL (prueba)',
   inf: 'Plan de infraestructura de fincas (prueba)',
 } as const
+
+/** Contratista ficticio del seed con contacto completo. */
+export const CONTRACTOR = 'Transportes Ficticios Norte (prueba)'

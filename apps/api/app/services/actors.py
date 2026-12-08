@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 
+from app.domain.contractors import Topic
 from app.domain.permissions import Actor, DeptRole, GlobalRole
 from app.models import User
 
@@ -20,4 +21,7 @@ def actor_of(
         global_role=GlobalRole(global_role if global_role is not None else user.global_role),
         memberships={dept_id: DeptRole(role) for dept_id, role in memberships.items()},
         active=user.active if active is None else active,
+        contractor_manager=bool(user.contractor_manager),
+        contractor_reviewer=bool(user.contractor_reviewer),
+        reviewer_topics=frozenset(Topic(t.topic) for t in user.reviewer_topics),
     )

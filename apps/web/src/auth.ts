@@ -4,6 +4,7 @@ import { api, ApiError } from './api'
 
 export type GlobalRole = 'admin' | 'coordinador_planta' | 'gerencia' | 'usuario'
 export type DeptRole = 'jefe' | 'responsable' | 'consulta'
+export type ContractorTopic = 'legal' | 'laboral' | 'sso' | 'ambiental' | 'trazabilidad'
 
 export interface DepartmentRole {
   id: number
@@ -23,6 +24,13 @@ export interface Permisos {
   /** Tableros que la API ofrece (ve algún departamento activo de ese tipo). */
   ver_tablero_areas: boolean
   ver_tablero_infraestructura: boolean
+  /** Contratistas (reglas-negocio §11). */
+  ver_contratistas: boolean
+  gestionar_contratistas: boolean
+  /** Temas que puede aceptar o rechazar (todos para un aprobador). */
+  temas_revision: ContractorTopic[]
+  ver_contratos: boolean
+  gestionar_revisores: boolean
 }
 
 /** Funciones encendidas en este despliegue: la UI solo oculta lo apagado. */

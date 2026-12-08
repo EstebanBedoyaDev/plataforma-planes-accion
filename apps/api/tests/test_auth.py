@@ -87,6 +87,11 @@ def test_login_ok_sets_httponly_cookie_and_me_works(db, user):
             "roles_departamento_asignables": [],
             "ver_tablero_areas": True,
             "ver_tablero_infraestructura": False,
+            "ver_contratistas": False,
+            "gestionar_contratistas": False,
+            "temas_revision": [],
+            "ver_contratos": False,
+            "gestionar_revisores": False,
         },
         "funciones": {"evidencias": False},
     }

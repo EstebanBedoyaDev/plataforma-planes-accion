@@ -12,7 +12,7 @@ from app import storage
 from app.cli import seed
 from app.config import get_settings
 from app.domain.condition import DEFAULT_WARN_DAYS, ActionDates, Condition, Status, compute_condition
-from app.models import Action, AuditLog, Department, Evidence, Notification, Plan, User, UserDepartment
+from app.models import Action, AuditLog, Contractor, Department, Evidence, Notification, Plan, User, UserDepartment
 from app.security import verify_password
 
 AS_OF = date(2026, 10, 11)
@@ -154,6 +154,20 @@ def test_active_consulta_user_for_e2e(seeded):
         user = db.scalar(select(User).where(User.email == seed.CONSULTA[0]))
         assert user is not None and user.active and verify_password(PASSWORD, user.password_hash)
         assert [(m.department.code, m.role) for m in user.memberships] == [("RH", "consulta")]
+
+
+def test_contractor_users_and_contractors(seeded):
+    """Fase 10: gestora y revisores por tema (marcas puestas por el Aprobador) y contratistas ficticios."""
+    _, factory = seeded
+    with factory() as db:
+        gestora = db.scalar(select(User).where(User.email == "gestora.contratistas@example.com"))
+        assert gestora.contractor_manager and not gestora.contractor_reviewer
+        sso = db.scalar(select(User).where(User.email == "revisor.sso@example.com"))
+        assert sso.contractor_reviewer and sorted(t.topic for t in sso.reviewer_topics) == ["laboral", "sso"]
+        rows = db.scalars(select(Contractor)).all()
+        assert len(rows) == len(seed.CONTRACTORS)
+        assert all(c.created_by == gestora.id and c.template_version == "4.0" for c in rows)
+        assert all(c.email is None or c.email.endswith("@example.com") for c in rows)
 
 
 def test_actions_cover_every_status_and_one_overdue(seeded):

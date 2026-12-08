@@ -29,6 +29,10 @@ class UserOut(BaseModel):
     gestionable: bool  # quien consulta puede editarlo (`can_manage_user`); la UI oculta si no
     desactivable: bool  # además no es él mismo (`can_deactivate_user`); el resto lo decide el servicio
     contrasena_restablecible: bool  # `can_reset_password`, activo y con contraseña (si no, «Reemitir invitación»)
+    # Módulo de contratistas (reglas-negocio §11): marcas y si quien consulta puede cambiarlas
+    gestor_contratistas: bool
+    revisor_contratistas: bool
+    permisos_contratistas_editables: bool
 
     @classmethod
     def of(cls, user: User, viewer: User) -> "UserOut":
@@ -48,6 +52,9 @@ class UserOut(BaseModel):
             contrasena_restablecible=user.active
             and user.password_hash is not None
             and p.can_reset_password(actor_of(viewer), actor_of(user), is_self=viewer.id == user.id),
+            gestor_contratistas=bool(user.contractor_manager),
+            revisor_contratistas=bool(user.contractor_reviewer),
+            permisos_contratistas_editables=p.can_set_contractor_flags(actor_of(viewer), actor_of(user)),
         )
 
 
@@ -141,6 +148,25 @@ def set_departments(
 ) -> UserOut:
     target = service.get_user(db, user, user_id)
     return UserOut.of(service.set_memberships(db, user, target, _as_mapping(body.departamentos)), user)
+
+
+class ContractorFlagsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    gestor_contratistas: bool
+    revisor_contratistas: bool
+
+
+@router.put("/{user_id}/permisos-contratistas")
+def set_contractor_flags(
+    user_id: int, body: ContractorFlagsIn, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> UserOut:
+    """Marcas de gestor y revisor de contratistas; cambiarlas cierra las sesiones de la persona."""
+    target = service.get_user(db, user, user_id)
+    updated = service.set_contractor_flags(
+        db, user, target, manager=body.gestor_contratistas, reviewer=body.revisor_contratistas
+    )
+    return UserOut.of(updated, user)
 
 
 @router.post("/{user_id}/desactivar")

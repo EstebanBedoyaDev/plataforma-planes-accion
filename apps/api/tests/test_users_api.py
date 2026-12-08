@@ -164,6 +164,11 @@ PERMISOS = {
         "roles_departamento_asignables": ["jefe", "responsable", "consulta"],
         "ver_tablero_areas": True,
         "ver_tablero_infraestructura": False,
+        "ver_contratistas": True,
+        "gestionar_contratistas": True,
+        "temas_revision": ["legal", "laboral", "sso", "ambiental", "trazabilidad"],
+        "ver_contratos": True,
+        "gestionar_revisores": True,
     },
     "coord": {
         "ver_planes": True,
@@ -174,6 +179,11 @@ PERMISOS = {
         "roles_departamento_asignables": ["jefe", "responsable", "consulta"],
         "ver_tablero_areas": True,
         "ver_tablero_infraestructura": False,
+        "ver_contratistas": True,
+        "gestionar_contratistas": True,
+        "temas_revision": ["legal", "laboral", "sso", "ambiental", "trazabilidad"],
+        "ver_contratos": True,
+        "gestionar_revisores": True,
     },
     "gerencia": {
         "ver_planes": True,
@@ -184,6 +194,11 @@ PERMISOS = {
         "roles_departamento_asignables": [],
         "ver_tablero_areas": True,
         "ver_tablero_infraestructura": False,
+        "ver_contratistas": False,
+        "gestionar_contratistas": False,
+        "temas_revision": [],
+        "ver_contratos": False,
+        "gestionar_revisores": False,
     },
     "resp": {
         "ver_planes": True,
@@ -194,6 +209,11 @@ PERMISOS = {
         "roles_departamento_asignables": [],
         "ver_tablero_areas": True,
         "ver_tablero_infraestructura": False,
+        "ver_contratistas": False,
+        "gestionar_contratistas": False,
+        "temas_revision": [],
+        "ver_contratos": False,
+        "gestionar_revisores": False,
     },
 }
 

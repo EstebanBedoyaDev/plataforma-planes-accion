@@ -24,9 +24,19 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.cli import fake_files
 from app.config import evidences_enabled, get_settings, plant_today
 from app.domain.condition import Status
+from app.domain.contractors import Topic
 from app.models import Action, Department, User
 from app.security import MIN_PASSWORD_LEN
-from app.services import actions, departments, evidences, invitations, plans, users
+from app.services import (
+    actions,
+    contractor_reviewers,
+    contractors,
+    departments,
+    evidences,
+    invitations,
+    plans,
+    users,
+)
 from app.services.auth import create_user as create_console_user
 from app.services.errors import ServiceError
 
@@ -45,6 +55,21 @@ GLOBAL_USERS = (
 PENDING = ("pendiente.cal@example.com", "Consulta Calidad (invitación pendiente)", "CAL", "consulta")
 # Consulta activa (fase 9): las pruebas e2e entran con cada rol.
 CONSULTA = ("consulta.rh@example.com", "Consulta RH (prueba)", "RH", "consulta")
+# Contratistas (fase 10, reglas-negocio §11): gestora y revisores por tema (marcas de Usuarios).
+CONTRACTOR_USERS = (
+    ("gestora.contratistas@example.com", "Gestora de contratistas (prueba)", True, ()),
+    ("revisor.legal@example.com", "Revisión Legal (prueba)", False, (Topic.LEGAL,)),
+    ("revisor.sso@example.com", "Revisión SSO y Laboral (prueba)", False, (Topic.SSO, Topic.LABORAL)),
+)
+# Empresa, categorías, contacto, teléfono, correo (ficticios).
+CONTRACTORS = (
+    ("Transportes Ficticios Norte (prueba)", ["transporte_fruta"], "Contacto Norte", "5555-0101", "norte@example.com"),
+    ("Fletes de Aceite Ficticios (prueba)", ["transporte_aceite"], "Contacto Fletes", "5555-0102", None),
+    ("Buses Ficticios del Sur (prueba)", ["transporte_personal"], "Contacto Sur", "5555-0103", "sur@example.com"),
+    ("Maquinaria y Riego Ficticios (prueba)", ["maquinaria", "riego"], "Contacto Maquinaria", "5555-0104", None),
+    ("Comedor Finca Ficticia (prueba)", ["comedores"], "Contacto Comedor", None, None),
+    ("Seguridad Ficticia (prueba)", ["seguridad"], "Contacto Seguridad", "5555-0106", "seguridad@example.com"),
+)
 
 
 def _dept_users(code: str) -> list[tuple[str, str, str]]:
@@ -57,7 +82,7 @@ def _dept_users(code: str) -> list[tuple[str, str, str]]:
 
 
 def seed_emails() -> list[str]:
-    emails = [ADMIN[0], *(u[0] for u in GLOBAL_USERS), CONSULTA[0], PENDING[0]]
+    emails = [ADMIN[0], *(u[0] for u in GLOBAL_USERS), CONSULTA[0], *(u[0] for u in CONTRACTOR_USERS), PENDING[0]]
     for code, _ in DEPARTMENTS:
         emails += [u[0] for u in _dept_users(code)]
     return emails
@@ -319,6 +344,7 @@ def run(db: Session, password: str, today: date) -> dict[str, int]:
 
     email, name, code, role = PENDING
     users.create_user(db, admin, email=email, full_name=name, global_role="usuario", memberships={depts[code].id: role})
+    n_contractors = _contractors(db, admin, titular, password)
 
     start = today - timedelta(days=PLAN_START_DAYS_AGO)
     n_actions = 0
@@ -363,7 +389,37 @@ def run(db: Session, password: str, today: date) -> dict[str, int]:
         "usuarios": len(seed_emails()),
         "planes": len(SPECS) + 1,
         "acciones": n_actions,
+        "contratistas": n_contractors,
     }
+
+
+def _contractors(db: Session, admin: User, titular: User, password: str) -> int:
+    """Gestora y revisores (marcas y temas los pone el Aprobador) y contratistas ficticios creados por la gestora."""
+    by_topic: dict[Topic, list[int]] = {t: [] for t in Topic}
+    gestora = None
+    for email, name, manager, topics in CONTRACTOR_USERS:
+        user = _create_user(db, admin, password, email, name, "usuario", {})
+        users.set_contractor_flags(db, titular, user, manager=manager, reviewer=bool(topics))
+        for t in topics:
+            by_topic[t].append(user.id)
+        gestora = gestora or (user if manager else None)
+    for topic, ids in by_topic.items():
+        if ids:
+            contractor_reviewers.set_topic(db, titular, topic, ids)
+    for name, cats, contact, phone, email in CONTRACTORS:
+        contractors.create(
+            db,
+            gestora,
+            {
+                "name": name,
+                "contact_name": contact,
+                "phone": phone,
+                "email": email,
+                "activity_scope": "servicio_general",
+            },
+            cats,
+        )
+    return len(CONTRACTORS)
 
 
 def _infra_plan(db: Session, titular: User, dept: Department, people: dict[str, User], today: date) -> int:

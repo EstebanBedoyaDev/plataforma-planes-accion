@@ -16,6 +16,10 @@ export interface User {
   desactivable: boolean
   /** Puede restablecerle la contraseña: gestionable, no es uno mismo, activo y con contraseña. */
   contrasena_restablecible: boolean
+  /** Marcas del módulo de contratistas y si quien consulta puede cambiarlas (reglas-negocio §11). */
+  gestor_contratistas: boolean
+  revisor_contratistas: boolean
+  permisos_contratistas_editables: boolean
 }
 
 export interface Membership {
@@ -65,6 +69,14 @@ export function useUpdateUser() {
 export function useSetMemberships() {
   return useUserMutation(({ id, departamentos }: { id: number; departamentos: Membership[] }) =>
     api<User>(`/api/v1/users/${id}/departamentos`, { method: 'PUT', body: JSON.stringify({ departamentos }) }),
+  )
+}
+
+/** Marcas «Gestor de contratistas» y «Revisor de contratistas»: cambiarlas cierra las sesiones de la persona. */
+export function useSetContractorFlags() {
+  return useUserMutation(
+    ({ id, ...body }: { id: number; gestor_contratistas: boolean; revisor_contratistas: boolean }) =>
+      api<User>(`/api/v1/users/${id}/permisos-contratistas`, { method: 'PUT', body: JSON.stringify(body) }),
   )
 }
 
