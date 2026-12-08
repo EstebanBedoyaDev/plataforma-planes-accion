@@ -44,6 +44,7 @@ test('la gestora importa la plantilla: omite la empresa ya registrada y crea las
   await confirm.click()
 
   await expect(page).toHaveURL(/\/contratistas$/)
+  await expect(page.getByRole('alert').filter({ hasText: '2 contratistas importados, 1 omitido' })).toBeVisible()
   await page.getByRole('tab', { name: /^Riego/ }).click()
   await expect(page.getByRole('link', { name: `Riegos Importados ${stamp}` })).toBeVisible()
   await page.getByRole('textbox', { name: 'Buscar contratista' }).fill(`comedor importado ${stamp}`)
@@ -178,8 +179,9 @@ test('cuestionario: la gestora responde, Legal revisa en la bandeja y la gestora
   await legal.getByRole('button', { name: 'Rechazar' }).click()
   await expect(legal.getByRole('button').filter({ hasText: name }).filter({ hasText: 'Patente' })).toHaveCount(0)
 
-  // La gestora ve el resultado y pide lo que falta en un clic
+  // La gestora ve el resultado y pide lo que falta en un clic (el filtro arranca en «Lo que falta»)
   await page.reload()
+  await page.getByText(/^Todo \(\d+\)$/).click()
   await expect(page.getByText('1 de 29 requisitos chequeados')).toBeVisible()
   await expect(escritura.getByText('Chequeado')).toBeVisible()
   await expect(patente.getByText('Rechazado: Falta la fecha de compromiso firmada (prueba)')).toBeVisible()
@@ -287,6 +289,58 @@ for (const vp of VIEWPORTS) {
     await page.screenshot({ path: path.join(SHOTS_DIR, vp.name, 'contratista-ficha.png'), fullPage: true })
   })
 }
+
+test('a 390 px: resumen en tarjetas, filtro del cuestionario y requisitos plegados', async ({ apiAs, pageAs }) => {
+  const id = await contractorId(await apiAs('gestora'), CONTRACTOR)
+  const page = await pageAs('gestora', { viewport: { width: 390, height: 844 } })
+
+  await page.goto('/contratistas')
+  await expect(page.getByRole('heading', { name: 'Resumen' })).toBeVisible()
+  await expect(page.getByText('Pendientes', { exact: true }).first()).toBeInViewport()
+  await expect(page.getByRole('table')).toHaveCount(0) // la tabla no cabe: una tarjeta por categoría
+  await page.screenshot({ path: path.join(SHOTS_DIR, '390', 'contratistas-resumen.png'), fullPage: true })
+  expect(await sideScroll(page)).toBeLessThanOrEqual(0)
+
+  await page.goto(`/contratistas/${id}`)
+  await expect(page.getByRole('heading', { level: 1, name: CONTRACTOR })).toBeVisible()
+  // Por defecto, para quien gestiona: lo que falta (sin respuesta o rechazado)
+  const falta = page.getByText(/^Lo que falta \(\d+\)$/)
+  await expect(falta).toBeVisible()
+  await expect(page.getByText(/^Por revisar \(\d+\)$/)).toBeVisible()
+  const filter = page.getByRole('radiogroup', { name: 'Qué requisitos ver' })
+  await filter.scrollIntoViewIfNeeded()
+  await expect(page.getByText(/^Todo \(\d+\)$/)).toBeInViewport({ ratio: 1 })
+  expect(await filter.evaluate((el) => el.scrollWidth - el.clientWidth), 'el filtro no cabe').toBeLessThanOrEqual(0)
+  await expect(page.getByRole('group', { name: 'Escritura constitutiva' })).toHaveCount(0) // aceptada en el seed
+  const row = page.getByRole('group', { name: 'Capacitación en SSO' })
+  await expect(row.getByRole('button', { name: 'Tomar foto' })).toHaveCount(0) // plegado
+  await row.getByRole('button', { name: /Capacitación en SSO/ }).click()
+  await expect(row.getByRole('button', { name: 'Tomar foto' })).toBeVisible()
+  await page.screenshot({ path: path.join(SHOTS_DIR, '390', 'contratista-lo-que-falta.png'), fullPage: true })
+  expect(await sideScroll(page)).toBeLessThanOrEqual(0)
+
+  await page.getByText(/^Por revisar \(\d+\)$/).click()
+  await expect(page.getByRole('group', { name: 'Constancia RTU' })).toBeVisible() // por revisar en el seed
+  await expect(page.getByRole('group', { name: 'Capacitación en SSO' })).toHaveCount(0)
+  await page.screenshot({ path: path.join(SHOTS_DIR, '390', 'contratista-por-revisar.png'), fullPage: true })
+  expect(await sideScroll(page)).toBeLessThanOrEqual(0)
+
+  // Quien solo revisa entra viendo lo por revisar
+  const legal = await pageAs('revisorLegal', { viewport: { width: 390, height: 844 } })
+  await legal.goto(`/contratistas/${id}`)
+  await expect(legal.getByRole('group', { name: 'Constancia RTU' })).toBeVisible()
+  await expect(legal.getByRole('group', { name: 'Capacitación en SSO' })).toHaveCount(0)
+})
+
+test('«Revisores por tema» avisa los temas sin revisor', async ({ pageAs }) => {
+  const page = await pageAs('aprobador')
+  await page.goto('/contratistas/revisores')
+  const card = page.getByText('Trazabilidad', { exact: true }).locator('xpath=ancestor::div[contains(@class,"Card")][1]')
+  await expect(card.getByText('Este tema no tiene revisor: lo revisa el Aprobador.')).toBeVisible()
+  const legal = page.getByText('Legal', { exact: true }).locator('xpath=ancestor::div[contains(@class,"Card")][1]')
+  await expect(legal.getByText(/no tiene revisor/)).toHaveCount(0)
+  await page.screenshot({ path: path.join(SHOTS_DIR, 'escritorio', 'contratistas-revisores-sin-revisor.png') })
+})
 
 test('la gestora entra con su marca (menú y lista)', async ({ pageAs }) => {
   const page = await pageAs('gestora')

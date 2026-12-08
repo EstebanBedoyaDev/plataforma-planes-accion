@@ -300,11 +300,74 @@ export function nextInboxId(ids: number[], decided: number): number | null {
   return rest[Math.min(Math.max(i, 0), rest.length - 1)]
 }
 
+// ---------- filtro del cuestionario (ficha) ----------
+
+/** «Lo que falta» (sin respuesta o rechazado), «Por revisar» o «Todo». Solo cuentan los requisitos que aplican. */
+export type QuestionnaireView = 'falta' | 'por_revisar' | 'todo'
+
+export const QUESTIONNAIRE_VIEWS: QuestionnaireView[] = ['falta', 'por_revisar', 'todo']
+
+function inView(r: Requirement, view: QuestionnaireView): boolean {
+  if (view === 'todo') return true
+  if (r.aplica !== 'aplica') return false
+  const estado = r.envio?.estado
+  return view === 'falta' ? !estado || estado === 'rechazado' : estado === 'por_revisar'
+}
+
+/** Las secciones con solo los requisitos de la vista; sin las que quedan vacías. `keep`: claves que siguen a la vista
+ * aunque ya no entren (lo que se acaba de responder o subir no desaparece a mitad de la subida). */
+export function filterQuestionnaire(
+  sections: QuestionnaireSection[],
+  view: QuestionnaireView,
+  keep: ReadonlySet<string> = new Set(),
+): QuestionnaireSection[] {
+  return sections
+    .map((s) => ({ ...s, requisitos: s.requisitos.filter((r) => keep.has(r.clave) || inView(r, view)) }))
+    .filter((s) => s.requisitos.length > 0)
+}
+
+export function questionnaireViewCounts(sections: QuestionnaireSection[]): Record<QuestionnaireView, number> {
+  const all = sections.flatMap((s) => s.requisitos)
+  return {
+    falta: all.filter((r) => inView(r, 'falta')).length,
+    por_revisar: all.filter((r) => inView(r, 'por_revisar')).length,
+    todo: all.length,
+  }
+}
+
+/** Vista inicial: quien gestiona (puede responder) ve lo que falta; quien solo revisa, lo por revisar. */
+export function defaultQuestionnaireView({
+  manages,
+  reviews,
+}: {
+  manages: boolean
+  reviews: boolean
+}): QuestionnaireView {
+  if (manages) return 'falta'
+  return reviews ? 'por_revisar' : 'todo'
+}
+
+/** Resumen por categoría (tabla en escritorio, tarjetas en el celular): solo las categorías con contratistas. */
+export function summaryCards(rows: ContractorSummary['categorias']) {
+  return rows.map((r) => ({ ...r, total: r.completos + r.con_compromisos + r.pendientes })).filter((r) => r.total > 0)
+}
+
+/** Aviso de la lista tras importar (llega en el estado de la navegación): «N contratistas importados, M omitidos». */
+export function importNotice(state: unknown): string | null {
+  const r = (state as { importados?: { creados?: unknown; omitidas?: unknown } } | null)?.importados
+  if (typeof r?.creados !== 'number' || typeof r.omitidas !== 'number') return null
+  const n = r.creados
+  const m = r.omitidas
+  return `${n} contratista${n === 1 ? '' : 's'} importado${n === 1 ? '' : 's'}, ${m} omitido${m === 1 ? '' : 's'}`
+}
+
 // ---------- revisores por tema ----------
 
 export interface TopicReviewers {
   tema: ContractorTopic
   revisores: PersonRef[]
+  /** Nadie asignado puede revisarlo hoy: lo revisa el Aprobador (y avisa a los coordinadores). */
+  sin_revisor: boolean
 }
 
 export interface ReviewersOverview {
@@ -376,7 +439,10 @@ export function useConfirmContractorImport() {
       const body = new FormData()
       body.append('archivo', file)
       body.append('acepta_omitidas', String(aceptaOmitidas))
-      return api<{ creados: number }>(`/api/v1/contratistas/importar/${loteId}/confirmar`, { method: 'POST', body })
+      return api<{ creados: number; omitidas: number }>(`/api/v1/contratistas/importar/${loteId}/confirmar`, {
+        method: 'POST',
+        body,
+      })
     },
   )
 }

@@ -296,7 +296,7 @@ export default function ContractorDetailPage() {
 
       {c.contratos_visibles && <ContractsCard contractor={c} />}
 
-      <ContractorQuestionnaire contractor={c} />
+      <ContractorQuestionnaire contractor={c} reviews={me.permisos.temas_revision.length > 0} />
 
       <Modal opened={editing} onClose={() => setEditing(false)} title="Editar ficha" size="lg" fullScreen={mobile}>
         {editing && <ContractorForm contractor={c} onClose={() => setEditing(false)} />}

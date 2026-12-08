@@ -207,7 +207,7 @@ export default function ContractorImportPage() {
                       file &&
                       confirm.mutate(
                         { loteId: preview.lote_id, file, aceptaOmitidas: acceptSkipped },
-                        { onSuccess: () => navigate('/contratistas') },
+                        { onSuccess: (r) => navigate('/contratistas', { state: { importados: r } }) },
                       )
                     }
                   >

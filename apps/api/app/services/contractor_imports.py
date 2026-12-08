@@ -120,7 +120,10 @@ def _lock_own_batch(db: Session, actor: User, batch_id: int) -> ContractorImport
     return batch
 
 
-def confirm(db: Session, actor: User, batch_id: int, *, data: bytes, accept_skipped: bool) -> list[Contractor]:
+def confirm(
+    db: Session, actor: User, batch_id: int, *, data: bytes, accept_skipped: bool
+) -> tuple[list[Contractor], int]:
+    """Crea los contratistas de la vista previa. Devuelve (creados, filas omitidas) para el aviso de la web."""
     ensure_can_import(actor)
     batch = _lock_own_batch(db, actor, batch_id)
     if hashlib.sha256(data).hexdigest() != batch.sha256:
@@ -161,7 +164,7 @@ def confirm(db: Session, actor: User, batch_id: int, *, data: bytes, accept_skip
     except IntegrityError as e:  # otra persona registró una de las empresas a la vez
         db.rollback()
         raise Conflict("Otra persona registró contratistas a la vez: vuelve a cargar el archivo") from e
-    return created
+    return created, len(prev.skipped)
 
 
 def discard(db: Session, actor: User, batch_id: int) -> None:

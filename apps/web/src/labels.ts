@@ -316,6 +316,13 @@ export const CONTRACTOR_ANSWER_LABEL: Record<string, string> = {
   na: 'No aplica',
 }
 
+/** Filtro del cuestionario en la ficha (`QuestionnaireView` de contractors.ts). */
+export const QUESTIONNAIRE_VIEW_LABEL: Record<string, string> = {
+  falta: 'Lo que falta',
+  por_revisar: 'Por revisar',
+  todo: 'Todo',
+}
+
 /** Chip de cada requisito: el estado de su último envío, o si aplica. */
 export const REQUIREMENT_CHIP_LABEL: Record<string, string> = {
   sin_respuesta: 'Sin respuesta',
