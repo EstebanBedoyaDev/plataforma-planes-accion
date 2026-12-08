@@ -874,7 +874,11 @@ La web no tiene reglas propias: el menú y los botones salen de `/auth/me` (`ver
   no un dato de la ficha); nunca listas de trabajadores. Nada de esto va a correos ni a logs.
 - **Activo/inactivo; nada se borra.** Un contratista inactivo no se edita ni recibe documentos hasta reactivarlo.
 - Cada contratista guarda el código y la versión del cuestionario con que nació (`CUM-FOR-RSPO-01` / `4.0`).
-- Toda escritura (alta, edición con diff, activar, desactivar, importación) queda en `audit_log`.
+- Toda escritura (alta, edición con diff, activar, desactivar, importación) queda en `audit_log`. **Mínimo estricto
+  en el historial** (decisión del cliente al revisar el PR 1, 2026-12-07): de los datos personales —contacto,
+  teléfono, correo, representante legal y NIT— el diff registra solo que cambiaron (`{"phone": "cambió"}`), sin el
+  valor anterior ni el nuevo, al crear, editar e importar; los datos de la empresa (nombre, categorías, finca, área,
+  servicio, alcance, riesgo, trabajadores, activo…) conservan sus valores.
 
 ### 11.3 Contrato
 Lo sube solo la empresa (Aprobador o gestor): **un PDF** con número (máx. 60), inicio y fin (fin ≥ inicio). Se

@@ -44,6 +44,16 @@ OTHER_FIELDS = ("uses_subcontractors",)
 FICHA_FIELDS = (*dom.TEXT_FIELDS, *dom.INT_FIELDS, *ENUM_FIELDS, *OTHER_FIELDS)
 
 
+# Datos personales de la ficha (reglas-negocio §11.2): audit_log no se borra, así que solo registra que cambiaron,
+# nunca el valor (ni el anterior ni el nuevo). Los datos de la empresa conservan sus valores.
+PERSONAL_FIELDS = frozenset({"contact_name", "phone", "email", "legal_representative", "tax_id"})
+CHANGED = "cambió"
+
+
+def _diff_entry(field: str, before: Any, after: Any) -> Any:
+    return CHANGED if field in PERSONAL_FIELDS else [before, after]
+
+
 def duplicate_message() -> str:
     return "Ya existe un contratista con esa empresa o nombre comercial"
 
@@ -169,8 +179,8 @@ def build(fields: dict[str, Any], categories: list[str], *, created_by: int) -> 
     return c
 
 
-def creation_diff(c: Contractor, categories: list[str]) -> dict[str, list]:
-    diff: dict[str, list] = {f: [None, v] for f, v in snapshot(c).items() if v is not None}
+def creation_diff(c: Contractor, categories: list[str]) -> dict[str, Any]:
+    diff: dict[str, Any] = {f: _diff_entry(f, None, v) for f, v in snapshot(c).items() if v is not None}
     diff["categorias"] = [[], categories]
     diff["cuestionario"] = [None, f"{c.template_code} v{c.template_version}"]
     return diff
@@ -206,10 +216,10 @@ def update(
     _lock(db, c)
     _ensure_active(c)
 
-    diff: dict[str, list] = {}
+    diff: dict[str, Any] = {}
     for f, v in clean.items():
         if getattr(c, f) != v:
-            diff[f] = [getattr(c, f), v]
+            diff[f] = _diff_entry(f, getattr(c, f), v)
     before_cats = categories_of(c)
     if cats is not None and cats != before_cats:
         diff["categorias"] = [before_cats, cats]

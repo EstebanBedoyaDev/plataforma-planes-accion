@@ -64,4 +64,4 @@ def test_category_from_the_excel_label(label, expected):
 
 
 def test_company_key_ignores_accents_case_and_spaces():
-    assert normalize_key("  Transportes  Pérez S.A. ") == normalize_key("TRANSPORTES PEREZ s.a.")
+    assert normalize_key("  Transportes  Quimérico S.A. ") == normalize_key("TRANSPORTES QUIMERICO s.a.")

@@ -25,7 +25,7 @@ function item(over: Partial<ContractorListItem>): ContractorListItem {
 }
 
 const LIST = [
-  item({ id: 1, nombre: 'Transportes Pérez', categorias: ['transporte_fruta'], contacto: 'Ana Gómez' }),
+  item({ id: 1, nombre: 'Transportes Quimérico', categorias: ['transporte_fruta'], contacto: 'Ana Gómez' }),
   item({ id: 2, nombre: 'Maquinaria y Riego', categorias: ['maquinaria', 'riego'], finca: 'Finca Ñandú' }),
   item({ id: 3, nombre: 'Comedor Central', categorias: ['comedores'], servicio: 'Alimentación' }),
 ]
@@ -38,11 +38,11 @@ describe('filterContractors', () => {
   })
 
   it('busca sin tildes ni mayúsculas en varios campos, con todas las palabras', () => {
-    expect(filterContractors(LIST, 'todas', 'perez').map((c) => c.id)).toEqual([1])
+    expect(filterContractors(LIST, 'todas', 'quimerico').map((c) => c.id)).toEqual([1])
     expect(filterContractors(LIST, 'todas', 'gomez transportes').map((c) => c.id)).toEqual([1])
     expect(filterContractors(LIST, 'todas', 'NANDU').map((c) => c.id)).toEqual([2])
     expect(filterContractors(LIST, 'todas', 'alimentacion').map((c) => c.id)).toEqual([3])
-    expect(filterContractors(LIST, 'todas', 'perez riego')).toEqual([])
+    expect(filterContractors(LIST, 'todas', 'quimerico riego')).toEqual([])
   })
 })
 

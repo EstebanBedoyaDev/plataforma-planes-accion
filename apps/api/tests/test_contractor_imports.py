@@ -124,6 +124,10 @@ def test_confirm_creates_all_with_service_scope_and_audit(db, org, login_as):
     assert [x.template_version for x in rows] == ["4.0"] * 3
     logs = db.scalars(select(AuditLog).where(AuditLog.entity == "contractor", AuditLog.event == "import")).all()
     assert len(logs) == 3 and all(log.diff["lote"] == [None, lote] for log in logs)
+    first = next(log.diff for log in logs if log.diff["name"] == [None, "Transportes Uno"])
+    assert first["contact_name"] == first["phone"] == first["email"] == "cambió"
+    assert first["farm"] == [None, "Finca Norte"]
+    assert not any(s in str([log.diff for log in logs]) for s in ("Persona Uno", "5555-0001", "uno@example.com"))
     assert db.get(ContractorImportBatch, lote).status == "confirmado"
     assert _confirm(c, lote, data).status_code == 409  # ya confirmado
 

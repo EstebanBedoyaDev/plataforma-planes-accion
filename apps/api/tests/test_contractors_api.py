@@ -129,6 +129,12 @@ def test_create_with_the_whole_ficha_and_audit(db, org, login_as):
     assert log.user_id == org["gestora"].id
     assert log.diff["workers_assigned"] == [None, 9]
     assert log.diff["categorias"] == [[], ["maquinaria", "riego"]]
+    assert log.diff["legal_name"] == [None, "Servicios Ficticios, S.A."]  # dato de la empresa: con valor
+    # Datos personales: solo que cambiaron, nunca el valor (mínimo estricto, revisión del cliente del #37)
+    for field in ("contact_name", "phone", "email", "legal_representative", "tax_id"):
+        assert log.diff[field] == "cambió", field
+    for secret in ("Persona Ficticia", "5555-0000", "contacto@example.com", "Representante Ficticio", "1234567-8"):
+        assert secret not in str(log.diff)
 
 
 @pytest.mark.parametrize(
@@ -153,21 +159,25 @@ def test_invalid_ficha_is_422(db, org, login_as, over, campo):
 
 def test_the_same_company_is_not_registered_twice(db, org, login_as):
     c = login_as(org["gestora"])
-    assert _create(c, nombre="Transportes Pérez").status_code == 201
-    assert _create(c, nombre="TRANSPORTES  PEREZ").status_code == 409
+    assert _create(c, nombre="Transportes Quimérico Inventado").status_code == 201
+    assert _create(c, nombre="TRANSPORTES  QUIMERICO inventado").status_code == 409
 
 
 def test_update_only_the_sent_fields_and_audit_the_diff(db, org, login_as):
     c = login_as(org["gestora"])
     cid = _create(c, telefono="5555-0000", finca="Finca Uno").json()["id"]
-    r = c.patch(f"{BASE}/{cid}", json={"telefono": None, "trabajadores_asignados": 12, "categorias": ["riego"]})
+    r = c.patch(
+        f"{BASE}/{cid}",
+        json={"telefono": None, "correo": "nuevo@example.com", "trabajadores_asignados": 12, "categorias": ["riego"]},
+    )
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["telefono"] is None and body["finca"] == "Finca Uno"
     assert body["trabajadores_asignados"] == 12 and body["categorias"] == ["riego"]
     [log] = _audit(db, "contractor", "update")
     assert log.diff == {
-        "phone": ["5555-0000", None],
+        "phone": "cambió",  # dato personal: sin valores (tampoco el anterior)
+        "email": "cambió",
         "workers_assigned": [None, 12],
         "categorias": [["transporte_fruta"], ["riego"]],
     }
