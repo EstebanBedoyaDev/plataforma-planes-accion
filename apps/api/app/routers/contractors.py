@@ -105,8 +105,11 @@ class ContractorListOut(BaseModel):
     activo: bool
     # Estado calculado (§11.6): nunca se guarda
     estado: q.Status
-    chequeados: int  # requisitos aplicables aceptados
+    chequeados: int  # requisitos aplicables aceptados (sin los vencidos)
     aplicables: int
+    # «Vence el» de los aceptados (etapa 2, 2026-12-08): chips «Vence pronto» y «Vencido» en la lista y la ficha
+    documentos_por_vencer: int
+    documentos_vencidos: int
 
     @classmethod
     def fields_of(cls, c: Contractor, ev: q.Evaluation) -> dict:
@@ -117,6 +120,8 @@ class ContractorListOut(BaseModel):
             "estado": ev.status,
             "chequeados": ev.checked,
             "aplicables": ev.total,
+            "documentos_por_vencer": len(ev.expiring),
+            "documentos_vencidos": len(ev.expired),
             **{api: getattr(c, model) for api, model in API_FIELDS.items() if api in cls.model_fields},
         }
 
@@ -162,6 +167,10 @@ class SubmissionOut(BaseModel):
     revisado_por: PersonRefOut | None
     revisado_en: datetime | None
     motivo: str | None  # del rechazo
+    vence: date | None  # «Vence el» de un «Sí»
+    reabierto_por: PersonRefOut | None
+    reabierto_en: datetime | None
+    motivo_reapertura: str | None
     archivos: list[FileOut]
 
     @classmethod
@@ -178,6 +187,10 @@ class SubmissionOut(BaseModel):
             revisado_por=_person(s.reviewer),
             revisado_en=s.reviewed_at,
             motivo=s.review_comment,
+            vence=s.expires_on,
+            reabierto_por=_person(s.reopener),
+            reabierto_en=s.reopened_at,
+            motivo_reapertura=s.reopen_reason,
             archivos=files,
         )
 
@@ -194,6 +207,8 @@ class RequirementOut(BaseModel):
     respondible: bool
     revisable: bool
     descargable: bool
+    reabrible: bool
+    vencimiento: q.Expiry | None  # aceptado con «Vence el»: vence_pronto (0–30 días) o vencido
 
 
 class SectionOut(BaseModel):
@@ -207,6 +222,8 @@ class QuestionnaireOut(BaseModel):
     version: str
     tope_compromiso: date
     secciones: list[SectionOut]
+    # «Por revisar» en la ficha: quien solo revisa ve y cuenta solo lo que puede revisar (como su bandeja)
+    por_revisar_propios: bool
 
     @classmethod
     def of(cls, db: Session, view: answers_service.QuestionnaireView) -> "QuestionnaireOut":
@@ -227,6 +244,8 @@ class QuestionnaireOut(BaseModel):
                     respondible=rv.respondible,
                     revisable=rv.revisable,
                     descargable=rv.descargable,
+                    reabrible=rv.reabrible,
+                    vencimiento=rv.expiry,
                 )
             )
         return cls(
@@ -234,6 +253,7 @@ class QuestionnaireOut(BaseModel):
             version=t.version,
             tope_compromiso=t.commitment_cap,
             secciones=[SectionOut(numero=n, titulo=title, requisitos=by_section[n]) for n, title in t.sections.items()],
+            por_revisar_propios=view.only_own_reviews,
         )
 
 
@@ -262,7 +282,7 @@ class ContractorOut(ContractorListOut):
     def of_detail(cls, db: Session, c: Contractor, viewer: User, today: date) -> "ContractorOut":
         a = actor_of(viewer)
         visible = p.can_view_contracts(a)
-        view = answers_service.questionnaire(db, viewer, c)
+        view = answers_service.questionnaire(db, viewer, c, today)
         ev = view.evaluation
         return cls(
             **cls.fields_of(c, ev),
@@ -318,10 +338,13 @@ class ContractorIn(ContractorPatch):
 
 @router.get("")
 def list_contractors(
-    incluir_inactivos: bool = False, user: User = Depends(current_user), db: Session = Depends(get_db)
+    incluir_inactivos: bool = False,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+    today: date = Depends(plant_today_dep),
 ) -> list[ContractorListOut]:
     rows = service.list_contractors(db, user, include_inactive=incluir_inactivos)
-    evals = answers_service.evaluations(db, rows)
+    evals = answers_service.evaluations(db, rows, today)
     return [ContractorListOut.of(c, evals[c.id]) for c in rows]
 
 
@@ -562,8 +585,10 @@ class SummaryOut(BaseModel):
 
 
 @router.get("/resumen")
-def summary(user: User = Depends(current_user), db: Session = Depends(get_db)) -> SummaryOut:
-    s = answers_service.summary(db, user)
+def summary(
+    user: User = Depends(current_user), db: Session = Depends(get_db), today: date = Depends(plant_today_dep)
+) -> SummaryOut:
+    s = answers_service.summary(db, user, today)
     return SummaryOut(
         categorias=[
             CategorySummaryOut(
@@ -590,16 +615,47 @@ class RejectIn(BaseModel):
     motivo: str = Field(max_length=2000)
 
 
+class AcceptIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    vence: date | None = None  # «Vence el» de un «Sí» (opcional; corrige el que se indicó al subir)
+
+
+class ReopenIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    motivo: str = Field(max_length=2000)
+
+
 @router.post("/envios/{envio_id}/aceptar")
-def accept(envio_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)) -> SubmissionOut:
-    return SubmissionOut.of(db, answers_service.review(db, user, envio_id, accept=True), with_files=True)
+def accept(
+    envio_id: int,
+    body: AcceptIn | None = None,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+    today: date = Depends(plant_today_dep),
+) -> SubmissionOut:
+    vence = body.vence if body is not None else None
+    s = answers_service.review(db, user, envio_id, accept=True, expires_on=vence, today=today)
+    return SubmissionOut.of(db, s, with_files=True)
 
 
 @router.post("/envios/{envio_id}/rechazar")
 def reject(
-    envio_id: int, body: RejectIn, user: User = Depends(current_user), db: Session = Depends(get_db)
+    envio_id: int,
+    body: RejectIn,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+    today: date = Depends(plant_today_dep),
 ) -> SubmissionOut:
-    s = answers_service.review(db, user, envio_id, accept=False, comment=body.motivo)
+    s = answers_service.review(db, user, envio_id, accept=False, comment=body.motivo, today=today)
+    return SubmissionOut.of(db, s, with_files=True)
+
+
+@router.post("/envios/{envio_id}/reabrir")
+def reopen(
+    envio_id: int, body: ReopenIn, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> SubmissionOut:
+    """Reabrir un requisito aceptado (Aprobador, con motivo): vuelve a «falta» (etapa 2, 2026-12-08)."""
+    s = answers_service.reopen(db, user, envio_id, reason=body.motivo)
     return SubmissionOut.of(db, s, with_files=True)
 
 
@@ -633,12 +689,15 @@ def upload_requirement_file(
     contratista_id: int,
     clave: str,
     archivo: UploadFile = File(...),
+    vence: date | None = Form(None),  # «Vence el» (opcional): licencias, patente, DPI, RTU…
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
     today: date = Depends(plant_today_dep),
 ) -> ContractorOut:
     """Un archivo por petición (la web sube varios uno tras otro): el tope de cuerpo es el de una evidencia."""
-    answers_service.upload_file(db, user, contratista_id, clave, archivo.file, archivo.filename)
+    answers_service.upload_file(
+        db, user, contratista_id, clave, archivo.file, archivo.filename, expires_on=vence, today=today
+    )
     return ContractorOut.of_detail(db, service.get(db, user, contratista_id), user, today)
 
 

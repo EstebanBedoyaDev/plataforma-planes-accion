@@ -33,7 +33,13 @@ const SUMMARY_KINDS = new Set(['resumen_departamento', 'resumen_planta'])
 /** Avisos de un plan con varias acciones: cuántas, sin el texto de ninguna. */
 const PLAN_KINDS = new Set(['asignadas_plan', 'fechas_cambiadas'])
 /** Contratistas (§11.8): solo conteos y enlaces, sin nombres. */
-const CONTRACTOR_KINDS = new Set(['contratistas_por_revisar', 'contratista_rechazado'])
+const CONTRACTOR_KINDS = new Set([
+  'contratistas_por_revisar',
+  'contratista_rechazado',
+  'contrato_por_vencer',
+  'contrato_vence_hoy',
+  'documento_por_vencer',
+])
 
 export function useUnreadCount() {
   return useQuery({
@@ -94,6 +100,9 @@ export function notificationContext(item: NotificationItem): string {
     return `${n} ${n === 1 ? 'documento' : 'documentos'} por revisar`
   }
   if (item.tipo === 'contratista_rechazado') return 'Hay que pedirlo de nuevo al contratista'
+  if (item.tipo === 'contrato_vence_hoy') return 'Hoy vence: pide la renovación'
+  if (item.tipo === 'contrato_por_vencer' || item.tipo === 'documento_por_vencer')
+    return item.fecha_limite ? `Vence el ${formatDate(item.fecha_limite)}: pide la renovación` : 'Pide la renovación'
   if (!item.disponible) return UNAVAILABLE
   const where = [item.departamento, item.plan_titulo].filter(Boolean).join(' · ')
   if (PLAN_KINDS.has(item.tipo)) {

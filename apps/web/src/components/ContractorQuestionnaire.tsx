@@ -37,6 +37,7 @@ import {
   requirementChip,
   requirementFilePath,
   useAnswerRequirement,
+  useReopenSubmission,
   useUploadRequirementFile,
 } from '../contractors'
 import { fieldErrors } from '../fieldErrors'
@@ -45,6 +46,8 @@ import {
   CONTRACTOR_STATUS_COLOR,
   CONTRACTOR_STATUS_LABEL,
   CONTRACTOR_TOPIC_LABEL,
+  EXPIRY_COLOR,
+  EXPIRY_LABEL,
   formatDate,
   formatSize,
   labelOf,
@@ -68,10 +71,15 @@ export function ContractorProgress({
   estado,
   chequeados,
   aplicables,
+  porVencer = 0,
+  vencidos = 0,
 }: {
   estado: ContractorStatus
   chequeados: number
   aplicables: number
+  /** Documentos aceptados que vencen en 0–30 días y vencidos (etapa 2). */
+  porVencer?: number
+  vencidos?: number
 }) {
   const pct = aplicables ? (chequeados / aplicables) * 100 : 0
   return (
@@ -80,9 +88,21 @@ export function ContractorProgress({
         <Text size="xs" c="dimmed">
           {chequeados} de {aplicables} requisitos chequeados
         </Text>
-        <Badge size="sm" variant="light" color={CONTRACTOR_STATUS_COLOR[estado]}>
-          {labelOf(CONTRACTOR_STATUS_LABEL, estado)}
-        </Badge>
+        <Group gap={4}>
+          {vencidos > 0 && (
+            <Badge size="sm" variant="light" color={EXPIRY_COLOR.vencido}>
+              {vencidos === 1 ? '1 vencido' : `${vencidos} vencidos`}
+            </Badge>
+          )}
+          {porVencer > 0 && (
+            <Badge size="sm" variant="light" color={EXPIRY_COLOR.vence_pronto}>
+              {`${porVencer} vence${porVencer === 1 ? '' : 'n'} pronto`}
+            </Badge>
+          )}
+          <Badge size="sm" variant="light" color={CONTRACTOR_STATUS_COLOR[estado]}>
+            {labelOf(CONTRACTOR_STATUS_LABEL, estado)}
+          </Badge>
+        </Group>
       </Group>
       <Progress
         value={pct}
@@ -124,7 +144,46 @@ export function RequestButtons({ contractor }: { contractor: Contractor }) {
   )
 }
 
-type Dialog = { kind: Answer; req: Requirement } | null
+type Dialog = { kind: Answer | 'reabrir'; req: Requirement } | null
+
+/** Reabrir un requisito aceptado (Aprobador): motivo obligatorio; vuelve a «falta». */
+function ReopenForm({ req, onDone }: { req: Requirement; onDone: () => void }) {
+  const reopen = useReopenSubmission()
+  const [motivo, setMotivo] = useState('')
+  function onSubmit(e: FormEvent) {
+    e.preventDefault()
+    if (req.envio) reopen.mutate({ id: req.envio.id, motivo }, { onSuccess: onDone })
+  }
+  return (
+    <form onSubmit={onSubmit} noValidate>
+      <Stack gap="sm">
+        <Text size="sm" fw={600}>
+          {req.nombre}
+        </Text>
+        <ErrorAlert error={reopen.error} title="No se pudo reabrir" />
+        <Textarea
+          label="Motivo para reabrir"
+          description="Vuelve a «Lo que falta» y hay que pedirlo de nuevo al contratista."
+          required
+          autosize
+          minRows={2}
+          maxLength={500}
+          value={motivo}
+          error={fieldErrors(reopen.error).motivo}
+          onChange={(e) => setMotivo(e.currentTarget.value)}
+        />
+        <Group justify="flex-end">
+          <Button variant="default" onClick={onDone}>
+            Cancelar
+          </Button>
+          <Button type="submit" color="red" loading={reopen.isPending} disabled={!motivo.trim()}>
+            Reabrir
+          </Button>
+        </Group>
+      </Stack>
+    </form>
+  )
+}
 
 function AnswerForm({
   contractor,
@@ -132,7 +191,7 @@ function AnswerForm({
   onDone,
 }: {
   contractor: Contractor
-  dialog: NonNullable<Dialog>
+  dialog: { kind: Answer; req: Requirement }
   onDone: () => void
 }) {
   const answer = useAnswerRequirement()
@@ -214,6 +273,16 @@ function SubmissionDetail({ req }: { req: Requirement }) {
           Rechazado: {s.motivo}
         </Text>
       )}
+      {s.estado === 'reabierta' && s.motivo_reapertura && (
+        <Text size="xs" c="red.8">
+          Reabierto{s.reabierto_por ? ` por ${s.reabierto_por.nombre}` : ''}: {s.motivo_reapertura}
+        </Text>
+      )}
+      {s.vence && (
+        <Text size="xs" c={req.vencimiento ? `${EXPIRY_COLOR[req.vencimiento]}.8` : 'dimmed'}>
+          Vence el {formatDate(s.vence)}
+        </Text>
+      )}
       {s.archivos.map((f) => (
         <Text key={f.id} size="xs">
           <Anchor
@@ -234,6 +303,21 @@ function SubmissionDetail({ req }: { req: Requirement }) {
   )
 }
 
+function RequirementBadges({ req, chip }: { req: Requirement; chip: ReturnType<typeof requirementChip> }) {
+  return (
+    <Group gap={4} wrap="nowrap" style={{ flexShrink: 0 }}>
+      {req.vencimiento === 'vence_pronto' && (
+        <Badge variant="light" color={EXPIRY_COLOR.vence_pronto}>
+          {EXPIRY_LABEL.vence_pronto}
+        </Badge>
+      )}
+      <Badge variant="light" color={REQUIREMENT_CHIP_COLOR[chip]}>
+        {labelOf(REQUIREMENT_CHIP_LABEL, chip)}
+      </Badge>
+    </Group>
+  )
+}
+
 function RequirementRow({
   contractor,
   req,
@@ -250,12 +334,14 @@ function RequirementRow({
   collapsible: boolean
 }) {
   const upload = useUploadRequirementFile()
+  const [vence, setVence] = useState('')
+  const [showExpiry, setShowExpiry] = useState(false) // solo lo piden licencias, patente, DPI, RTU…
   const [progress, setProgress] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
   const chip = requirementChip(req)
   const allows = (a: Answer) => req.respuestas_permitidas.includes(a)
   const expanded = !collapsible || open
-  const ask = (kind: Answer) => {
+  const ask = (kind: Answer | 'reabrir') => {
     onTouch(req.clave)
     onDialog({ kind, req })
   }
@@ -267,7 +353,7 @@ function RequirementRow({
     for (const [i, file] of files.entries()) {
       setProgress(files.length > 1 ? `Subiendo ${i + 1} de ${files.length}…` : 'Subiendo…')
       try {
-        await upload.mutateAsync({ id: contractor.id, clave: req.clave, file })
+        await upload.mutateAsync({ id: contractor.id, clave: req.clave, file, vence: vence || undefined })
       } catch {
         break // el error queda en `upload.error`
       }
@@ -295,9 +381,7 @@ function RequirementRow({
                 {req.nombre}
               </Text>
             </Group>
-            <Badge variant="light" color={REQUIREMENT_CHIP_COLOR[chip]} style={{ flexShrink: 0 }}>
-              {labelOf(REQUIREMENT_CHIP_LABEL, chip)}
-            </Badge>
+            <RequirementBadges req={req} chip={chip} />
           </Group>
         </UnstyledButton>
       ) : (
@@ -310,9 +394,7 @@ function RequirementRow({
               {req.texto}
             </Text>
           </Stack>
-          <Badge variant="light" color={REQUIREMENT_CHIP_COLOR[chip]} style={{ flexShrink: 0 }}>
-            {labelOf(REQUIREMENT_CHIP_LABEL, chip)}
-          </Badge>
+          <RequirementBadges req={req} chip={chip} />
         </Group>
       )}
       {collapsible && open && (
@@ -321,9 +403,33 @@ function RequirementRow({
         </Text>
       )}
       {expanded && <SubmissionDetail req={req} />}
+      {expanded && req.reabrible && (
+        <Group gap="xs">
+          <Button size="compact-xs" variant="subtle" color="red" onClick={() => ask('reabrir')}>
+            Reabrir
+          </Button>
+        </Group>
+      )}
       {expanded && req.respondible && (
         <Stack gap={6}>
           <ErrorAlert error={upload.error} title="No se pudo subir el archivo" />
+          {showExpiry || vence ? (
+            <TextInput
+              type="date"
+              size="xs"
+              label="Vence el (opcional)"
+              description="Licencias, patente, DPI, RTU…: indícalo antes de subir el archivo."
+              value={vence}
+              onChange={(e) => setVence(e.currentTarget.value)}
+              maw={260}
+            />
+          ) : (
+            <Group>
+              <Button size="compact-xs" variant="subtle" onClick={() => setShowExpiry(true)}>
+                + Vence el
+              </Button>
+            </Group>
+          )}
           <Dropzone
             onDrop={(files) => void send(files)}
             accept={ACCEPT}
@@ -387,10 +493,17 @@ export function ContractorQuestionnaire({ contractor, reviews }: { contractor: C
   // Lo que se respondió o subió en esta vista sigue a la vista hasta cambiar de filtro
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set())
   const touch = (clave: string) => setTouched((t) => (t.has(clave) ? t : new Set(t).add(clave)))
-  const counts = questionnaireViewCounts(q.secciones)
-  const sections = filterQuestionnaire(q.secciones, view, touched)
+  const counts = questionnaireViewCounts(q.secciones, q.por_revisar_propios)
+  const sections = filterQuestionnaire(q.secciones, view, touched, q.por_revisar_propios)
   const title =
-    dialog && (dialog.kind === 'no' ? 'No lo tiene' : dialog.kind === 'na' ? 'No aplica' : 'Sí, sin archivo')
+    dialog &&
+    (dialog.kind === 'reabrir'
+      ? 'Reabrir requisito'
+      : dialog.kind === 'no'
+        ? 'No lo tiene'
+        : dialog.kind === 'na'
+          ? 'No aplica'
+          : 'Sí, sin archivo')
 
   return (
     <Card withBorder padding="md" radius="md">
@@ -405,6 +518,8 @@ export function ContractorQuestionnaire({ contractor, reviews }: { contractor: C
           estado={contractor.estado}
           chequeados={contractor.chequeados}
           aplicables={contractor.aplicables}
+          porVencer={contractor.documentos_por_vencer}
+          vencidos={contractor.documentos_vencidos}
         />
         {contractor.faltantes_ficha.length > 0 && (
           <Text size="sm" c="orange.8">
@@ -449,7 +564,10 @@ export function ContractorQuestionnaire({ contractor, reviews }: { contractor: C
         ))}
       </Stack>
       <Modal opened={dialog !== null} onClose={() => setDialog(null)} title={title} fullScreen={mobile}>
-        {dialog && <AnswerForm contractor={contractor} dialog={dialog} onDone={() => setDialog(null)} />}
+        {dialog?.kind === 'reabrir' && <ReopenForm req={dialog.req} onDone={() => setDialog(null)} />}
+        {dialog && dialog.kind !== 'reabrir' && (
+          <AnswerForm contractor={contractor} dialog={{ kind: dialog.kind, req: dialog.req }} onDone={() => setDialog(null)} />
+        )}
       </Modal>
     </Card>
   )

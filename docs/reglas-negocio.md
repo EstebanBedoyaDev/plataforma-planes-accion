@@ -16,7 +16,7 @@ total, una sola tarjeta, cuenta regresiva mínima, filtros por tablero y barras 
 completar» en Áreas (§4.1), 2026-12-05; v0.16: el administrador actúa como Aprobador (§2.1) y buscar y filtrar acciones
 en el detalle del plan (§10), 2026-12-05; v0.17: evolución diaria del cumplimiento — fotos diarias por acción,
 reconstrucción desde `audit_log` y gráfico en los tableros (§4.2, §5.4, §5.6), 2026-12-05; v0.18: módulo de
-contratistas, etapa 1 — registro, contratos, revisores por tema y cuestionario RSPO (§11), 2026-12-05 y 2026-12-07; v0.19: avisos de temas sin revisor a los coordinadores (§11.8), 2026-12-08; v0.20: alerta en la app cuando los correos no salen (§5.4), 2026-12-08). El proyecto se organiza
+contratistas, etapa 1 — registro, contratos, revisores por tema y cuestionario RSPO (§11), 2026-12-05 y 2026-12-07; v0.19: avisos de temas sin revisor a los coordinadores (§11.8), 2026-12-08; v0.20: alerta en la app cuando los correos no salen (§5.4), 2026-12-08; v0.21: contratistas, etapa 2 — reabrir un requisito, «Por revisar» por revisor y vencimientos (§11.5, §11.6, §11.8), 2026-12-08). El proyecto se organiza
 en **9 fases** (fase 9 = exportar, despliegue, datos reales y piloto) (fase N = antiguo sprint N−1; las referencias "S1"… de este documento son históricas). Los puntos marcados ❓ siguen abiertos; los marcados
 **PENDIENTE** los debe decidir el cliente: no se implementa una solución propia (como mucho, la propuesta por
 defecto o el valor provisional que se indique). La numeración de secciones se conserva porque el código cita `§8`.
@@ -531,6 +531,9 @@ ni a usuarios inactivos, sin correo o con la invitación sin aceptar (`can_recei
    - a los **coordinadores de planta y a gerencia** (nunca al admin): un solo resumen **consolidado** de la planta (una fila por departamento y el
      total), con `app/services/indicators.py` (solo planes activos).
    - Implementado con la propuesta por defecto; **pendiente de que el cliente lo confirme** (`plan-trabajo.md`).
+4. **Contratistas** (§11.8): documentos por revisar (job), documento rechazado (evento) y, desde la etapa 2
+   (2026-12-08), vencimientos de contratos y documentos a los gestores (job): `contrato_por_vencer`,
+   `contrato_vence_hoy` y `documento_por_vencer`.
 
 ### 5.2 Antes de enviar (descarte)
 El job vuelve a comprobar cada aviso; si ya no aplica se marca `descartado` (no sale por correo, sigue en la campana):
@@ -941,7 +944,23 @@ un requisito: es el dato de la ficha.
   - Las tres últimas van por `POST /contratistas/{id}/requisitos/{clave}/respuesta`.
 - Nada se borra: cada respuesta es un envío (`contractor_submissions`, con sus archivos en `contractor_files`); el
   estado del requisito es el del último. Una respuesta nueva sobre un envío **por revisar** lo deja `reemplazada`; un
-  envío **rechazado** queda en el historial. Un envío **aceptado** no se cambia en la etapa 1 (409).
+  envío **rechazado** queda en el historial. Un envío **aceptado** no se cambia (409): para corregirlo se **reabre**.
+- **Reabrir** (etapa 2, 2026-12-08; `POST /contratistas/envios/{id}/reabrir`, `permissions.can_reopen_requirement`):
+  solo el **Aprobador** (coordinador de planta o admin), con **motivo obligatorio** (máx. 500), sobre el último envío
+  de un requisito que aplica, si está **aceptado** y el contratista está activo (409 si no). Nadie reabre lo que envió
+  o subió (403). Pasa a `reabierta` (con quién, cuándo y motivo en su fila): cuenta como **falta**, entra en «Pedir
+  documentos» y en «Lo que falta», y el mismo archivo (sha256) se rechaza como en un rechazado. `audit_log`:
+  `contractor_submission`/`reopen` con estado y requisito; el motivo, solo en su fila.
+- **«Vence el»** (etapa 2): fecha opcional de un «Sí» (licencias, patente, DPI, RTU…), desde hoy de la planta. Se
+  indica al subir el primer archivo o mientras siga por revisar, y el revisor puede fijarla o corregirla al aceptar
+  (solo en un «Sí», 422 si no). Va en el diff de `audit_log` (`expires_on`). Un aceptado con la fecha **ya pasada**
+  cuenta como **falta** (calculado con `today`, nunca guardado): el contratista deja de estar Completo y el requisito
+  se ve «Vencido» (rojo) y entra en «Lo que falta»; con 0–30 días, «Vence pronto» (naranja). La lista muestra cuántos
+  documentos vencen pronto y cuántos están vencidos por contratista.
+  **Renovar:** un aceptado vencido o que vence en 0–30 días admite un envío nuevo sin reabrirlo (el aceptado queda en
+  el historial; mientras el nuevo está por revisar, el requisito cuenta como por revisar). El mismo archivo (sha256)
+  se rechaza. Al aceptar, solo una fecha **nueva** se valida (≥ hoy): la que se indicó al subir puede haber pasado
+  mientras esperaba, y entonces el documento queda aceptado y vencido.
 - `audit_log`: requisito, respuesta, fecha de compromiso, estado, tipo, tamaño y sha256. **Nunca** el nombre del
   archivo ni los textos libres (explicación, observación, motivo), que quedan solo en su fila. Ver o descargar un
   archivo (`GET /contratistas/archivos/{id}`, `?vista=true` para la vista previa) se audita (`view`/`download`).
@@ -957,7 +976,10 @@ un requisito: es el dato de la ficha.
   no).
 - Estado calculado, nunca guardado: **Completo** (todo lo aplicable chequeado y ficha completa: razón social, NIT,
   representante legal, trabajadores asignados, alcance y nivel de riesgo), **Con compromisos** (todo chequeado y algún
-  «No» aceptado) o **Pendiente**; con «N de M requisitos chequeados» en la lista y la ficha.
+  «No» aceptado) o **Pendiente**; con «N de M requisitos chequeados» en la lista y la ficha (sin los vencidos).
+- **«Por revisar» en la ficha** (etapa 2): quien **solo revisa** (revisor sin ser gestor ni Aprobador) ve y cuenta
+  solo lo que puede revisar, como en su bandeja (`por_revisar_propios` en la ficha); gestores y Aprobadores, todo lo
+  por revisar.
 
 ### 11.7 Pedir documentos
 Un clic en la ficha: enlace `wa.me` y `mailto:` con un mensaje armado (saludo al contacto, empresa y los **nombres
@@ -980,9 +1002,18 @@ Con el sistema de §5, **solo conteos y enlaces** (nunca nombres de contratistas
 - **`contratista_rechazado`**: evento en la transacción del rechazo, a cada gestor activo menos quien rechazó, con
   enlace a `/contratistas/{id}` (en `data` solo los ids). Se descarta si el requisito ya tiene un envío nuevo, el
   contratista está inactivo o el destinatario ya no gestiona contratistas.
+- **Vencimientos** (etapa 2, 2026-12-08; job, `app/services/contractor_expiries.py`), a cada **gestor activo** (nunca
+  el admin), con fecha y enlace a `/contratistas/{id}` (en `data` solo ids y la fecha):
+  - **`contrato_por_vencer`**: contrato **vigente** de un contratista activo con 1–30 días para su fin (si el job no
+    corrió justo a los 30 días, sale el primer día dentro de la ventana); **`contrato_vence_hoy`**: el día del fin.
+    Uno de cada tipo por contrato y fecha de fin (`{tipo}:u{id}:r{contrato}:{fin}`).
+  - **`documento_por_vencer`**: el último envío de un requisito que aplica, **aceptado**, con 0–30 días para su
+    «Vence el». Uno por envío y fecha.
+  - Se descartan antes de enviar si el contrato ya no es el vigente o cambió su fin, el documento se reabrió, se
+    reemplazó o cambió su fecha, el contratista está inactivo o el destinatario ya no gestiona contratistas.
 - **Resumen** (`GET /contratistas/resumen`, en la lista): por categoría, completos, con compromisos y pendientes
   (solo activos; uno en dos categorías cuenta en ambas), y documentos por revisar por tema.
 
 ### 11.9 Fuera de la etapa 1
-Compromisos como planes de acción, avisos de vencimiento (contrato y compromisos), enlace para que el contratista
-suba sus documentos, la encuesta de 15 preguntas y reabrir un requisito aceptado.
+Compromisos como planes de acción, enlace para que el contratista suba sus documentos y la encuesta de 15 preguntas.
+Reabrir un requisito y los avisos de vencimiento de contratos y documentos llegaron en la etapa 2 (2026-12-08).

@@ -40,6 +40,10 @@ class NoticeKind(StrEnum):
     # Contratistas (reglas-negocio §11.8): solo conteos y enlaces, nunca nombres ni textos
     CONTRATISTAS_POR_REVISAR = "contratistas_por_revisar"  # job, una vez por día de la planta, a cada revisor
     CONTRATISTA_RECHAZADO = "contratista_rechazado"  # evento, a los gestores
+    # Vencimientos (etapa 2, 2026-12-08): job, a los gestores, uno por contrato o documento y fecha
+    CONTRATO_POR_VENCER = "contrato_por_vencer"  # contrato vigente: faltan 1–30 días para su fin
+    CONTRATO_VENCE_HOY = "contrato_vence_hoy"  # contrato vigente: el día de su fin
+    DOCUMENTO_POR_VENCER = "documento_por_vencer"  # documento aceptado con «Vence el»: faltan 0–30 días
 
 
 DEADLINE_KINDS = frozenset(
@@ -65,7 +69,11 @@ RESPONSIBLE_KINDS = DEADLINE_KINDS | {
 # Avisos de un plan con varias acciones (`data.acciones`), sin `action_id`.
 PLAN_KINDS = frozenset({NoticeKind.ASIGNADAS_PLAN, NoticeKind.FECHAS_CAMBIADAS})
 
-CONTRACTOR_KINDS = frozenset({NoticeKind.CONTRATISTAS_POR_REVISAR, NoticeKind.CONTRATISTA_RECHAZADO})
+EXPIRY_KINDS = frozenset(
+    {NoticeKind.CONTRATO_POR_VENCER, NoticeKind.CONTRATO_VENCE_HOY, NoticeKind.DOCUMENTO_POR_VENCER}
+)
+CONTRACTOR_KINDS = frozenset({NoticeKind.CONTRATISTAS_POR_REVISAR, NoticeKind.CONTRATISTA_RECHAZADO}) | EXPIRY_KINDS
+EXPIRY_WARNING_DAYS = 30  # contratos y documentos de contratistas (decisión del cliente, 2026-12-08)
 
 # Aviso adicional antes del vencimiento: no cambia la condición (§3).
 EXTRA_WARNING_DAYS = 3
@@ -145,6 +153,29 @@ def summary_dedupe_key(user_id: int, kind: NoticeKind, week: str, *, department_
 def contractor_reviews_dedupe_key(user_id: int, today: date) -> str:
     """Uno por revisor y día de la planta."""
     return f"{NoticeKind.CONTRATISTAS_POR_REVISAR}:u{user_id}:{today.isoformat()}"
+
+
+def contract_notice(end_date: date, today: date) -> NoticeKind | None:
+    """Contrato vigente: el día de su fin, «vence hoy»; 1–30 días antes, «por vencer» (si el job no corrió justo 30
+    días antes, sale el primer día que corra dentro de la ventana). Uno de cada tipo por contrato y fecha de fin."""
+    days = (end_date - today).days
+    if days == 0:
+        return NoticeKind.CONTRATO_VENCE_HOY
+    if 0 < days <= EXPIRY_WARNING_DAYS:
+        return NoticeKind.CONTRATO_POR_VENCER
+    return None
+
+
+def document_notice(expires_on: date | None, today: date) -> NoticeKind | None:
+    """Documento aceptado con «Vence el»: 0–30 días antes. Uno por envío y fecha de vencimiento."""
+    if expires_on is None:
+        return None
+    return NoticeKind.DOCUMENTO_POR_VENCER if 0 <= (expires_on - today).days <= EXPIRY_WARNING_DAYS else None
+
+
+def expiry_dedupe_key(user_id: int, kind: NoticeKind, ref_id: int, on: date) -> str:
+    """Clave con el contrato (o envío) y su fecha: si la fecha cambia, el aviso vuelve a aplicar."""
+    return f"{kind}:u{user_id}:r{ref_id}:{on.isoformat()}"
 
 
 def can_receive(*, active: bool, email: str | None, accepted: bool) -> bool:

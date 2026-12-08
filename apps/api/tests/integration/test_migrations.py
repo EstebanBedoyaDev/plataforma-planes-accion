@@ -169,3 +169,41 @@ def test_notices_migration_aborts_with_existing_rows(engine, migrated):
             conn.execute(text("DELETE FROM notifications"))
         _cleanup(engine)
         command.upgrade(migrated, "head")
+
+
+STAGE2_REV, BEFORE_STAGE2_REV = "f4d2b8c6a1e3", "e3c1a9b7d4f2"
+
+
+def test_contractors_stage2_downgrade_turns_reopened_into_rejected(engine, migrated):
+    """Contratistas etapa 2 (2026-12-08): bajar convierte `reabierta` en `rechazado` antes de quitar el valor del ENUM
+    y quita la FK de `reopened_by` con su columna; volver a subir deja todo como estaba."""
+    try:
+        with engine.begin() as conn:
+            _insert_org(conn)
+            conn.execute(
+                text(
+                    "INSERT INTO contractors (id, name, name_key, active, template_code, template_version) "
+                    "VALUES (1, 'Contratista Ficticio', 'contratista ficticio', 1, 'CUM-FOR-RSPO-01', '4.0')"
+                )
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO contractor_submissions (contractor_id, requirement_key, answer, status, submitted_by, "
+                    "submitted_at, expires_on, reopened_by, reopened_at, reopen_reason) VALUES "
+                    "(1, 'legal.rtu', 'si', 'reabierta', 1, '2026-12-08 12:00:00', '2027-01-31', 2, "
+                    "'2026-12-08 13:00:00', 'motivo ficticio')"
+                )
+            )
+        command.downgrade(migrated, BEFORE_STAGE2_REV)
+        cols = {c["name"] for c in inspect(engine).get_columns("contractor_submissions")}
+        assert not cols & {"expires_on", "reopened_by", "reopened_at", "reopen_reason"}
+        with engine.connect() as conn:
+            assert conn.execute(text("SELECT status FROM contractor_submissions")).scalar_one() == "rechazado"
+        command.upgrade(migrated, STAGE2_REV)
+        command.check(migrated)
+    finally:
+        with engine.begin() as conn:
+            for table in ("contractor_submissions", "contractors"):
+                conn.execute(text(f"DELETE FROM {table}"))
+        _cleanup(engine)
+        command.upgrade(migrated, "head")

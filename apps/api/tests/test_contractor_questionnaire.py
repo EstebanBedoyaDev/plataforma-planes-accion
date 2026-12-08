@@ -3,7 +3,7 @@
 Puro, sin BD. Fechas fijas.
 """
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -213,3 +213,59 @@ def test_missing_lists_unanswered_and_rejected_in_template_order():
     st["legal.rtu"] = q.State(q.Answer.SI, q.Review.POR_REVISAR)
     r = q.evaluate(COMPLETE_FICHA, st)
     assert r.to_request == ["Escritura constitutiva", "Política de trabajo infantil"]  # lo por revisar no se pide
+
+
+# ---------- etapa 2: reabrir y vencimientos (2026-12-08) ----------
+
+DAY2 = date(2026, 12, 8)
+
+
+def test_reopened_counts_as_missing_and_is_requested():
+    st = answers(COMPLETE_FICHA, **{"legal.rtu": q.State(q.Answer.SI, q.Review.REABIERTA)})
+    r = q.evaluate(COMPLETE_FICHA, st, today=DAY2)
+    assert (r.status, r.checked) == (q.Status.PENDIENTE, 28)
+    assert r.to_request == ["Constancia RTU"]
+
+
+@pytest.mark.parametrize(
+    "expires,expiry",
+    [
+        (DAY2 - timedelta(days=1), q.Expiry.VENCIDO),
+        (DAY2, q.Expiry.VENCE_PRONTO),  # el día del vencimiento aún vale
+        (DAY2 + timedelta(days=30), q.Expiry.VENCE_PRONTO),
+        (DAY2 + timedelta(days=31), None),
+        (None, None),
+    ],
+)
+def test_expiry_of_edges(expires, expiry):
+    assert q.expiry_of(expires, DAY2) is expiry
+
+
+def test_expired_accepted_document_counts_as_missing():
+    st = answers(COMPLETE_FICHA, **{"legal.rtu": q.State(q.Answer.SI, q.Review.ACEPTADO, DAY2 - timedelta(days=1))})
+    r = q.evaluate(COMPLETE_FICHA, st, today=DAY2)
+    assert (r.status, r.checked) == (q.Status.PENDIENTE, 28)
+    assert r.expired == ["Constancia RTU"] and r.to_request == ["Constancia RTU"] and "Constancia RTU" in r.missing
+
+
+def test_expiring_soon_still_counts_and_is_listed():
+    st = answers(COMPLETE_FICHA, **{"legal.rtu": q.State(q.Answer.SI, q.Review.ACEPTADO, DAY2 + timedelta(days=10))})
+    r = q.evaluate(COMPLETE_FICHA, st, today=DAY2)
+    assert (r.status, r.checked, r.expiring, r.expired) == (q.Status.COMPLETO, 29, ["Constancia RTU"], [])
+
+
+def test_expiry_ignored_without_today_and_when_not_accepted():
+    st = answers(COMPLETE_FICHA, **{"legal.rtu": q.State(q.Answer.SI, q.Review.POR_REVISAR, DAY2 - timedelta(days=5))})
+    r = q.evaluate(COMPLETE_FICHA, st, today=DAY2)
+    assert r.expired == [] and r.expiring == []
+    st = answers(COMPLETE_FICHA, **{"legal.rtu": q.State(q.Answer.SI, q.Review.ACEPTADO, DAY2 - timedelta(days=5))})
+    assert q.evaluate(COMPLETE_FICHA, st).status is q.Status.COMPLETO
+
+
+def test_validate_expiry():
+    assert q.validate_expiry(None, today=DAY2) is None
+    assert q.validate_expiry(DAY2, today=DAY2) == DAY2
+    with pytest.raises(q.AnswerError, match="anterior a hoy"):
+        q.validate_expiry(DAY2 - timedelta(days=1), today=DAY2)
+    with pytest.raises(q.AnswerError):
+        q.validate_expiry(date(2100, 1, 1), today=DAY2)

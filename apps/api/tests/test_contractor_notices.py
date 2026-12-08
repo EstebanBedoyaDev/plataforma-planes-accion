@@ -115,10 +115,11 @@ def test_own_submissions_do_not_count(db, org, smtp):
 
 def test_discarded_if_everything_was_reviewed_before_sending(db, org, smtp, monkeypatch):
     s = _answer(db, org, "legal.patente")
-    monkeypatch.setattr(alerts, "send_pending", lambda *a, **k: None)  # solo genera
-    alerts.generate(db, today=TODAY, now=NOW)
+    # Solo el parche de send_pending: monkeypatch.undo() también quitaría el SMTP falso (fixture autouse `smtp`)
+    with monkeypatch.context() as m:
+        m.setattr(alerts, "send_pending", lambda *a, **k: None)  # solo genera
+        alerts.generate(db, today=TODAY, now=NOW)
     svc.review(db, org["rev_legal"], s.id, accept=True)
-    monkeypatch.undo()
     _run(db)
     assert {n.email_status for n in _notes(db, "contratistas_por_revisar")} == {"descartado"}
     assert smtp.messages == []
@@ -220,10 +221,11 @@ def test_inactive_coordinator_and_own_submissions_are_left_out(db, org, smtp):
 
 def test_unassigned_notice_is_discarded_once_the_topic_gets_a_reviewer(db, org, smtp, monkeypatch):
     _answer(db, org, "laboral.quejas")
-    monkeypatch.setattr(alerts, "send_pending", lambda *a, **k: None)  # solo genera
-    alerts.generate(db, today=TODAY, now=NOW)
+    # Solo el parche de send_pending: monkeypatch.undo() también quitaría el SMTP falso (fixture autouse `smtp`)
+    with monkeypatch.context() as m:
+        m.setattr(alerts, "send_pending", lambda *a, **k: None)  # solo genera
+        alerts.generate(db, today=TODAY, now=NOW)
     _reviewer(db, "laboral")
-    monkeypatch.undo()
     _run(db)
     assert {n.email_status for n in _notes(db, "contratistas_por_revisar")} == {"descartado"}
     assert smtp.messages == []

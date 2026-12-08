@@ -44,6 +44,9 @@ KIND_TITLE = {
     NoticeKind.VENCIDA_RECORDATORIO: "Sigue vencida (recordatorio semanal)",
     NoticeKind.CONTRATISTAS_POR_REVISAR: "Documentos de contratistas por revisar",
     NoticeKind.CONTRATISTA_RECHAZADO: "Documento de contratista rechazado",
+    NoticeKind.CONTRATO_POR_VENCER: "Contrato de contratista por vencer",
+    NoticeKind.CONTRATO_VENCE_HOY: "Contrato de contratista vence hoy",
+    NoticeKind.DOCUMENTO_POR_VENCER: "Documento de contratista por vencer",
 }
 
 FOOTER = (
@@ -134,12 +137,19 @@ class ContractorLine:
     kind: NoticeKind
     link: str
     count: int | None = None  # contratistas_por_revisar
+    on: date | None = None  # vencimientos: fin del contrato o «Vence el» del documento
 
 
 def contractor_text(x: ContractorLine) -> str:
     if x.kind == NoticeKind.CONTRATISTAS_POR_REVISAR:
         n = x.count or 0
         return f"Tienes {n} documento{'s' if n != 1 else ''} por revisar"
+    if x.kind == NoticeKind.CONTRATO_POR_VENCER:
+        return f"Un contrato vence el {fmt_date(x.on)}: pide la renovación"
+    if x.kind == NoticeKind.CONTRATO_VENCE_HOY:
+        return "Un contrato vence hoy: pide la renovación"
+    if x.kind == NoticeKind.DOCUMENTO_POR_VENCER:
+        return f"Un documento aceptado vence el {fmt_date(x.on)}: pide el nuevo"
     return "Un revisor rechazó un documento: hay que pedirlo de nuevo"
 
 

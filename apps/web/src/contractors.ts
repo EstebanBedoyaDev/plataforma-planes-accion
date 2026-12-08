@@ -37,9 +37,12 @@ export interface ContractorListItem {
   activo: boolean
   /** Calculado por la API (§11.6): nunca se guarda. */
   estado: ContractorStatus
-  /** Requisitos aplicables aceptados. */
+  /** Requisitos aplicables aceptados (sin los vencidos). */
   chequeados: number
   aplicables: number
+  /** Aceptados con «Vence el» en 0–30 días y ya vencidos (etapa 2, 2026-12-08). */
+  documentos_por_vencer: number
+  documentos_vencidos: number
 }
 
 export type ContractorStatus = 'pendiente' | 'con_compromisos' | 'completo'
@@ -165,7 +168,8 @@ export const contractFilePath = (contractId: number) => `/api/v1/contratistas/co
 // ---------- cuestionario (§11.5–§11.8) ----------
 
 export type Answer = 'si' | 'no' | 'na'
-export type Review = 'por_revisar' | 'aceptado' | 'rechazado' | 'reemplazada'
+export type Review = 'por_revisar' | 'aceptado' | 'rechazado' | 'reemplazada' | 'reabierta'
+export type Expiry = 'vence_pronto' | 'vencido'
 export type Applies = 'aplica' | 'no_aplica' | 'sin_determinar'
 
 export interface RequirementFile {
@@ -192,6 +196,11 @@ export interface Submission {
   revisado_por: PersonRef | null
   revisado_en: string | null
   motivo: string | null
+  /** «Vence el» de un «Sí». */
+  vence: string | null
+  reabierto_por: PersonRef | null
+  reabierto_en: string | null
+  motivo_reapertura: string | null
   /** Vacía si quien consulta no puede ver los documentos del tema. */
   archivos: RequirementFile[]
 }
@@ -208,6 +217,10 @@ export interface Requirement {
   respondible: boolean
   revisable: boolean
   descargable: boolean
+  /** El Aprobador puede reabrirlo (aceptado; nunca lo que envió o subió). */
+  reabrible: boolean
+  /** Aceptado con «Vence el»: vence en 0–30 días o ya vencido (cuenta como «falta»). */
+  vencimiento: Expiry | null
 }
 
 export interface QuestionnaireSection {
@@ -221,15 +234,18 @@ export interface Questionnaire {
   version: string
   tope_compromiso: string
   secciones: QuestionnaireSection[]
+  /** Quien solo revisa ve y cuenta en «Por revisar» solo lo que puede revisar (como su bandeja). */
+  por_revisar_propios: boolean
 }
 
 export const requirementFilePath = (fileId: number, preview = false) =>
   `/api/v1/contratistas/archivos/${fileId}${preview ? '?vista=true' : ''}`
 
 export function useUploadRequirementFile() {
-  return useContractorMutation(({ id, clave, file }: { id: number; clave: string; file: File }) => {
+  return useContractorMutation(({ id, clave, file, vence }: { id: number; clave: string; file: File; vence?: string }) => {
     const body = new FormData()
     body.append('archivo', file)
+    if (vence) body.append('vence', vence)
     return api<Contractor>(`/api/v1/contratistas/${id}/requisitos/${encodeURIComponent(clave)}/archivos`, {
       method: 'POST',
       body,
@@ -262,11 +278,19 @@ export function useReviewInbox(enabled = true) {
 }
 
 export function useReviewSubmission() {
-  return useContractorMutation(({ id, accept, motivo }: { id: number; accept: boolean; motivo?: string }) =>
-    api<Submission>(`/api/v1/contratistas/envios/${id}/${accept ? 'aceptar' : 'rechazar'}`, {
-      method: 'POST',
-      ...(accept ? {} : { body: JSON.stringify({ motivo }) }),
-    }),
+  return useContractorMutation(
+    ({ id, accept, motivo, vence }: { id: number; accept: boolean; motivo?: string; vence?: string }) =>
+      api<Submission>(`/api/v1/contratistas/envios/${id}/${accept ? 'aceptar' : 'rechazar'}`, {
+        method: 'POST',
+        body: JSON.stringify(accept ? (vence ? { vence } : {}) : { motivo }),
+      }),
+  )
+}
+
+/** Reabrir un requisito aceptado (Aprobador, con motivo): vuelve a «falta». */
+export function useReopenSubmission() {
+  return useContractorMutation(({ id, motivo }: { id: number; motivo: string }) =>
+    api<Submission>(`/api/v1/contratistas/envios/${id}/reabrir`, { method: 'POST', body: JSON.stringify({ motivo }) }),
   )
 }
 
@@ -284,11 +308,12 @@ export function useContractorSummary(enabled = true) {
 }
 
 /** Estado del requisito para el chip: el del último envío, o si aplica. */
-export type RequirementChip = 'sin_respuesta' | Review | 'no_aplica' | 'sin_determinar'
+export type RequirementChip = 'sin_respuesta' | Review | 'no_aplica' | 'sin_determinar' | 'vencido'
 
 export function requirementChip(r: Requirement): RequirementChip {
   if (r.aplica === 'no_aplica') return 'no_aplica'
   if (r.aplica === 'sin_determinar') return 'sin_determinar'
+  if (r.vencimiento === 'vencido') return 'vencido'
   return r.envio?.estado ?? 'sin_respuesta'
 }
 
@@ -307,11 +332,14 @@ export type QuestionnaireView = 'falta' | 'por_revisar' | 'todo'
 
 export const QUESTIONNAIRE_VIEWS: QuestionnaireView[] = ['falta', 'por_revisar', 'todo']
 
-function inView(r: Requirement, view: QuestionnaireView): boolean {
+/** `onlyOwn` (la API lo decide: `por_revisar_propios`): quien solo revisa ve en «Por revisar» solo lo que puede
+ * revisar, como su bandeja. «Lo que falta» incluye lo reabierto y lo vencido. */
+function inView(r: Requirement, view: QuestionnaireView, onlyOwn = false): boolean {
   if (view === 'todo') return true
   if (r.aplica !== 'aplica') return false
   const estado = r.envio?.estado
-  return view === 'falta' ? !estado || estado === 'rechazado' : estado === 'por_revisar'
+  if (view === 'falta') return !estado || estado === 'rechazado' || estado === 'reabierta' || r.vencimiento === 'vencido'
+  return estado === 'por_revisar' && (!onlyOwn || r.revisable)
 }
 
 /** Las secciones con solo los requisitos de la vista; sin las que quedan vacías. `keep`: claves que siguen a la vista
@@ -320,17 +348,21 @@ export function filterQuestionnaire(
   sections: QuestionnaireSection[],
   view: QuestionnaireView,
   keep: ReadonlySet<string> = new Set(),
+  onlyOwn = false,
 ): QuestionnaireSection[] {
   return sections
-    .map((s) => ({ ...s, requisitos: s.requisitos.filter((r) => keep.has(r.clave) || inView(r, view)) }))
+    .map((s) => ({ ...s, requisitos: s.requisitos.filter((r) => keep.has(r.clave) || inView(r, view, onlyOwn)) }))
     .filter((s) => s.requisitos.length > 0)
 }
 
-export function questionnaireViewCounts(sections: QuestionnaireSection[]): Record<QuestionnaireView, number> {
+export function questionnaireViewCounts(
+  sections: QuestionnaireSection[],
+  onlyOwn = false,
+): Record<QuestionnaireView, number> {
   const all = sections.flatMap((s) => s.requisitos)
   return {
     falta: all.filter((r) => inView(r, 'falta')).length,
-    por_revisar: all.filter((r) => inView(r, 'por_revisar')).length,
+    por_revisar: all.filter((r) => inView(r, 'por_revisar', onlyOwn)).length,
     todo: all.length,
   }
 }

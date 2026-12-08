@@ -12,6 +12,8 @@
   archivo y solo admite «Sí»); «No» con fecha de compromiso entre hoy de la planta y el tope de la plantilla;
   «N/A» con explicación. Los errores nunca repiten el valor recibido.
 - Estado del contratista, calculado y nunca guardado: completo, con compromisos o pendiente.
+- Etapa 2 (2026-12-08): un requisito aceptado puede **reabrirse** (vuelve a «falta», como un rechazado) y un «Sí» puede
+  llevar **«Vence el»**: aceptado y vencido cuenta como «falta» (calculado con `today`, nunca guardado).
 """
 
 from __future__ import annotations
@@ -26,6 +28,8 @@ from enum import StrEnum
 from app.domain.contractors import Scope, Topic
 
 NOTE_MAX_LEN = 500
+EXPIRY_WARNING_DAYS = 30  # «Vence pronto» y aviso a los gestores (decisión 2026-12-08)
+EXPIRY_MAX = date(2099, 12, 31)
 SSO_THRESHOLD = 10  # trabajadores asignados: Guatemala, monitor y Plan de Prevención por debajo; comité y Plan de SSO
 
 
@@ -40,6 +44,7 @@ class Review(StrEnum):
     ACEPTADO = "aceptado"
     RECHAZADO = "rechazado"
     REEMPLAZADA = "reemplazada"  # un envío nuevo la sustituyó antes de revisarla
+    REABIERTA = "reabierta"  # el Aprobador reabrió un aceptado (etapa 2): vuelve a «falta», como un rechazado
 
 
 class Applies(StrEnum):
@@ -342,6 +347,35 @@ def validate_no(r: Requirement, commitment: date | None, *, today: date, cap: da
     return commitment
 
 
+def validate_expiry(expires_on: date | None, *, today: date | None) -> date | None:
+    """«Vence el» (opcional): desde hoy de la planta. Para licencias, patente, DPI, RTU…"""
+    if expires_on is None:
+        return None
+    if today is None:
+        raise ValueError("validate_expiry: falta today")  # error de programación: los routers siempre lo pasan
+    if expires_on < today:
+        raise AnswerError("La fecha de vencimiento no puede ser anterior a hoy")
+    if expires_on > EXPIRY_MAX:
+        raise AnswerError("La fecha de vencimiento no es válida")
+    return expires_on
+
+
+class Expiry(StrEnum):
+    VENCE_PRONTO = "vence_pronto"
+    VENCIDO = "vencido"
+
+
+def expiry_of(expires_on: date | None, today: date) -> Expiry | None:
+    """Vencido si la fecha ya pasó; vence pronto si faltan 0–30 días (el día del vencimiento aún vale)."""
+    if expires_on is None:
+        return None
+    if expires_on < today:
+        return Expiry.VENCIDO
+    if (expires_on - today).days <= EXPIRY_WARNING_DAYS:
+        return Expiry.VENCE_PRONTO
+    return None
+
+
 def validate_optional_note(note: str | None) -> str | None:
     """Observación opcional de un «Sí» con archivos."""
     if note is None or not note.strip():
@@ -358,6 +392,7 @@ class State:
 
     answer: Answer
     review: Review
+    expires_on: date | None = None  # «Vence el» de un «Sí»
 
 
 @dataclass(frozen=True)
@@ -368,19 +403,34 @@ class Evaluation:
     missing: list[str]  # nombres cortos aplicables aún no aceptados
     to_request: list[str]  # sin respuesta o rechazados: lo que se pide al contratista
     missing_ficha: list[str]  # datos de la ficha que faltan
+    expiring: list[str] = field(default_factory=list)  # aceptados que vencen en 0–30 días
+    expired: list[str] = field(default_factory=list)  # aceptados vencidos: cuentan como «falta»
 
 
-def evaluate(ficha: Ficha, states: Mapping[str, State], template: Template = TEMPLATE) -> Evaluation:
-    """Completo = todo lo aplicable aceptado, nada sin determinar y ficha completa; con compromisos si alguno de
-    esos es un «No» aceptado. Lo demás, pendiente. Las respuestas a requisitos que ya no aplican no cuentan."""
+def evaluate(
+    ficha: Ficha, states: Mapping[str, State], template: Template = TEMPLATE, *, today: date | None = None
+) -> Evaluation:
+    """Completo = todo lo aplicable aceptado (y no vencido), nada sin determinar y ficha completa; con compromisos si
+    alguno de esos es un «No» aceptado. Lo demás, pendiente. Las respuestas a requisitos que ya no aplican no cuentan.
+    Sin `today` no se miran los vencimientos (solo pruebas de la etapa 1): los servicios siempre lo pasan."""
     applies = [r for r in template.requirements if applicable(r, ficha) is Applies.YES]
     unknown = any(applicable(r, ficha) is Applies.UNKNOWN for r in template.requirements)
-    checked = [r for r in applies if (s := states.get(r.key)) and s.review is Review.ACEPTADO]
+
+    def expiry(r: Requirement) -> Expiry | None:
+        s = states.get(r.key)
+        if today is None or s is None or s.review is not Review.ACEPTADO:
+            return None
+        return expiry_of(s.expires_on, today)
+
+    expired = [r for r in applies if expiry(r) is Expiry.VENCIDO]
+    checked = [r for r in applies if (s := states.get(r.key)) and s.review is Review.ACEPTADO and r not in expired]
     missing = [r.short_name for r in applies if r not in checked]
     to_request = [
         r.short_name
         for r in applies
-        if (s := states.get(r.key)) is None or s.review in (Review.RECHAZADO, Review.REEMPLAZADA)
+        if (s := states.get(r.key)) is None
+        or s.review in (Review.RECHAZADO, Review.REEMPLAZADA, Review.REABIERTA)
+        or r in expired
     ]
     missing_ficha = [label for f, label in FICHA_REQUIRED if getattr(ficha, f) in (None, "")]
     if missing or unknown or missing_ficha:
@@ -389,4 +439,13 @@ def evaluate(ficha: Ficha, states: Mapping[str, State], template: Template = TEM
         status = Status.CON_COMPROMISOS
     else:
         status = Status.COMPLETO
-    return Evaluation(status, len(checked), len(applies), missing, to_request, missing_ficha)
+    return Evaluation(
+        status,
+        len(checked),
+        len(applies),
+        missing,
+        to_request,
+        missing_ficha,
+        expiring=[r.short_name for r in applies if expiry(r) is Expiry.VENCE_PRONTO],
+        expired=[r.short_name for r in expired],
+    )

@@ -8,8 +8,10 @@ bandeja «Por revisar» y resumen.
   Orden archivo → BD, como las evidencias: si algo falla, `Staged` borra el archivo.
 - Revisa quien revisa el tema (`can_review_submission`), nunca quien envió o subió alguno de sus archivos. Rechazar
   exige motivo y avisa a los gestores en la misma transacción.
-- audit_log: requisito, respuesta, estado, tipo, tamaño y sha256; nunca el nombre del archivo ni los textos libres
-  (explicación, observación, motivo), que quedan en su fila.
+- Etapa 2 (2026-12-08): el Aprobador reabre un aceptado con motivo (`reabierta`, vuelve a «falta»); «Vence el»
+  opcional al subir o al aceptar un «Sí» (aceptado y vencido cuenta como «falta», calculado con `today`).
+- audit_log: requisito, respuesta, estado, vencimiento, tipo, tamaño y sha256; nunca el nombre del archivo ni los
+  textos libres (explicación, observación, motivos), que quedan en su fila.
 """
 
 from __future__ import annotations
@@ -87,16 +89,16 @@ def latest_by_contractor(db: Session, ids: Iterable[int]) -> dict[int, dict[str,
 
 
 def _states(latest: dict[str, ContractorSubmission]) -> dict[str, q.State]:
-    return {k: q.State(q.Answer(s.answer), q.Review(s.status)) for k, s in latest.items()}
+    return {k: q.State(q.Answer(s.answer), q.Review(s.status), s.expires_on) for k, s in latest.items()}
 
 
-def evaluate(c: Contractor, latest: dict[str, ContractorSubmission]) -> q.Evaluation:
-    return q.evaluate(ficha_of(c), _states(latest), template_of(c))
+def evaluate(c: Contractor, latest: dict[str, ContractorSubmission], today: date) -> q.Evaluation:
+    return q.evaluate(ficha_of(c), _states(latest), template_of(c), today=today)
 
 
-def evaluations(db: Session, contractors: list[Contractor]) -> dict[int, q.Evaluation]:
+def evaluations(db: Session, contractors: list[Contractor], today: date) -> dict[int, q.Evaluation]:
     latest = latest_by_contractor(db, [c.id for c in contractors])
-    return {c.id: evaluate(c, latest.get(c.id, {})) for c in contractors}
+    return {c.id: evaluate(c, latest.get(c.id, {}), today) for c in contractors}
 
 
 def _took_part(s: ContractorSubmission, user_id: int) -> bool:
@@ -111,6 +113,8 @@ class RequirementView:
     respondible: bool  # puede responder o subir ahora
     revisable: bool  # puede aceptar o rechazar el envío actual
     descargable: bool  # puede ver y descargar sus archivos
+    reabrible: bool  # el Aprobador puede reabrirlo (aceptado, contratista activo, requisito que aplica)
+    expiry: q.Expiry | None  # aceptado con «Vence el»: vence pronto o vencido
 
 
 @dataclass(frozen=True)
@@ -118,9 +122,15 @@ class QuestionnaireView:
     template: q.Template
     evaluation: q.Evaluation
     requirements: list[RequirementView]
+    # «Por revisar» de la ficha: quien solo revisa (sin gestionar ni aprobar) ve y cuenta solo lo suyo, como su bandeja
+    only_own_reviews: bool
 
 
-def questionnaire(db: Session, actor: User, c: Contractor) -> QuestionnaireView:
+def only_own_reviews(a: p.Actor) -> bool:
+    return not p.can_edit_contractors(a) and not p.is_approver(a)
+
+
+def questionnaire(db: Session, actor: User, c: Contractor, today: date) -> QuestionnaireView:
     a = actor_of(actor)
     latest = latest_by_contractor(db, [c.id]).get(c.id, {})
     t = template_of(c)
@@ -135,7 +145,9 @@ def questionnaire(db: Session, actor: User, c: Contractor) -> QuestionnaireView:
                 requirement=r,
                 applies=applies,
                 submission=s,
-                respondible=can_edit and applies is q.Applies.YES and (s is None or s.status != q.Review.ACEPTADO),
+                respondible=can_edit
+                and applies is q.Applies.YES
+                and (s is None or s.status != q.Review.ACEPTADO or renewable(s, today)),
                 revisable=(
                     s is not None
                     and s.status == q.Review.POR_REVISAR
@@ -144,9 +156,22 @@ def questionnaire(db: Session, actor: User, c: Contractor) -> QuestionnaireView:
                     and p.can_review_submission(a, r.topic, actor_took_part=_took_part(s, actor.id))
                 ),
                 descargable=p.can_download_requirement_file(a, r.topic),
+                reabrible=(
+                    s is not None
+                    and s.status == q.Review.ACEPTADO
+                    and c.active
+                    and applies is q.Applies.YES
+                    and p.can_reopen_requirement(a, actor_took_part=_took_part(s, actor.id))
+                ),
+                expiry=q.expiry_of(s.expires_on, today) if s is not None and s.status == q.Review.ACEPTADO else None,
             )
         )
-    return QuestionnaireView(template=t, evaluation=q.evaluate(ficha, _states(latest), t), requirements=views)
+    return QuestionnaireView(
+        template=t,
+        evaluation=q.evaluate(ficha, _states(latest), t, today=today),
+        requirements=views,
+        only_own_reviews=only_own_reviews(a),
+    )
 
 
 # ---------- responder ----------
@@ -173,11 +198,22 @@ def _latest(db: Session, contractor_id: int, key: str, *, lock: bool = True) -> 
     return db.scalar(sel.with_for_update() if lock else sel)
 
 
+def renewable(s: ContractorSubmission | None, today: date | None) -> bool:
+    """Un aceptado cuyo «Vence el» ya pasó o vence en 0–30 días admite un envío nuevo (la renovación); el aceptado queda
+    en el historial (etapa 2, 2026-12-08)."""
+    return (
+        s is not None
+        and s.status == q.Review.ACEPTADO
+        and today is not None
+        and q.expiry_of(s.expires_on, today) is not None
+    )
+
+
 def _check_answerable(
-    db: Session, c: Contractor, r: q.Requirement, *, lock: bool = True
+    db: Session, c: Contractor, r: q.Requirement, *, lock: bool = True, today: date | None = None
 ) -> ContractorSubmission | None:
-    """Contratista activo, requisito que aplica y no aceptado todavía. Devuelve el último envío (con `lock`, bloqueado:
-    solo después del cerrojo del contratista)."""
+    """Contratista activo, requisito que aplica y no aceptado todavía (o aceptado que vence: se renueva). Devuelve el
+    último envío (con `lock`, bloqueado: solo después del cerrojo del contratista)."""
     contractors_service.ensure_active(c)
     applies = q.applicable(r, ficha_of(c))
     if applies is q.Applies.NO:
@@ -185,7 +221,7 @@ def _check_answerable(
     if applies is q.Applies.UNKNOWN:
         raise Conflict(UNDETERMINED)
     latest = _latest(db, c.id, r.key, lock=lock)
-    if latest is not None and latest.status == q.Review.ACEPTADO:
+    if latest is not None and latest.status == q.Review.ACEPTADO and not renewable(latest, today):
         raise Conflict(ACCEPTED)
     return latest
 
@@ -244,6 +280,21 @@ def _new_submission(
     return s
 
 
+def _set_expiry(db: Session, actor: User, s: ContractorSubmission, expires_on: date | None) -> None:
+    audit.record(
+        db,
+        entity="contractor_submission",
+        entity_id=s.id,
+        event="update",
+        user_id=actor.id,
+        diff={
+            "expires_on": [s.expires_on.isoformat() if s.expires_on else None, expires_on.isoformat()],
+            "requisito": s.requirement_key,
+        },
+    )
+    s.expires_on = expires_on
+
+
 def _invalid(e: q.AnswerError) -> Invalid:
     return Invalid(str(e))
 
@@ -272,7 +323,7 @@ def answer(
     except q.AnswerError as e:
         raise _invalid(e) from e
     contractors_service.lock(db, c)
-    latest = _check_answerable(db, c, r)
+    latest = _check_answerable(db, c, r, today=today)
     if latest is not None:
         _replace(db, actor, latest)
     s = _new_submission(db, actor, c, r, answer, commitment=commitment, note=note)
@@ -281,20 +332,35 @@ def answer(
 
 
 def upload_file(
-    db: Session, actor: User, contractor_id: int, key: str, src: BinaryIO, file_name: str | None
+    db: Session,
+    actor: User,
+    contractor_id: int,
+    key: str,
+    src: BinaryIO,
+    file_name: str | None,
+    *,
+    expires_on: date | None = None,
+    today: date | None = None,
 ) -> ContractorSubmission:
-    """Un archivo de un «Sí» (la web sube uno por petición). Con commit; el archivo se guarda antes que la fila."""
+    """Un archivo de un «Sí» (la web sube uno por petición). Con commit; el archivo se guarda antes que la fila.
+    `expires_on` («Vence el», opcional) va al envío: lo fija el primero y lo corrige uno posterior que lo traiga."""
     contractors_service.ensure_can_edit(actor)
     c = contractors_service.get(db, actor, contractor_id)
     r = _requirement(c, key)
     if q.Answer.SI not in r.answers:
         raise Conflict("Este requisito no admite documentos")
-    _check_answerable(db, c, r, lock=False)  # aviso temprano, sin bloqueos: no se guarda lo que no se puede subir
+    try:
+        expires_on = q.validate_expiry(expires_on, today=today)
+    except q.AnswerError as e:
+        raise _invalid(e) from e
+    _check_answerable(
+        db, c, r, lock=False, today=today
+    )  # aviso temprano, sin bloqueos: no se guarda lo que no se puede subir
     db.rollback()  # foto nueva: lo que sigue se vuelve a comprobar tras el cerrojo
     settings = get_settings()
     with storage.stage(src, max_bytes=settings.evidence_max_bytes, allowed=EVIDENCE_KINDS) as staged:
         contractors_service.lock(db, c)
-        latest = _check_answerable(db, c, r)
+        latest = _check_answerable(db, c, r, today=today)
         # Mismo requisito: el envío por revisar y los rechazados (no se reenvía lo rechazado); un envío reemplazado no
         # cuenta (subir A, cambiar a N/A y volver a «Sí» con A es válido).
         same_requirement = select(ContractorSubmission.id).where(
@@ -318,6 +384,8 @@ def upload_file(
             if latest is not None:
                 _replace(db, actor, latest)
             s = _new_submission(db, actor, c, r, q.Answer.SI)
+        if expires_on is not None and s.expires_on != expires_on:
+            _set_expiry(db, actor, s, expires_on)
         f = ContractorFile(
             submission_id=s.id,
             file_name=safe_display_name(file_name, staged.kind),
@@ -356,20 +424,30 @@ def _submission(db: Session, actor: User, submission_id: int) -> tuple[Contracto
 
 
 def review(
-    db: Session, actor: User, submission_id: int, *, accept: bool, comment: str | None = None
+    db: Session,
+    actor: User,
+    submission_id: int,
+    *,
+    accept: bool,
+    comment: str | None = None,
+    expires_on: date | None = None,
+    today: date | None = None,
 ) -> ContractorSubmission:
-    """Aceptar (requisito chequeado) o rechazar con motivo (avisa a los gestores). Con commit."""
+    """Aceptar (requisito chequeado; con «Vence el» opcional si es un «Sí») o rechazar con motivo (avisa a los
+    gestores). Con commit."""
     s, a = _submission(db, actor, submission_id)
     contractor_id = s.contractor_id
     r = _requirement(s.contractor, s.requirement_key)
     if not p.can_review_topic(a, r.topic):
         raise Forbidden("No revisas este tema")
     reason = None
-    if not accept:
-        try:
+    try:
+        if not accept:
             reason = q.clean_note(comment, what="el motivo del rechazo")
-        except q.AnswerError as e:
-            raise _invalid(e) from e
+        if not accept:
+            expires_on = None
+    except q.AnswerError as e:
+        raise _invalid(e) from e
     # Foto nueva antes del cerrojo (REPEATABLE READ): así se ven los archivos que otro confirmó mientras tanto
     db.rollback()
     c = contractors_service.lock(db, db.get(Contractor, contractor_id))
@@ -383,7 +461,16 @@ def review(
     took_part = s.submitted_by == actor.id or actor.id in uploaders
     if not p.can_review_submission(a, r.topic, actor_took_part=took_part):
         raise Forbidden("Nadie acepta ni rechaza lo que envió o subió")
+    if expires_on is not None and s.answer != q.Answer.SI:
+        raise Invalid("Solo un «Sí» lleva fecha de vencimiento")
+    if expires_on is not None and expires_on != s.expires_on:
+        try:  # solo una fecha nueva se valida: la que se indicó al subir puede haber pasado mientras esperaba
+            q.validate_expiry(expires_on, today=today)
+        except q.AnswerError as e:
+            raise _invalid(e) from e
     new = q.Review.ACEPTADO if accept else q.Review.RECHAZADO
+    if expires_on is not None and s.expires_on != expires_on:
+        _set_expiry(db, actor, s, expires_on)
     s.status = new.value
     s.reviewed_by = actor.id
     s.reviewed_at = utcnow()
@@ -398,6 +485,47 @@ def review(
     )
     if not accept:
         _notify_rejected(db, s, actor_id=actor.id, log=log)
+    db.commit()
+    return s
+
+
+def reopen(db: Session, actor: User, submission_id: int, *, reason: str | None) -> ContractorSubmission:
+    """Reabrir un requisito aceptado (Aprobador, motivo obligatorio): vuelve a «falta». Solo el último envío del
+    requisito, de un contratista activo y que siga aplicando. El motivo queda en la fila, nunca en audit_log. Con
+    commit."""
+    s, a = _submission(db, actor, submission_id)
+    contractor_id = s.contractor_id
+    if not p.is_approver(a):
+        raise Forbidden("Solo el Aprobador reabre un requisito aceptado")
+    try:
+        motivo = q.clean_note(reason, what="el motivo para reabrir")
+    except q.AnswerError as e:
+        raise _invalid(e) from e
+    db.rollback()  # foto nueva tras el cerrojo (REPEATABLE READ)
+    c = contractors_service.lock(db, db.get(Contractor, contractor_id))
+    s = db.get(ContractorSubmission, submission_id, with_for_update=True)
+    contractors_service.ensure_active(c)
+    r = _requirement(c, s.requirement_key)
+    if s.status != q.Review.ACEPTADO:
+        raise Conflict("Solo se reabre un requisito aceptado")
+    latest = _latest(db, c.id, r.key)
+    if latest is None or latest.id != s.id:
+        raise Conflict("Este ya no es el último envío del requisito")
+    if q.applicable(r, ficha_of(c)) is not q.Applies.YES:
+        raise Conflict(NOT_APPLICABLE)
+    uploaders = set(db.scalars(select(ContractorFile.uploaded_by).where(ContractorFile.submission_id == s.id)))
+    if not p.can_reopen_requirement(a, actor_took_part=s.submitted_by == actor.id or actor.id in uploaders):
+        raise Forbidden("Nadie reabre lo que envió o subió")
+    s.status = q.Review.REABIERTA.value
+    s.reopened_by, s.reopened_at, s.reopen_reason = actor.id, utcnow(), motivo
+    audit.record(
+        db,
+        entity="contractor_submission",
+        entity_id=s.id,
+        event="reopen",
+        user_id=actor.id,
+        diff={"status": [q.Review.ACEPTADO.value, q.Review.REABIERTA.value], "requisito": s.requirement_key},
+    )
     db.commit()
     return s
 
@@ -553,11 +681,11 @@ class Summary:
     by_topic: dict[Topic, int]  # documentos por revisar por tema (contratistas activos)
 
 
-def summary(db: Session, actor: User) -> Summary:
+def summary(db: Session, actor: User, today: date) -> Summary:
     """Por categoría (un contratista en dos categorías cuenta en ambas) y por revisar por tema."""
     contractors_service.ensure_can_view(actor)
     active = list(db.scalars(select(Contractor).where(Contractor.active.is_(True))))
-    evals = evaluations(db, active)
+    evals = evaluations(db, active, today)
     counts: dict[str, dict[q.Status, int]] = {cat.value: dict.fromkeys(q.Status, 0) for cat in Category}
     cats = db.execute(
         select(ContractorCategory.contractor_id, ContractorCategory.category).where(

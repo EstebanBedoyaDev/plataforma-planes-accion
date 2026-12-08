@@ -376,6 +376,7 @@ BOOL_CHECKS = {
     "can_download_requirement_file": lambda a: p.can_download_requirement_file(a, Topic.SSO),
     # Alerta de correos (2026-12-08)
     "can_view_mail_health": p.can_view_mail_health,
+    "can_reopen_requirement": lambda a: p.can_reopen_requirement(a, actor_took_part=False),
 }
 STRONG_ACTORS = {
     "admin": Actor(GlobalRole.ADMIN, {SSO: DeptRole.JEFE}),
