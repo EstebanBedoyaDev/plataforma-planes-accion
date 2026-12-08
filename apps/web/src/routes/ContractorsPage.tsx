@@ -1,4 +1,5 @@
 import {
+  Alert,
   Anchor,
   Badge,
   Button,
@@ -18,7 +19,7 @@ import {
 import { useMediaQuery } from '@mantine/hooks'
 import { IconSearch } from '@tabler/icons-react'
 import { useState } from 'react'
-import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router'
+import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router'
 
 import type { Me } from '../auth'
 import { ErrorAlert } from '../components/ConflictDetails'
@@ -31,15 +32,18 @@ import {
   countByCategory,
   filterContractors,
   useContractors,
+  importNotice,
+  summaryCards,
   useContractorSummary,
 } from '../contractors'
 import { CONTRACTOR_CATEGORY_LABEL, CONTRACTOR_TOPIC_LABEL } from '../labels'
 
-/** Resumen (§11.6): por categoría y por revisar por tema. */
-function SummaryCard({ enabled }: { enabled: boolean }) {
+/** Resumen (§11.6): por categoría y por revisar por tema. En el celular, una tarjeta por categoría (la tabla no
+ * cabe a 390 px). */
+function SummaryCard({ enabled, mobile }: { enabled: boolean; mobile: boolean }) {
   const summary = useContractorSummary(enabled)
   if (!summary.data) return <ErrorAlert error={summary.error} />
-  const rows = summary.data.categorias.filter((c) => c.completos + c.con_compromisos + c.pendientes > 0)
+  const rows = summaryCards(summary.data.categorias)
   const pending = summary.data.temas.filter((t) => t.por_revisar > 0)
   return (
     <Card withBorder padding="md" radius="md">
@@ -47,7 +51,42 @@ function SummaryCard({ enabled }: { enabled: boolean }) {
         <Title order={2} size="h4">
           Resumen
         </Title>
-        {rows.length > 0 && (
+        {rows.length > 0 && mobile && (
+          <Stack gap="xs" aria-label="Resumen por categoría">
+            {rows.map((r) => (
+              <Card
+                key={r.categoria}
+                withBorder
+                padding="xs"
+                radius="sm"
+                aria-label={CONTRACTOR_CATEGORY_LABEL[r.categoria]}
+              >
+                <Text size="sm" fw={600}>
+                  {CONTRACTOR_CATEGORY_LABEL[r.categoria]}
+                </Text>
+                <SimpleGrid cols={3} spacing={4}>
+                  {(
+                    [
+                      ['Completos', r.completos],
+                      ['Con compromisos', r.con_compromisos],
+                      ['Pendientes', r.pendientes],
+                    ] as const
+                  ).map(([label, n]) => (
+                    <Stack key={label} gap={0}>
+                      <Text size="lg" fw={700}>
+                        {n}
+                      </Text>
+                      <Text size="xs" c="dimmed">
+                        {label}
+                      </Text>
+                    </Stack>
+                  ))}
+                </SimpleGrid>
+              </Card>
+            ))}
+          </Stack>
+        )}
+        {rows.length > 0 && !mobile && (
           <Table.ScrollContainer minWidth={420}>
             <Table fz="sm" verticalSpacing={4}>
               <Table.Thead>
@@ -94,6 +133,8 @@ export default function ContractorsPage() {
   const [creating, setCreating] = useState(false)
   const mobile = useMediaQuery('(max-width: 48em)')
   const list = useContractors(includeInactive, me.permisos.ver_contratistas)
+  const location = useLocation()
+  const notice = importNotice(location.state)
 
   if (!me.permisos.ver_contratistas) return <NoAccess />
 
@@ -139,7 +180,18 @@ export default function ContractorsPage() {
         </Group>
       </Group>
 
-      <SummaryCard enabled={me.permisos.ver_contratistas} />
+      {notice && (
+        <Alert
+          color="green"
+          withCloseButton
+          closeButtonLabel="Cerrar aviso"
+          onClose={() => navigate(`${location.pathname}${location.search}`, { replace: true, state: null })}
+        >
+          {notice}
+        </Alert>
+      )}
+
+      <SummaryCard enabled={me.permisos.ver_contratistas} mobile={!!mobile} />
 
       <Group gap="sm" align="flex-end">
         <TextInput

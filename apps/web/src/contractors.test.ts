@@ -9,6 +9,12 @@ import {
   nextInboxId,
   type Requirement,
   requirementChip,
+  defaultQuestionnaireView,
+  filterQuestionnaire,
+  type QuestionnaireSection,
+  questionnaireViewCounts,
+  importNotice,
+  summaryCards,
 } from './contractors'
 
 function item(over: Partial<ContractorListItem>): ContractorListItem {
@@ -121,5 +127,102 @@ describe('nextInboxId', () => {
     expect(nextInboxId([1, 2, 3], 1)).toBe(2)
     expect(nextInboxId([1], 1)).toBeNull()
     expect(nextInboxId([1, 2], 9)).toBe(1)
+  })
+})
+
+describe('filtro del cuestionario', () => {
+  const req = (clave: string, over: Partial<Requirement> = {}): Requirement => ({
+    clave,
+    nombre: clave,
+    texto: '',
+    tema: 'legal',
+    aplica: 'aplica',
+    respuestas_permitidas: ['si', 'no', 'na'],
+    exige_archivo: false,
+    envio: null,
+    respondible: true,
+    revisable: false,
+    descargable: true,
+    ...over,
+  })
+  const envio = (estado: string) => ({ estado }) as Requirement['envio']
+  const SECTIONS: QuestionnaireSection[] = [
+    {
+      numero: 1,
+      titulo: 'Legal',
+      requisitos: [
+        req('sin_respuesta'),
+        req('rechazado', { envio: envio('rechazado') }),
+        req('por_revisar', { envio: envio('por_revisar') }),
+        req('aceptado', { envio: envio('aceptado') }),
+      ],
+    },
+    {
+      numero: 3,
+      titulo: 'SSO',
+      requisitos: [
+        req('no_aplica', { aplica: 'no_aplica' }),
+        req('sin_determinar', { aplica: 'sin_determinar' }),
+        // ya no aplica (cambió la ficha): su envío por revisar no cuenta
+        req('no_aplica_por_revisar', { aplica: 'no_aplica', envio: envio('por_revisar') }),
+      ],
+    },
+  ]
+  const keys = (view: Parameters<typeof filterQuestionnaire>[1]) =>
+    filterQuestionnaire(SECTIONS, view).flatMap((s) => s.requisitos.map((r) => r.clave))
+
+  it('«Lo que falta» = sin respuesta o rechazado, solo de lo que aplica', () => {
+    expect(keys('falta')).toEqual(['sin_respuesta', 'rechazado'])
+  })
+
+  it('«Por revisar» = envío por revisar de lo que aplica', () => {
+    expect(keys('por_revisar')).toEqual(['por_revisar'])
+  })
+
+  it('«Todo» deja todo y quita las secciones que quedan vacías', () => {
+    expect(keys('todo')).toHaveLength(7)
+    expect(filterQuestionnaire(SECTIONS, 'falta').map((s) => s.numero)).toEqual([1])
+  })
+
+  it('lo que se acaba de tocar sigue a la vista aunque ya no entre', () => {
+    expect(
+      filterQuestionnaire(SECTIONS, 'falta', new Set(['por_revisar'])).flatMap((s) => s.requisitos.map((r) => r.clave)),
+    ).toEqual(['sin_respuesta', 'rechazado', 'por_revisar'])
+  })
+
+  it('cuenta cada vista', () => {
+    expect(questionnaireViewCounts(SECTIONS)).toEqual({ falta: 2, por_revisar: 1, todo: 7 })
+  })
+
+  it('por defecto: quien gestiona ve lo que falta; quien solo revisa, lo por revisar', () => {
+    expect(defaultQuestionnaireView({ manages: true, reviews: true })).toBe('falta')
+    expect(defaultQuestionnaireView({ manages: true, reviews: false })).toBe('falta')
+    expect(defaultQuestionnaireView({ manages: false, reviews: true })).toBe('por_revisar')
+    expect(defaultQuestionnaireView({ manages: false, reviews: false })).toBe('todo')
+  })
+})
+
+describe('summaryCards', () => {
+  it('una tarjeta por categoría con datos, en el orden de la API', () => {
+    const cards = summaryCards([
+      { categoria: 'riego', completos: 0, con_compromisos: 0, pendientes: 0 },
+      { categoria: 'maquinaria', completos: 1, con_compromisos: 2, pendientes: 3 },
+      { categoria: 'comedores', completos: 0, con_compromisos: 0, pendientes: 1 },
+    ])
+    expect(cards.map((c) => c.categoria)).toEqual(['maquinaria', 'comedores'])
+    expect(cards[0].total).toBe(6)
+  })
+})
+
+describe('importNotice', () => {
+  it('arma el aviso con la respuesta de confirmar', () => {
+    expect(importNotice({ importados: { creados: 50, omitidas: 1 } })).toBe('50 contratistas importados, 1 omitido')
+    expect(importNotice({ importados: { creados: 1, omitidas: 0 } })).toBe('1 contratista importado, 0 omitidos')
+  })
+
+  it('sin estado válido, nada', () => {
+    expect(importNotice(null)).toBeNull()
+    expect(importNotice({ importados: { creados: '2' } })).toBeNull()
+    expect(importNotice({ aviso: 'otro' })).toBeNull()
   })
 })

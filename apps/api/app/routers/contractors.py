@@ -342,6 +342,7 @@ def create(
 class TopicReviewersOut(BaseModel):
     tema: Topic
     revisores: list[PersonRefOut]
+    sin_revisor: bool  # nadie asignado puede revisarlo hoy: lo revisa el Aprobador (§11.8)
 
 
 class ReviewersOut(BaseModel):
@@ -349,10 +350,16 @@ class ReviewersOut(BaseModel):
     candidatos: list[PersonRefOut]  # elegibles: marca de revisor o Aprobador
 
     @classmethod
-    def of(cls, assigned: dict[Topic, list[User]], candidates: list[User]) -> "ReviewersOut":
+    def of(
+        cls, assigned: dict[Topic, list[User]], candidates: list[User], uncovered: frozenset[Topic]
+    ) -> "ReviewersOut":
         return cls(
             temas=[
-                TopicReviewersOut(tema=t, revisores=[PersonRefOut(id=u.id, nombre=u.full_name) for u in assigned[t]])
+                TopicReviewersOut(
+                    tema=t,
+                    revisores=[PersonRefOut(id=u.id, nombre=u.full_name) for u in assigned[t]],
+                    sin_revisor=t in uncovered,
+                )
                 for t in Topic
             ],
             candidatos=[PersonRefOut(id=u.id, nombre=u.full_name) for u in candidates],
@@ -423,6 +430,7 @@ class ImportPreviewOut(BaseModel):
 
 class ImportConfirmOut(BaseModel):
     creados: int
+    omitidas: int
 
 
 @router.get("/importar/plantilla")
@@ -458,8 +466,8 @@ async def import_confirm(
 ) -> ImportConfirmOut:
     imports_service.ensure_can_import(user)
     data = await read_upload(archivo)
-    created = imports_service.confirm(db, user, lote_id, data=data, accept_skipped=acepta_omitidas)
-    return ImportConfirmOut(creados=len(created))
+    created, skipped = imports_service.confirm(db, user, lote_id, data=data, accept_skipped=acepta_omitidas)
+    return ImportConfirmOut(creados=len(created), omitidas=skipped)
 
 
 @router.post("/importar/{lote_id}/descartar", status_code=status.HTTP_204_NO_CONTENT)

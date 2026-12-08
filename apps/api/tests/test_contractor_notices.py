@@ -175,3 +175,66 @@ def test_admin_manager_flag_never_gets_rejection_notices(db, org):
     s = _answer(db, org, "sso.epp")
     svc.review(db, org["rev_sso"], s.id, accept=False, comment="Ilegible")
     assert admin.id not in {n.user_id for n in _notes(db, "contratista_rechazado")}
+
+
+# ---------- temas sin revisor (§11.8, ajuste 2026-12-08) ----------
+
+
+def test_unassigned_topic_goes_to_active_plant_coordinators(db, org, smtp):
+    _answer(db, org, "laboral.quejas")  # Laboral no tiene revisor en el fixture
+    _run(db)
+    by_user = {n.user_id: n.data for n in _notes(db, "contratistas_por_revisar")}
+    # Coordinadores activos (asignados o no); nunca el admin ni los revisores de otros temas
+    assert by_user == {org["coord"].id: {"documentos": 1}, org["coord_asignado"].id: {"documentos": 1}}
+    body = _bodies(smtp)
+    assert "Tienes 1 documento por revisar" in body
+    assert SECRET_NAME not in body and SECRET_NOTE not in body
+
+
+def test_coordinator_counts_assigned_topics_plus_unassigned_ones(db, org, smtp):
+    _answer(db, org, "legal.patente")
+    _answer(db, org, "laboral.quejas")
+    _answer(db, org, "ambiental.residuos")
+    _run(db)
+    by_user = {n.user_id: n.data["documentos"] for n in _notes(db, "contratistas_por_revisar")}
+    # Legal tiene revisor: el coordinador sin tema no lo cuenta; el asignado a Legal, sí
+    assert by_user == {org["rev_legal"].id: 1, org["coord_asignado"].id: 3, org["coord"].id: 2}
+
+
+def test_topic_whose_only_reviewer_is_inactive_counts_as_unassigned(db, org, smtp):
+    org["rev_sso"].active = False
+    db.commit()
+    _answer(db, org, "sso.epp")
+    _run(db)
+    users = {n.user_id for n in _notes(db, "contratistas_por_revisar")}
+    assert users == {org["coord"].id, org["coord_asignado"].id}
+
+
+def test_inactive_coordinator_and_own_submissions_are_left_out(db, org, smtp):
+    org["coord"].active = False
+    db.commit()
+    _answer(db, org, "laboral.quejas", who="coord_asignado")
+    _run(db)
+    assert _notes(db, "contratistas_por_revisar") == []
+
+
+def test_unassigned_notice_is_discarded_once_the_topic_gets_a_reviewer(db, org, smtp, monkeypatch):
+    _answer(db, org, "laboral.quejas")
+    monkeypatch.setattr(alerts, "send_pending", lambda *a, **k: None)  # solo genera
+    alerts.generate(db, today=TODAY, now=NOW)
+    _reviewer(db, "laboral")
+    monkeypatch.undo()
+    _run(db)
+    assert {n.email_status for n in _notes(db, "contratistas_por_revisar")} == {"descartado"}
+    assert smtp.messages == []
+
+
+def test_document_its_only_reviewer_sent_goes_to_coordinators(db, org, smtp):
+    """La cobertura es por documento: si el único revisor del tema lo subió él, no puede revisarlo y lo cuentan los
+    coordinadores (lo revisa el Aprobador), aunque el tema tenga revisor."""
+    org["rev_sso"].contractor_manager = True  # el revisor de SSO también carga documentos
+    db.commit()
+    _answer(db, org, "sso.epp", who="rev_sso")
+    _run(db)
+    users = {n.user_id for n in _notes(db, "contratistas_por_revisar")}
+    assert users == {org["coord"].id, org["coord_asignado"].id}

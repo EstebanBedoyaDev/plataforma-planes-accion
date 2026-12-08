@@ -1,4 +1,4 @@
-import { Anchor, Card, Group, Loader, MultiSelect, SimpleGrid, Stack, Text, Title } from '@mantine/core'
+import { Alert, Anchor, Card, Group, Loader, MultiSelect, SimpleGrid, Stack, Text, Title } from '@mantine/core'
 import { Link, useOutletContext } from 'react-router'
 
 import type { ContractorTopic, Me } from '../auth'
@@ -9,7 +9,8 @@ import { CONTRACTOR_TOPIC_LABEL, CONTRACTOR_TOPIC_SECTIONS } from '../labels'
 
 function TopicCard({ data, topic }: { data: ReviewersOverview; topic: ContractorTopic }) {
   const save = useSetTopicReviewers()
-  const assigned = data.temas.find((t) => t.tema === topic)?.revisores ?? []
+  const row = data.temas.find((t) => t.tema === topic)
+  const assigned = row?.revisores ?? []
   // Quien ya está asignado sigue como opción aunque haya dejado de ser elegible
   const people = new Map([...data.candidatos, ...assigned].map((p) => [p.id, p.nombre]))
   const options = [...people].map(([id, nombre]) => ({ value: String(id), label: nombre }))
@@ -30,6 +31,11 @@ function TopicCard({ data, topic }: { data: ReviewersOverview; topic: Contractor
           disabled={save.isPending}
           onChange={(ids) => save.mutate({ tema: topic, usuarios: ids.map(Number) })}
         />
+        {row?.sin_revisor && (
+          <Alert color="orange" variant="light" p="xs">
+            <Text size="sm">Este tema no tiene revisor: lo revisa el Aprobador.</Text>
+          </Alert>
+        )}
         <ErrorAlert error={save.error} title="No se pudo guardar" />
       </Stack>
     </Card>

@@ -22,7 +22,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, contains_eager, joinedload, selectinload
 
@@ -287,8 +287,9 @@ def _summaries(db: Session, today: date, existing: set[str]) -> int:
 
 
 def _contractor_reviews(db: Session, today: date) -> int:
-    """Uno por día de la planta a cada revisor asignado a algún tema con documentos por revisar (§11.8). Nunca al
-    admin; al coordinador solo si está asignado a un tema (no por ser aprobador)."""
+    """Uno por día de la planta a cada revisor asignado a algún tema, y a cada coordinador de planta activo, con
+    documentos por revisar (§11.8): los de sus temas y, para el coordinador, los de temas sin revisor.
+    Nunca al admin."""
     existing = set(
         db.scalars(
             select(Notification.dedupe_key).where(
@@ -301,7 +302,10 @@ def _contractor_reviews(db: Session, today: date) -> int:
         .where(
             User.active.is_(True),
             User.global_role != p.GlobalRole.ADMIN,
-            User.id.in_(select(ContractorTopicReviewer.user_id)),
+            or_(
+                User.id.in_(select(ContractorTopicReviewer.user_id)),
+                User.global_role == p.GlobalRole.COORDINADOR_PLANTA,
+            ),
         )
         .order_by(User.id)
     ).all()

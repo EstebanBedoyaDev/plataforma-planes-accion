@@ -38,6 +38,21 @@ def assignments(db: Session) -> dict[Topic, list[User]]:
     return out
 
 
+def eligible_reviewers(db: Session) -> dict[Topic, frozenset[int]]:
+    """Tema → ids de los asignados que hoy pueden revisarlo (activos, con la marca de revisor o el rol de
+    coordinador). Un asignado que dejó de ser elegible no cuenta."""
+    out = {}
+    for topic, users in assignments(db).items():
+        out[topic] = frozenset(u.id for u in users if p.can_be_topic_reviewer(actor_of(u)))
+    return out
+
+
+def uncovered_topics(db: Session) -> frozenset[Topic]:
+    """Temas sin revisor (§11.8): ningún asignado puede revisarlos hoy. Los revisa el Aprobador y el aviso diario va a
+    los coordinadores de planta."""
+    return frozenset(t for t, ids in eligible_reviewers(db).items() if not ids)
+
+
 def topics_of(db: Session, user_id: int, *, lock: bool = False) -> list[str]:
     q = select(ContractorTopicReviewer).where(ContractorTopicReviewer.user_id == user_id)
     if lock:
@@ -50,9 +65,9 @@ def candidates(db: Session) -> list[User]:
     return [u for u in users if p.can_be_topic_reviewer(actor_of(u))]
 
 
-def overview(db: Session, actor: User) -> tuple[dict[Topic, list[User]], list[User]]:
+def overview(db: Session, actor: User) -> tuple[dict[Topic, list[User]], list[User], frozenset[Topic]]:
     _require(actor)
-    return assignments(db), candidates(db)
+    return assignments(db), candidates(db), uncovered_topics(db)
 
 
 def set_topic(db: Session, actor: User, topic: Topic, user_ids: list[int]) -> dict[Topic, list[User]]:

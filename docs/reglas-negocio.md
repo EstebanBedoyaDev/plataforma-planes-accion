@@ -1,6 +1,6 @@
 # Reglas de negocio
 
-Estado: **v0.18** (v0.2: decisiones de la reunión con el cliente; v0.3: decisiones de diseño que cierran los
+Estado: **v0.19** (v0.2: decisiones de la reunión con el cliente; v0.3: decisiones de diseño que cierran los
 pendientes de v0.2; ambas registradas el 2026-10-15; v0.4: el cliente decide quién crea acciones y el nombre
 visible "Aprobador", 2026-11-10; v0.5: umbral de "por vencer" e indicadores, 2026-11-11; v0.6: evidencias y archivo original, 2026-11-15; v0.7: gerencia abre las evidencias, conservación y tipos confirmados por el
 cliente, y vistas de solo lectura de la fase 6 (§10), 2026-11-16; v0.8: avisos por correo y en la app (§5), 2026-11-19; v0.9: el jefe puede ser responsable de sus acciones, campos
@@ -16,7 +16,7 @@ total, una sola tarjeta, cuenta regresiva mínima, filtros por tablero y barras 
 completar» en Áreas (§4.1), 2026-12-05; v0.16: el administrador actúa como Aprobador (§2.1) y buscar y filtrar acciones
 en el detalle del plan (§10), 2026-12-05; v0.17: evolución diaria del cumplimiento — fotos diarias por acción,
 reconstrucción desde `audit_log` y gráfico en los tableros (§4.2, §5.4, §5.6), 2026-12-05; v0.18: módulo de
-contratistas, etapa 1 — registro, contratos, revisores por tema y cuestionario RSPO (§11), 2026-12-05 y 2026-12-07). El proyecto se organiza
+contratistas, etapa 1 — registro, contratos, revisores por tema y cuestionario RSPO (§11), 2026-12-05 y 2026-12-07; v0.19: avisos de temas sin revisor a los coordinadores (§11.8), 2026-12-08). El proyecto se organiza
 en **9 fases** (fase 9 = exportar, despliegue, datos reales y piloto) (fase N = antiguo sprint N−1; las referencias "S1"… de este documento son históricas). Los puntos marcados ❓ siguen abiertos; los marcados
 **PENDIENTE** los debe decidir el cliente: no se implementa una solución propia (como mucho, la propuesta por
 defecto o el valor provisional que se indique). La numeración de secciones se conserva porque el código cita `§8`.
@@ -957,9 +957,14 @@ nada que pedir, el botón no aparece.
 ### 11.8 Avisos y resumen
 Con el sistema de §5, **solo conteos y enlaces** (nunca nombres de contratistas ni de requisitos, ni textos):
 - **`contratistas_por_revisar`**: el job lo genera una vez por día de la planta para cada persona **asignada a algún
-  tema** (revisor o coordinador asignado; nunca el admin, ni un Aprobador por serlo) con N > 0 documentos de sus
-  temas (sin los propios); clave `contratistas_por_revisar:u{id}:{fecha}`. Antes de enviar se recalcula N: si llegó
-  a 0, se descarta; el correo dice «Tienes N documentos por revisar» con enlace a `/contratistas/revisar`.
+  tema** (revisor o coordinador asignado) y para cada **coordinador de planta activo**, con N > 0 documentos (sin los
+  propios). N cuenta los temas asignados y, para el coordinador, también los documentos que **ningún revisor asignado
+  puede revisar**: los de **temas sin revisor** (sin asignados, o todos inactivos o sin la marca ni el rol) y los que
+  enviaron o subieron todos los asignados del tema (nadie revisa lo propio). Nunca el admin. Clave
+  `contratistas_por_revisar:u{id}:{fecha}` (uno por persona y día aunque sume las dos cosas). Antes de enviar se
+  recalcula N: si llegó a 0 (revisado o el tema ya tiene revisor), se descarta; el correo dice «Tienes N documentos
+  por revisar» con enlace a `/contratistas/revisar`. En «Revisores por tema», cada tema sin revisor lo avisa: «Este
+  tema no tiene revisor: lo revisa el Aprobador» (ajuste del 2026-12-08, tras la prueba exploratoria).
 - **`contratista_rechazado`**: evento en la transacción del rechazo, a cada gestor activo menos quien rechazó, con
   enlace a `/contratistas/{id}` (en `data` solo los ids). Se descarta si el requisito ya tiene un envío nuevo, el
   contratista está inactivo o el destinatario ya no gestiona contratistas.

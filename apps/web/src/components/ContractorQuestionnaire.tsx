@@ -9,15 +9,17 @@ import {
   Group,
   Modal,
   Progress,
+  SegmentedControl,
   Stack,
   Text,
   Textarea,
   TextInput,
   Title,
+  UnstyledButton,
 } from '@mantine/core'
 import { Dropzone } from '@mantine/dropzone'
 import { useMediaQuery } from '@mantine/hooks'
-import { IconBrandWhatsapp, IconCamera, IconMail, IconUpload } from '@tabler/icons-react'
+import { IconBrandWhatsapp, IconCamera, IconChevronRight, IconMail, IconUpload } from '@tabler/icons-react'
 import { type FormEvent, useState } from 'react'
 
 import { downloadFile } from '../api'
@@ -26,6 +28,11 @@ import {
   type Answer,
   type Contractor,
   type ContractorStatus,
+  defaultQuestionnaireView,
+  filterQuestionnaire,
+  QUESTIONNAIRE_VIEWS,
+  type QuestionnaireView,
+  questionnaireViewCounts,
   type Requirement,
   requirementChip,
   requirementFilePath,
@@ -41,6 +48,7 @@ import {
   formatDate,
   formatSize,
   labelOf,
+  QUESTIONNAIRE_VIEW_LABEL,
   REQUIREMENT_CHIP_COLOR,
   REQUIREMENT_CHIP_LABEL,
 } from '../labels'
@@ -230,17 +238,30 @@ function RequirementRow({
   contractor,
   req,
   onDialog,
+  onTouch,
+  collapsible,
 }: {
   contractor: Contractor
   req: Requirement
   onDialog: (d: Dialog) => void
+  /** Avisa que se respondió o se subió algo: el requisito sigue a la vista aunque ya no entre en el filtro. */
+  onTouch: (clave: string) => void
+  /** En el celular: plegado, con el nombre y el chip a la vista; lo demás al tocarlo. */
+  collapsible: boolean
 }) {
   const upload = useUploadRequirementFile()
   const [progress, setProgress] = useState<string | null>(null)
+  const [open, setOpen] = useState(false)
   const chip = requirementChip(req)
   const allows = (a: Answer) => req.respuestas_permitidas.includes(a)
+  const expanded = !collapsible || open
+  const ask = (kind: Answer) => {
+    onTouch(req.clave)
+    onDialog({ kind, req })
+  }
 
   async function send(files: File[]) {
+    onTouch(req.clave)
     upload.reset()
     // Uno por petición y en orden: el primero crea el envío y los demás se suman (tope de cuerpo de una evidencia)
     for (const [i, file] of files.entries()) {
@@ -262,21 +283,45 @@ function RequirementRow({
       aria-label={req.nombre}
       style={{ borderTop: '1px solid var(--mantine-color-gray-3)' }}
     >
-      <Group justify="space-between" align="flex-start" wrap="nowrap" gap="xs">
-        <Stack gap={0} style={{ minWidth: 0 }}>
-          <Text size="sm" fw={600}>
-            {req.nombre}
-          </Text>
-          <Text size="xs" c="dimmed" lineClamp={3}>
-            {req.texto}
-          </Text>
-        </Stack>
-        <Badge variant="light" color={REQUIREMENT_CHIP_COLOR[chip]} style={{ flexShrink: 0 }}>
-          {labelOf(REQUIREMENT_CHIP_LABEL, chip)}
-        </Badge>
-      </Group>
-      <SubmissionDetail req={req} />
-      {req.respondible && (
+      {collapsible ? (
+        <UnstyledButton onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+          <Group justify="space-between" align="center" wrap="nowrap" gap="xs">
+            <Group gap={4} wrap="nowrap" style={{ minWidth: 0 }}>
+              <IconChevronRight
+                size={16}
+                style={{ flexShrink: 0, transform: open ? 'rotate(90deg)' : undefined, transition: 'transform 150ms' }}
+              />
+              <Text size="sm" fw={600}>
+                {req.nombre}
+              </Text>
+            </Group>
+            <Badge variant="light" color={REQUIREMENT_CHIP_COLOR[chip]} style={{ flexShrink: 0 }}>
+              {labelOf(REQUIREMENT_CHIP_LABEL, chip)}
+            </Badge>
+          </Group>
+        </UnstyledButton>
+      ) : (
+        <Group justify="space-between" align="flex-start" wrap="nowrap" gap="xs">
+          <Stack gap={0} style={{ minWidth: 0 }}>
+            <Text size="sm" fw={600}>
+              {req.nombre}
+            </Text>
+            <Text size="xs" c="dimmed" lineClamp={3}>
+              {req.texto}
+            </Text>
+          </Stack>
+          <Badge variant="light" color={REQUIREMENT_CHIP_COLOR[chip]} style={{ flexShrink: 0 }}>
+            {labelOf(REQUIREMENT_CHIP_LABEL, chip)}
+          </Badge>
+        </Group>
+      )}
+      {collapsible && open && (
+        <Text size="xs" c="dimmed">
+          {req.texto}
+        </Text>
+      )}
+      {expanded && <SubmissionDetail req={req} />}
+      {expanded && req.respondible && (
         <Stack gap={6}>
           <ErrorAlert error={upload.error} title="No se pudo subir el archivo" />
           <Dropzone
@@ -310,17 +355,17 @@ function RequirementRow({
               )}
             </FileButton>
             {allows('no') && (
-              <Button size="compact-xs" variant="default" onClick={() => onDialog({ kind: 'no', req })}>
+              <Button size="compact-xs" variant="default" onClick={() => ask('no')}>
                 No lo tiene
               </Button>
             )}
             {allows('na') && (
-              <Button size="compact-xs" variant="default" onClick={() => onDialog({ kind: 'na', req })}>
+              <Button size="compact-xs" variant="default" onClick={() => ask('na')}>
                 No aplica
               </Button>
             )}
             {!req.exige_archivo && (
-              <Button size="compact-xs" variant="subtle" onClick={() => onDialog({ kind: 'si', req })}>
+              <Button size="compact-xs" variant="subtle" onClick={() => ask('si')}>
                 Sí, sin archivo
               </Button>
             )}
@@ -332,10 +377,18 @@ function RequirementRow({
 }
 
 /** Cuestionario CUM-FOR-RSPO-01 en la ficha: por sección, un renglón por requisito (reglas-negocio §11.5). */
-export function ContractorQuestionnaire({ contractor }: { contractor: Contractor }) {
+export function ContractorQuestionnaire({ contractor, reviews }: { contractor: Contractor; reviews: boolean }) {
   const [dialog, setDialog] = useState<Dialog>(null)
   const mobile = useMediaQuery('(max-width: 48em)')
   const q = contractor.cuestionario
+  const [view, setView] = useState<QuestionnaireView>(() =>
+    defaultQuestionnaireView({ manages: contractor.editable, reviews }),
+  )
+  // Lo que se respondió o subió en esta vista sigue a la vista hasta cambiar de filtro
+  const [touched, setTouched] = useState<ReadonlySet<string>>(new Set())
+  const touch = (clave: string) => setTouched((t) => (t.has(clave) ? t : new Set(t).add(clave)))
+  const counts = questionnaireViewCounts(q.secciones)
+  const sections = filterQuestionnaire(q.secciones, view, touched)
   const title =
     dialog && (dialog.kind === 'no' ? 'No lo tiene' : dialog.kind === 'na' ? 'No aplica' : 'Sí, sin archivo')
 
@@ -358,7 +411,23 @@ export function ContractorQuestionnaire({ contractor }: { contractor: Contractor
             Faltan datos de la ficha: {contractor.faltantes_ficha.join(', ')}.
           </Text>
         )}
-        {q.secciones.map((s) => (
+        <SegmentedControl
+          aria-label="Qué requisitos ver"
+          value={view}
+          onChange={(v) => {
+            setView(v as QuestionnaireView)
+            setTouched(new Set())
+          }}
+          fullWidth={!!mobile}
+          orientation={mobile ? 'vertical' : 'horizontal'} // a 390 px, en fila no cabe
+          data={QUESTIONNAIRE_VIEWS.map((v) => ({ value: v, label: `${QUESTIONNAIRE_VIEW_LABEL[v]} (${counts[v]})` }))}
+        />
+        {sections.length === 0 && (
+          <Text size="sm" c="dimmed">
+            {view === 'falta' ? 'No falta nada por pedir.' : 'No hay nada por revisar.'}
+          </Text>
+        )}
+        {sections.map((s) => (
           <Stack key={s.numero} gap={0}>
             <Text fw={700} size="sm" mt="sm">
               {s.numero}. {s.titulo}{' '}
@@ -367,7 +436,14 @@ export function ContractorQuestionnaire({ contractor }: { contractor: Contractor
               </Text>
             </Text>
             {s.requisitos.map((r) => (
-              <RequirementRow key={r.clave} contractor={contractor} req={r} onDialog={setDialog} />
+              <RequirementRow
+                key={r.clave}
+                contractor={contractor}
+                req={r}
+                onDialog={setDialog}
+                onTouch={touch}
+                collapsible={!!mobile}
+              />
             ))}
           </Stack>
         ))}

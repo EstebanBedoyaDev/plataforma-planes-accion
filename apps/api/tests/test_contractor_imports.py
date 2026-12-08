@@ -118,7 +118,7 @@ def test_confirm_creates_all_with_service_scope_and_audit(db, org, login_as):
     assert _confirm(c, lote, data, accept=False).status_code == 422  # hay omitidas: hay que aceptarlo
     r = _confirm(c, lote, data)
     assert r.status_code == 201, r.text
-    assert r.json() == {"creados": 3}
+    assert r.json() == {"creados": 3, "omitidas": 3}  # para el aviso «N importados, M omitidos»
     rows = db.scalars(select(Contractor).order_by(Contractor.id)).all()
     assert [x.activity_scope for x in rows] == ["servicio_general"] * 3
     assert [x.template_version for x in rows] == ["4.0"] * 3

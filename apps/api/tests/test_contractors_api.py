@@ -318,6 +318,17 @@ def test_user_list_shows_the_marks_and_if_they_are_editable(db, org, login_as):
 # ---------- revisores por tema ----------
 
 
+def test_topics_without_an_active_reviewer_are_flagged(db, org, login_as):
+    """«Este tema no tiene revisor: lo revisa el Aprobador»: sin asignados, o con todos inactivos."""
+    c = login_as(org["coord"])
+    flags = {t["tema"]: t["sin_revisor"] for t in c.get(f"{BASE}/revisores").json()["temas"]}
+    assert flags == {"legal": False, "laboral": True, "sso": False, "ambiental": True, "trazabilidad": True}
+    org["rev_sso"].active = False
+    db.commit()
+    flags = {t["tema"]: t["sin_revisor"] for t in c.get(f"{BASE}/revisores").json()["temas"]}
+    assert flags["sso"] is True
+
+
 def test_topic_reviewers_overview_and_change(db, org, login_as):
     c = login_as(org["coord"])
     body = c.get(f"{BASE}/revisores").json()
