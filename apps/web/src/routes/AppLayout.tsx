@@ -1,12 +1,13 @@
-import { ActionIcon, AppShell, Burger, Button, Group, NavLink, Stack, Text } from '@mantine/core'
+import { ActionIcon, Alert, AppShell, Burger, Button, Group, NavLink, Stack, Text } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
-import { IconLogout } from '@tabler/icons-react'
+import { IconLogout, IconMailOff } from '@tabler/icons-react'
 import { Link, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router'
 
 import { type Me, useLogout } from '../auth'
 import { APP_NAME, LOGO_WHITE } from '../brand'
 import { DASHBOARD_TITLE } from '../labels'
 import { NotificationBell } from '../components/NotificationBell'
+import { mailAlertText, useMailHealth } from '../mailHealth'
 
 interface MenuItem {
   to: string
@@ -119,8 +120,22 @@ export function AppLayout() {
         </Stack>
       </AppShell.Navbar>
       <AppShell.Main>
+        <MailHealthAlert enabled={me.permisos.ver_estado_correos} />
         <Outlet context={me} />
       </AppShell.Main>
     </AppShell>
+  )
+}
+
+/** Correos detenidos (2026-12-08): solo el admin y los Aprobadores (`ver_estado_correos`); color de alerta, no de marca. */
+function MailHealthAlert({ enabled }: { enabled: boolean }) {
+  const health = useMailHealth(enabled)
+  const text = enabled ? mailAlertText(health.data) : null
+  if (!text) return null
+  return (
+    <Alert color="red" variant="light" icon={<IconMailOff aria-hidden />} mb="md" role="alert" title={text}>
+      Revisa el servidor de correo (contraseña de aplicación o cuota diaria) y el job de avisos. Los avisos siguen en la
+      campana.
+    </Alert>
   )
 }

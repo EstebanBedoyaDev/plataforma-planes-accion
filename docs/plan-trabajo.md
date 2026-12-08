@@ -80,6 +80,23 @@ Detalle en `docs/reglas-negocio.md` §11 (v0.18). Ramas `feat/f10-contratistas-r
 8. **Fuera (etapa 2):** compromisos como planes de acción, avisos de vencimiento, enlace para el contratista,
    encuesta de 15 preguntas y reabrir un requisito aceptado.
 
+### Decisiones del cliente (2026-12-08) — cierre de la fase 10 antes de desplegar
+Cinco PR apilados (react-router, alerta de correos, contratistas etapa 2, compromisos y exportación); detalle en
+`docs/reglas-negocio.md` §5.4 y §11.
+1. **La planta está en Guatemala** (confirmado): `PLANT_TZ=America/Guatemala`, UTC-6 sin horario de verano.
+2. **Alerta de correos:** el 30/11 el envío falló cinco días sin que nadie lo notara. El admin y los Aprobadores ven
+   en la app «Los correos no están saliendo desde <fecha>: N pendientes» si hay avisos con el correo pendiente desde
+   hace más de 2 horas o la última ejecución del job terminó con el envío detenido.
+3. **Los compromisos de contratistas no cuentan** en los indicadores de Áreas ni en el inicio: van aparte, en un
+   plan propio con resumen en el módulo Contratistas. Gerencia no ve ese plan (como el módulo, 2026-12-07); la gestora
+   responsable sí recibe sus avisos de plazo y las ve en «Mis acciones abiertas» y el calendario.
+4. **La acción de un compromiso se cierra sola** cuando el revisor del tema acepta el documento (excepción a «el
+   Aprobador marca cumplida»).
+5. **Puesta a punto automática:** el Aprobador elige la gestora responsable en «Revisores por tema»; el departamento
+   «Contratistas» y su plan se crean solos.
+6. **Siguen fuera:** la encuesta de 15 preguntas (hasta que el cliente la pida) y el enlace para que el contratista
+   suba sus documentos (en pausa).
+
 ### Decisiones del cliente (2026-12-05) — admin, buscar y filtrar, reprogramar en bloque
 Detalle en `docs/reglas-negocio.md` v0.15 (y v0.16 con los puntos 1 y 2). Se entregan en dos PR: primero 3 y 4,
 después 1 y 2.
@@ -336,6 +353,6 @@ Resuelto (2026-11-11):
 - **Conservación de evidencias (2026-11-16):** no se borran nunca. Tipos: fotos del teléfono, Word y Excel.
 
 Abiertas:
-1. ¿País de la planta? (define la ley de datos personales y la zona horaria).
+1. ~~¿País de la planta?~~ Guatemala, confirmado el 2026-12-08 (zona horaria `America/Guatemala`).
 2. ¿Tamaño típico de las evidencias (fotos, PDF)? (para dimensionar el disco: no se borran nunca)
 3. ¿Soporte mensual después de la entrega? ¿Quién paga el hosting después de la entrega?

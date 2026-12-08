@@ -288,7 +288,10 @@ def test_auth_or_quota_stops_sending_and_keeps_everything_pending(db, org, smtp,
     assert (r.sent, r.failed, r.stopped_code, r.pending) == (0, 0, code, 2)
     assert all((n.email_status, n.attempts) == ("pendiente", 0) for n in _notes(db))
     assert code in r.summary_line()
-    assert _run(db).sent == 2  # al resolverlo, sale todo
+    assert db.get(AlertRun, r.run_id).stopped_code == code  # alerta del admin y los Aprobadores (2026-12-08)
+    r2 = _run(db)
+    assert r2.sent == 2  # al resolverlo, sale todo
+    assert db.get(AlertRun, r2.run_id).stopped_code is None
 
 
 def test_crash_after_claim_is_not_resent(db, org, smtp):

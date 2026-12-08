@@ -393,6 +393,9 @@ class AlertRun(Base):
     sent: Mapped[int] = mapped_column(Integer, default=0)  # correos
     failed: Mapped[int] = mapped_column(Integer, default=0)
     discarded: Mapped[int] = mapped_column(Integer, default=0)
+    # Código SMTP si el envío se detuvo (autenticación, cuota diaria, remitente rechazado): alerta del admin y los
+    # Aprobadores (reglas-negocio §5.4). Solo el código, nunca el texto del servidor.
+    stopped_code: Mapped[str | None] = mapped_column(String(20))
 
 
 class ActionSnapshot(Base):

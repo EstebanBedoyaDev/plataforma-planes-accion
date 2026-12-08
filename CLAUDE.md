@@ -104,7 +104,9 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
   (`app/domain/alerts.py`), avisos de eventos dentro de la transacción del cambio (`app/services/notifications.py`,
   llamado desde `actions`, `plans` e `imports`), job (`app/services/alerts.py`, `app/cli/alerts.py`: generación diaria
   con marcador `alert_runs`, cerrojo `GET_LOCK`, un correo por persona, tope diario, reintentos, descarte antes de
-  enviar), correo (`app/mailer.py` con smtplib, `app/mail_templates.py`, `app/cli/mail_test.py`) y campana
+  enviar), correo (`app/mailer.py` con smtplib, `app/mail_templates.py`, `app/cli/mail_test.py`), alerta de correos
+  detenidos (2026-12-08: `app/domain/mail_health.py`, `GET /api/v1/estado-correos`, `alert_runs.stopped_code`,
+  `permisos.ver_estado_correos`; web `src/mailHealth.ts`) y campana
   (`app/routers/notifications.py`, `GET /api/v1/notificaciones`; web: `components/NotificationBell.tsx`,
   `src/notifications.ts`). Fase 8: el jefe puede ser responsable de sus acciones (`permissions.can_self_assign`, solo
   al crear); `plans.end_date` (API `fecha_fin`, obligatoria en planes nuevos) y `actions.district/farm/category`
