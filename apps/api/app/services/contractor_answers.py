@@ -79,7 +79,7 @@ def latest_by_contractor(db: Session, ids: Iterable[int]) -> dict[int, dict[str,
         select(ContractorSubmission)
         .where(
             ContractorSubmission.contractor_id.in_(ids),
-            ContractorSubmission.status != q.Review.REEMPLAZADA,
+            ContractorSubmission.status.not_in(q.SUPERSEDED),
         )
         .order_by(ContractorSubmission.id)
     )
@@ -115,6 +115,8 @@ class RequirementView:
     descargable: bool  # puede ver y descargar sus archivos
     reabrible: bool  # el Aprobador puede reabrirlo (aceptado, contratista activo, requisito que aplica)
     expiry: q.Expiry | None  # aceptado con «Vence el»: vence pronto o vencido
+    retirable: bool = False  # respuesta por revisar sin archivo que se puede retirar (fase 11)
+    retirable_files: frozenset[int] = frozenset()  # archivos del envío por revisar que se pueden quitar
 
 
 @dataclass(frozen=True)
@@ -140,6 +142,7 @@ def questionnaire(db: Session, actor: User, c: Contractor, today: date) -> Quest
     for r in t.requirements:
         applies = q.applicable(r, ficha)
         s = latest.get(r.key)
+        pending = s is not None and s.status == q.Review.POR_REVISAR and can_edit and applies is q.Applies.YES
         views.append(
             RequirementView(
                 requirement=r,
@@ -164,6 +167,14 @@ def questionnaire(db: Session, actor: User, c: Contractor, today: date) -> Quest
                     and p.can_reopen_requirement(a, actor_took_part=_took_part(s, actor.id))
                 ),
                 expiry=q.expiry_of(s.expires_on, today) if s is not None and s.status == q.Review.ACEPTADO else None,
+                retirable=pending
+                and not s.files
+                and p.can_withdraw_requirement(a, actor_is_author=s.submitted_by == actor.id),
+                retirable_files=frozenset(
+                    f.id
+                    for f in (s.files if pending else [])
+                    if p.can_withdraw_requirement(a, actor_is_author=f.uploaded_by == actor.id)
+                ),
             )
         )
     return QuestionnaireView(
@@ -190,7 +201,7 @@ def _latest(db: Session, contractor_id: int, key: str, *, lock: bool = True) -> 
         .where(
             ContractorSubmission.contractor_id == contractor_id,
             ContractorSubmission.requirement_key == key,
-            ContractorSubmission.status != q.Review.REEMPLAZADA,
+            ContractorSubmission.status.not_in(q.SUPERSEDED),
         )
         .order_by(ContractorSubmission.id.desc())
         .limit(1)
@@ -361,12 +372,13 @@ def upload_file(
     with storage.stage(src, max_bytes=settings.evidence_max_bytes, allowed=EVIDENCE_KINDS) as staged:
         contractors_service.lock(db, c)
         latest = _check_answerable(db, c, r, today=today)
-        # Mismo requisito: el envío por revisar y los rechazados (no se reenvía lo rechazado); un envío reemplazado no
-        # cuenta (subir A, cambiar a N/A y volver a «Sí» con A es válido).
+        # Mismo requisito: el envío por revisar y los rechazados (no se reenvía lo rechazado); un envío reemplazado o
+        # retirado no cuenta (subir A, cambiar a N/A y volver a «Sí» con A es válido; quitar A y volver a subirlo
+        # también).
         same_requirement = select(ContractorSubmission.id).where(
             ContractorSubmission.contractor_id == c.id,
             ContractorSubmission.requirement_key == r.key,
-            ContractorSubmission.status != q.Review.REEMPLAZADA,
+            ContractorSubmission.status.not_in(q.SUPERSEDED),
         )
         dup = db.scalar(
             select(ContractorFile.id).where(
@@ -448,9 +460,9 @@ def review(
             expires_on = None
     except q.AnswerError as e:
         raise _invalid(e) from e
-    # Foto nueva antes del cerrojo (REPEATABLE READ): así se ven los archivos que otro confirmó mientras tanto
+    # Foto nueva con el cerrojo como primera lectura (REPEATABLE READ): así se ven los archivos que otro confirmó
     db.rollback()
-    c = contractors_service.lock(db, db.get(Contractor, contractor_id))
+    c = contractors_service.lock_id(db, contractor_id)
     s = db.get(ContractorSubmission, submission_id, with_for_update=True)
     contractors_service.ensure_active(c)
     if s.status != q.Review.POR_REVISAR:
@@ -506,8 +518,8 @@ def reopen(db: Session, actor: User, submission_id: int, *, reason: str | None, 
         motivo = q.clean_note(reason, what="el motivo para reabrir")
     except q.AnswerError as e:
         raise _invalid(e) from e
-    db.rollback()  # foto nueva tras el cerrojo (REPEATABLE READ)
-    c = contractors_service.lock(db, db.get(Contractor, contractor_id))
+    db.rollback()  # foto nueva tras el cerrojo (REPEATABLE READ): el cerrojo es la primera lectura
+    c = contractors_service.lock_id(db, contractor_id)
     s = db.get(ContractorSubmission, submission_id, with_for_update=True)
     contractors_service.ensure_active(c)
     r = _requirement(c, s.requirement_key)
@@ -534,6 +546,88 @@ def reopen(db: Session, actor: User, submission_id: int, *, reason: str | None, 
     contractor_commitments.on_reopened(db, actor, s, today=today)
     db.commit()
     return s
+
+
+# ---------- quitar lo subido por error (fase 11) ----------
+
+NOT_WITHDRAWABLE = "Solo se quita lo que está por revisar: lo aceptado se corrige con «Reabrir»"
+
+
+def _withdraw_target(db: Session, submission_id: int) -> tuple[ContractorSubmission, Contractor]:
+    """Cerrojo del contratista y el envío bloqueado, con las comprobaciones comunes (activo, por revisar, aplica)."""
+    contractor_id = db.get(ContractorSubmission, submission_id).contractor_id
+    db.rollback()  # el cerrojo es la primera lectura: los conteos de después ven lo que otro confirmó (REPEATABLE READ)
+    c = contractors_service.lock_id(db, contractor_id)
+    s = db.get(ContractorSubmission, submission_id, with_for_update=True, populate_existing=True)
+    contractors_service.ensure_active(c)
+    if s.status != q.Review.POR_REVISAR:
+        raise Conflict(NOT_WITHDRAWABLE)
+    if q.applicable(_requirement(c, s.requirement_key), ficha_of(c)) is not q.Applies.YES:
+        raise Conflict(NOT_APPLICABLE)
+    return s, c
+
+
+def _withdraw_submission(db: Session, actor: User, s: ContractorSubmission) -> None:
+    s.status = q.Review.RETIRADA.value
+    audit.record(
+        db,
+        entity="contractor_submission",
+        entity_id=s.id,
+        event="withdraw",
+        user_id=actor.id,
+        diff={"status": [q.Review.POR_REVISAR.value, q.Review.RETIRADA.value], "requisito": s.requirement_key},
+    )
+
+
+def withdraw_file(db: Session, actor: User, file_id: int) -> int:
+    """Quita un archivo de un envío por revisar (fila y archivo físico, como retirar una evidencia). Si era el último,
+    el envío queda retirado y el requisito vuelve a «Lo que falta». El archivo se borra del storage después del
+    commit. «Vence el» del envío se conserva si quedan archivos (el revisor lo corrige al aceptar). Devuelve el id del
+    contratista."""
+    a = actor_of(actor)
+    f = db.get(ContractorFile, file_id)
+    if f is None or not p.can_view_contractors(a):
+        raise NotFound(FILE_NOT_FOUND)
+    if not p.can_edit_contractors(a):  # antes del cerrojo y de los 409: quien solo revisa no quita nada
+        raise Forbidden("Solo quita un archivo quien lo subió o un Aprobador")
+    s, c = _withdraw_target(db, f.submission_id)
+    f = db.get(ContractorFile, file_id, with_for_update=True, populate_existing=True)
+    if f is None:  # otra petición lo quitó mientras se esperaba el cerrojo
+        raise NotFound(FILE_NOT_FOUND)
+    if not p.can_withdraw_requirement(a, actor_is_author=f.uploaded_by == actor.id):
+        raise Forbidden("Solo quita un archivo quien lo subió o un Aprobador")
+    key = f.storage_key
+    diff = {"submission_id": s.id, "mime": f.mime_type, "size": f.size_bytes, "sha256": f.sha256}  # nunca el nombre
+    db.delete(f)
+    db.flush()
+    audit.record(db, entity="contractor_file", entity_id=file_id, event="withdraw", user_id=actor.id, diff=diff)
+    remaining = db.scalar(select(func.count(ContractorFile.id)).where(ContractorFile.submission_id == s.id))
+    if remaining == 0:
+        _withdraw_submission(db, actor, s)
+    db.commit()
+    storage.delete(key)
+    return c.id
+
+
+def withdraw_submission(db: Session, actor: User, submission_id: int) -> int:
+    """Retira una respuesta por revisar sin archivo («Sí» sin archivo, «No», «N/A»): el requisito vuelve a lo que
+    tenía antes (sin respuesta, o el rechazado o reabierto anterior). Con archivos se quitan uno a uno. Con commit;
+    devuelve el id del contratista."""
+    a = actor_of(actor)
+    s = db.get(ContractorSubmission, submission_id)
+    if s is None or not p.can_view_contractors(a):
+        raise NotFound(SUBMISSION_NOT_FOUND)
+    if not p.can_edit_contractors(a):
+        raise Forbidden("Solo retira una respuesta quien la envió o un Aprobador")
+    s, c = _withdraw_target(db, submission_id)
+    if not p.can_withdraw_requirement(a, actor_is_author=s.submitted_by == actor.id):
+        raise Forbidden("Solo retira una respuesta quien la envió o un Aprobador")
+    has_files = db.scalar(select(func.count(ContractorFile.id)).where(ContractorFile.submission_id == s.id))
+    if has_files:
+        raise Conflict("Esta respuesta tiene archivos: quítalos uno a uno")
+    _withdraw_submission(db, actor, s)
+    db.commit()
+    return c.id
 
 
 def active_managers(db: Session) -> list[User]:

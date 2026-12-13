@@ -180,7 +180,10 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
   hallazgo ni la acción. Exportación para auditoría (§11.11): `app/domain/contractor_export.py` (celdas, códigos,
   `safe` contra fórmulas), `app/services/contractor_exports.py` (`GET /contratistas/exportar`,
   `GET /contratistas/{id}/expediente`), `permissions.can_export_contractors`/`can_download_dossier`,
-  `permisos.exportar_contratistas` y `expediente_descargable`; web `components/DownloadButton.tsx`.
+  `permisos.exportar_contratistas` y `expediente_descargable`; web `components/DownloadButton.tsx`. Fase 11: quitar lo subido
+  por error (`contractor_answers.withdraw_file`/`withdraw_submission`, estado `retirada` con `q.SUPERSEDED`,
+  `permissions.can_withdraw_requirement`, `retirable` en archivo y requisito) y pedir un solo documento
+  (`contractorMessages.whatsappLinkFor`/`mailtoLinkFor`).
   `sql/schema_mysql.sql` es solo
   referencia.
 - El rol `coordinador_planta` se muestra al usuario como **"Aprobador"** (`labels.ts` y mensajes de la API); el

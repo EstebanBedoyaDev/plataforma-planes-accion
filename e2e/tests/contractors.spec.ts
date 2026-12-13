@@ -185,13 +185,13 @@ test('cuestionario: la gestora responde, Legal revisa en la bandeja y la gestora
   await expect(page.getByText('1 de 29 requisitos chequeados')).toBeVisible()
   await expect(escritura.getByText('Chequeado')).toBeVisible()
   await expect(patente.getByText('Rechazado: Falta la fecha de compromiso firmada (prueba)')).toBeVisible()
-  const wa = await page.getByRole('link', { name: 'Pedir por WhatsApp' }).getAttribute('href')
+  const wa = await page.getByRole('link', { name: 'Pedir por WhatsApp', exact: true }).getAttribute('href')
   expect(wa).toMatch(/^https:\/\/wa\.me\/50255550120\?text=/)
   const text = decodeURIComponent(wa!.split('text=')[1])
   expect(text).toContain('Hola, Contacto Ficticio:')
   expect(text).toContain('- Patente de comercio') // rechazado: se vuelve a pedir
   expect(text).not.toContain('Escritura constitutiva') // chequeado
-  const mail = await page.getByRole('link', { name: 'Pedir por correo' }).getAttribute('href')
+  const mail = await page.getByRole('link', { name: 'Pedir por correo', exact: true }).getAttribute('href')
   expect(mail).toMatch(/^mailto:cuestionario@example\.com\?subject=/)
 
   const bell = (await (await gestoraApi.get('/api/v1/notificaciones?limite=50')).json()) as {

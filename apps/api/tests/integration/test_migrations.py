@@ -229,3 +229,37 @@ def test_commitments_downgrade_turns_contractor_departments_into_areas(engine, m
     finally:
         _cleanup(engine)
         command.upgrade(migrated, "head")
+
+
+WITHDRAWN_REV, BEFORE_WITHDRAWN_REV = "b8e1f3a5c7d9", COMMITMENTS_REV
+
+
+def test_withdrawn_submission_downgrade_turns_it_into_replaced(engine, migrated):
+    """Fase 11 (§11.5): bajar convierte `retirada` en `reemplazada` antes de quitar el valor del ENUM; volver a subir
+    deja todo como estaba."""
+    try:
+        with engine.begin() as conn:
+            _insert_org(conn)
+            conn.execute(
+                text(
+                    "INSERT INTO contractors (id, name, name_key, active, template_code, template_version) "
+                    "VALUES (1, 'Contratista Ficticio', 'contratista ficticio', 1, 'CUM-FOR-RSPO-01', '4.0')"
+                )
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO contractor_submissions (contractor_id, requirement_key, answer, status, submitted_by, "
+                    "submitted_at) VALUES (1, 'legal.rtu', 'si', 'retirada', 1, '2026-12-13 12:00:00')"
+                )
+            )
+        command.downgrade(migrated, BEFORE_WITHDRAWN_REV)
+        with engine.connect() as conn:
+            assert conn.execute(text("SELECT status FROM contractor_submissions")).scalar_one() == "reemplazada"
+        command.upgrade(migrated, "head")
+        command.check(migrated)
+    finally:
+        with engine.begin() as conn:
+            for table in ("contractor_submissions", "contractors"):
+                conn.execute(text(f"DELETE FROM {table}"))
+        _cleanup(engine)
+        command.upgrade(migrated, "head")

@@ -45,6 +45,11 @@ class Review(StrEnum):
     RECHAZADO = "rechazado"
     REEMPLAZADA = "reemplazada"  # un envío nuevo la sustituyó antes de revisarla
     REABIERTA = "reabierta"  # el Aprobador reabrió un aceptado (etapa 2): vuelve a «falta», como un rechazado
+    RETIRADA = "retirada"  # se quitó por error antes de revisarla (fase 11): como si no se hubiera enviado
+
+
+# Envíos que ya no son el estado de su requisito: nunca son «el último» ni cuentan como duplicado (§11.5).
+SUPERSEDED = (Review.REEMPLAZADA, Review.RETIRADA)
 
 
 class Applies(StrEnum):
@@ -429,7 +434,7 @@ def evaluate(
         r.short_name
         for r in applies
         if (s := states.get(r.key)) is None
-        or s.review in (Review.RECHAZADO, Review.REEMPLAZADA, Review.REABIERTA)
+        or s.review in (Review.RECHAZADO, Review.REABIERTA, *SUPERSEDED)
         or r in expired
     ]
     missing_ficha = [label for f, label in FICHA_REQUIRED if getattr(ficha, f) in (None, "")]

@@ -109,6 +109,7 @@ describe('requirementChip', () => {
     revisable: false,
     descargable: true,
     reabrible: false,
+    retirable: false,
     vencimiento: null,
   }
 
@@ -156,6 +157,7 @@ describe('filtro del cuestionario', () => {
     revisable: false,
     descargable: true,
     reabrible: false,
+    retirable: false,
     vencimiento: null,
     ...over,
   })
