@@ -6,7 +6,7 @@ import re
 import unicodedata
 from datetime import date
 
-from app.domain.contractor_questionnaire import Answer, Applies, Expiry, Requirement, Review, Template
+from app.domain.contractor_questionnaire import SUPERSEDED, Answer, Applies, Expiry, Requirement, Review, Template
 
 FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 STATUS_LABEL = {"pendiente": "Pendiente", "con_compromisos": "Con compromisos", "completo": "Completo"}
@@ -17,6 +17,7 @@ REVIEW_LABEL = {
     Review.RECHAZADO: "Rechazado",
     Review.REEMPLAZADA: "Reemplazado",
     Review.REABIERTA: "Reabierto",
+    Review.RETIRADA: "Retirado",
 }
 
 
@@ -60,7 +61,7 @@ def requirement_cell(
         return "No aplica"
     if applies is Applies.UNKNOWN:
         return "Falta un dato de la ficha"
-    if review is None or review is Review.REEMPLAZADA:
+    if review is None or review in SUPERSEDED:
         return "Falta"
     if review is Review.ACEPTADO:
         if expiry is Expiry.VENCIDO:

@@ -307,6 +307,13 @@ def can_reopen_requirement(a: Actor, *, actor_took_part: bool) -> bool:
     return not actor_took_part and is_approver(a)
 
 
+def can_withdraw_requirement(a: Actor, *, actor_is_author: bool) -> bool:
+    """Quitar lo que se subió por error (fase 11, §11.5): un archivo de un envío por revisar (lo quita quien lo subió)
+    o una respuesta por revisar sin archivo (quien la envió), o un aprobador. Siempre alguien que gestiona
+    contratistas: un revisor no quita nada. Que siga por revisar lo decide quien conoce el envío."""
+    return can_edit_contractors(a) and (actor_is_author or is_approver(a))
+
+
 def can_download_requirement_file(a: Actor, topic: Topic) -> bool:
     """Ver o descargar un documento del cuestionario: quien lo gestiona (aprobadores y gestores) o lo revisa."""
     return can_edit_contractors(a) or can_review_topic(a, topic)

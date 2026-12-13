@@ -269,7 +269,7 @@ CREATE TABLE contractor_submissions (
 	answer ENUM('si','no','na') NOT NULL, 
 	commitment_date DATE, 
 	note VARCHAR(500), 
-	status ENUM('por_revisar','aceptado','rechazado','reemplazada','reabierta') NOT NULL, 
+	status ENUM('por_revisar','aceptado','rechazado','reemplazada','reabierta','retirada') NOT NULL, 
 	submitted_by INTEGER NOT NULL, 
 	submitted_at DATETIME NOT NULL, 
 	reviewed_by INTEGER, 

@@ -980,6 +980,24 @@ un requisito: es el dato de la ficha.
 - Nada se borra: cada respuesta es un envío (`contractor_submissions`, con sus archivos en `contractor_files`); el
   estado del requisito es el del último. Una respuesta nueva sobre un envío **por revisar** lo deja `reemplazada`; un
   envío **rechazado** queda en el historial. Un envío **aceptado** no se cambia (409): para corregirlo se **reabre**.
+- **Quitar lo subido por error** (fase 11, decisión del cliente 2026-12-13; `permissions.can_withdraw_requirement`):
+  mientras un envío esté **por revisar**, en un contratista activo y un requisito que aplica, quien subió un archivo
+  (o quien envió una respuesta sin archivo) o un **Aprobador** (coordinador de planta o admin), siempre con permiso
+  de gestionar contratistas (un revisor no quita nada), puede:
+  - **Quitar cada archivo**, con confirmación (`DELETE /contratistas/archivos/{id}`): se borran la fila y el archivo
+    físico, este **después del commit** (como retirar una evidencia). Si era el último, el envío queda `retirada`.
+  - **Retirar una respuesta sin archivo** («Sí» sin archivo, «No», «N/A»; `POST /contratistas/envios/{id}/retirar`):
+    el envío queda `retirada`. Una respuesta con archivos se retira quitándolos uno a uno (409).
+  Un envío `retirada` es como uno reemplazado: nunca es el último de su requisito ni cuenta como archivo repetido, así
+  que el requisito vuelve a lo que tenía antes (sin respuesta → «Lo que falta»; un rechazado o reabierto anterior
+  vuelve a ser el estado, y su aviso `contratista_rechazado` sigue en pie si el job no lo descartó mientras el envío
+  nuevo estaba por revisar; un aceptado que se renovaba vuelve a ese aceptado y su compromiso no cambia). Si quedan
+  archivos, el «Vence el» del envío se conserva (el revisor lo corrige al aceptar). Quien solo revisa recibe 403
+  antes de cualquier otra comprobación; el cerrojo del contratista es la primera lectura de la transacción, así que
+  quitar el último archivo ve uno que otra persona subió mientras se esperaba (nunca un retirado con archivos). Lo **aceptado o
+  rechazado no se quita** (409): lo aceptado se corrige con «Reabrir». `audit_log`: `contractor_file`/`withdraw` con
+  envío, tipo, tamaño y sha256, y `contractor_submission`/`withdraw` con `status [por_revisar, retirada]` y
+  requisito; **nunca** el nombre del archivo. La exportación lo rotula «Retirado» y lo trata como reemplazado.
 - **Reabrir** (etapa 2, 2026-12-08; `POST /contratistas/envios/{id}/reabrir`, `permissions.can_reopen_requirement`):
   solo el **Aprobador** (coordinador de planta o admin), con **motivo obligatorio** (máx. 500), sobre el último envío
   de un requisito que aplica, si está **aceptado** y el contratista está activo (409 si no). Nadie reabre lo que envió
@@ -1019,7 +1037,10 @@ un requisito: es el dato de la ficha.
 ### 11.7 Pedir documentos
 Un clic en la ficha: enlace `wa.me` y `mailto:` con un mensaje armado (saludo al contacto, empresa y los **nombres
 cortos** de lo que no tiene respuesta o fue rechazado). La plataforma no envía nada: lo envía la gestora desde su
-WhatsApp o su correo. Teléfono: el primero si hay varios; a uno local de 8 dígitos se le antepone el código de país
+WhatsApp o su correo. **Pedir un solo documento** (fase 11): en cada requisito que falta (sin respuesta, rechazado,
+reabierto o vencido), dos botones compactos (WhatsApp y correo) con un mensaje **solo de ese requisito** (su nombre
+corto; asunto «Documento pendiente: … — empresa»); los botones generales de la ficha siguen pidiendo todo lo que
+falta. Misma regla de teléfono y correo; lógica en `src/contractorMessages.ts`. Teléfono: el primero si hay varios; a uno local de 8 dígitos se le antepone el código de país
 (`CONTRACTOR_PHONE_COUNTRY_CODE`, 502 por defecto); con «+» o «00» se respeta. Sin teléfono válido, sin correo o sin
 nada que pedir, el botón no aparece.
 

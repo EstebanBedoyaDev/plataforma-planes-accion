@@ -171,7 +171,7 @@ export const contractFilePath = (contractId: number) => `/api/v1/contratistas/co
 // ---------- cuestionario (§11.5–§11.8) ----------
 
 export type Answer = 'si' | 'no' | 'na'
-export type Review = 'por_revisar' | 'aceptado' | 'rechazado' | 'reemplazada' | 'reabierta'
+export type Review = 'por_revisar' | 'aceptado' | 'rechazado' | 'reemplazada' | 'reabierta' | 'retirada'
 export type Expiry = 'vence_pronto' | 'vencido'
 export type Applies = 'aplica' | 'no_aplica' | 'sin_determinar'
 
@@ -185,6 +185,8 @@ export interface RequirementFile {
   previsualizable: boolean
   subido_por: PersonRef
   subido_en: string
+  /** «Quitar» (subido por error, envío por revisar): quien lo subió o un Aprobador (lo decide la API). */
+  retirable: boolean
 }
 
 export interface Submission {
@@ -222,6 +224,8 @@ export interface Requirement {
   descargable: boolean
   /** El Aprobador puede reabrirlo (aceptado; nunca lo que envió o subió). */
   reabrible: boolean
+  /** «Retirar respuesta» (por revisar y sin archivo): quien la envió o un Aprobador (lo decide la API). */
+  retirable: boolean
   /** Aceptado con «Vence el»: vence en 0–30 días o ya vencido (cuenta como «falta»). */
   vencimiento: Expiry | null
 }
@@ -294,6 +298,20 @@ export function useReviewSubmission() {
 export function useReopenSubmission() {
   return useContractorMutation(({ id, motivo }: { id: number; motivo: string }) =>
     api<Submission>(`/api/v1/contratistas/envios/${id}/reabrir`, { method: 'POST', body: JSON.stringify({ motivo }) }),
+  )
+}
+
+/** Quitar un archivo subido por error (fase 11): devuelve la ficha. */
+export function useWithdrawRequirementFile() {
+  return useContractorMutation(({ fileId }: { fileId: number }) =>
+    api<Contractor>(`/api/v1/contratistas/archivos/${fileId}`, { method: 'DELETE' }),
+  )
+}
+
+/** Retirar una respuesta por revisar sin archivo (fase 11): devuelve la ficha. */
+export function useWithdrawSubmission() {
+  return useContractorMutation(({ id }: { id: number }) =>
+    api<Contractor>(`/api/v1/contratistas/envios/${id}/retirar`, { method: 'POST' }),
   )
 }
 
