@@ -35,6 +35,9 @@ export interface Permisos {
   ver_estado_correos: boolean
   /** Excel de contratistas para auditoría (Aprobador, gestores y revisores de Legal). */
   exportar_contratistas: boolean
+  /** «Por revisar» de contratistas en el inicio: quien recibe el aviso diario (sus temas; el Aprobador, además los
+   * temas sin revisor). */
+  revisa_contratistas_inicio: boolean
 }
 
 /** Funciones encendidas en este despliegue: la UI solo oculta lo apagado. */

@@ -240,3 +240,17 @@ def test_document_its_only_reviewer_sent_goes_to_coordinators(db, org, smtp):
     _run(db)
     users = {n.user_id for n in _notes(db, "contratistas_por_revisar")}
     assert users == {org["coord"].id, org["coord_asignado"].id}
+
+
+def test_home_pending_is_the_number_of_the_daily_notice(db, org, smtp, login_as):
+    """El «Por revisar» del inicio (fase 11) da el mismo N que el aviso que el job generó: revisor del tema,
+    coordinador asignado a un tema con revisor (lo cuenta: es suyo) y coordinador sin temas (solo lo sin revisor)."""
+    _answer(db, org, "legal.patente")
+    _answer(db, org, "legal.rtu")
+    _answer(db, org, "ambiental.licencia")  # tema sin revisor
+    _run(db)
+    sent = {n.user_id: n.data["documentos"] for n in _notes(db, "contratistas_por_revisar")}
+    assert sent == {org["rev_legal"].id: 2, org["coord_asignado"].id: 3, org["coord"].id: 1}
+    for who in ("rev_legal", "rev_sso", "coord_asignado", "coord", "admin", "gestora"):
+        total = login_as(org[who]).get("/api/v1/contratistas/por-revisar/mios").json()["total"]
+        assert total == sent.get(org[who].id, 0), who

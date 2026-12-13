@@ -703,30 +703,30 @@ def _pending_for(db: Session, a: p.Actor, user_id: int) -> list[InboxItem]:
     return out
 
 
-def pending_count_for(db: Session, user: User) -> int:
-    """Para el aviso diario (§11.8): cuántos documentos tiene por revisar en sus temas asignados y, si es coordinador de
-    planta activo, también los que ningún revisor asignado puede revisar (tema sin revisor, o todos los asignados
-    enviaron o subieron ese documento). Nunca lo que él envió o subió; nunca al admin por ser aprobador."""
+def pending_items_for(db: Session, user: User) -> list[InboxItem]:
+    """Lo que le toca revisar a la persona, con la regla del aviso diario (§11.8; también el «Por revisar» del inicio,
+    fase 11): sus temas asignados y, si es coordinador de planta activo, también lo que ningún revisor asignado puede
+    revisar (tema sin revisor, o todos los asignados enviaron o subieron ese documento). Nunca lo que ella envió o
+    subió; nunca al admin por ser aprobador. Un Aprobador no ve como suyo lo de un tema que tiene revisor."""
     a = actor_of(user)
-    if not a.active:
-        return 0
-    coordinator = p.is_plant_coordinator(a)
-    if not a.reviewer_topics and not coordinator:
-        return 0
-    if not coordinator:
-        assigned = p.Actor(
-            p.GlobalRole.USUARIO, active=True, contractor_reviewer=True, reviewer_topics=a.reviewer_topics
-        )
-        return len(_pending_for(db, assigned, user.id))
+    if not p.can_review_contractors_on_home(a):
+        return []
+    if not p.is_plant_coordinator(a):
+        return _pending_for(db, a, user.id)  # revisor con la marca: solo sus temas
     eligible = contractor_reviewers.eligible_reviewers(db)
 
-    def counts(item: InboxItem) -> bool:
+    def mine(item: InboxItem) -> bool:
         topic = item.requirement.topic
         if topic in a.reviewer_topics:
             return True
         return all(_took_part(item.submission, uid) for uid in eligible[topic])  # nadie asignado puede revisarlo
 
-    return sum(1 for item in _pending_for(db, a, user.id) if counts(item))
+    return [item for item in _pending_for(db, a, user.id) if mine(item)]
+
+
+def pending_count_for(db: Session, user: User) -> int:
+    """Para el aviso diario (§11.8): cuántos documentos tiene por revisar (`pending_items_for`)."""
+    return len(pending_items_for(db, user))
 
 
 # ---------- archivos ----------

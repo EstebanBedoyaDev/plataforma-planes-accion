@@ -349,6 +349,15 @@ def can_set_contractor_flags(a: Actor, target: Actor) -> bool:
     return can_manage_user(a, target)
 
 
+def can_review_contractors_on_home(a: Actor) -> bool:
+    """Tarjeta y panel «Por revisar» de contratistas en el inicio (fase 11) y aviso diario `contratistas_por_revisar`
+    (§11.8): coordinador de planta activo, o revisor activo con la marca y algún tema asignado. Un tema sin la marca de
+    revisor no cuenta (la bandeja tampoco le deja revisar). El admin no (no recibe avisos, §2.1)."""
+    if not a.active or a.global_role == GlobalRole.ADMIN:
+        return False
+    return is_plant_coordinator(a) or (a.contractor_reviewer and bool(a.reviewer_topics))
+
+
 def can_be_topic_reviewer(candidate: Actor) -> bool:
     """Elegible en «Revisores por tema»: activo con la marca de revisor, o coordinador de planta. El admin nunca (no
     recibe avisos)."""

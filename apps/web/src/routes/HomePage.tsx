@@ -1,19 +1,52 @@
-import { Anchor, Card, Grid, Group, Loader, Progress, SimpleGrid, Stack, Text, Title } from '@mantine/core'
-import { IconBuildingFactory2, IconCalendarEvent, IconChartBar, IconFileImport } from '@tabler/icons-react'
+import { Anchor, Badge, Button, Card, Grid, Group, Progress, SimpleGrid, Skeleton, Stack, Text, Title } from '@mantine/core'
+import {
+  IconAlertTriangle,
+  IconBuildingFactory2,
+  IconCalendarEvent,
+  IconChartBar,
+  IconCircleCheck,
+  IconClockHour4,
+  IconFileImport,
+  IconFileSearch,
+  IconTargetArrow,
+} from '@tabler/icons-react'
 import type { ReactNode } from 'react'
 import { Link, useOutletContext } from 'react-router'
 
 import { type Me, useEvidencesEnabled } from '../auth'
 import { useCalendar } from '../calendar'
+import { type MyPending, useMyContractorPending } from '../contractors'
 import { ActionCard } from '../components/ActionViews'
 import { ConditionBadge } from '../components/ConditionBadge'
 import { ErrorAlert } from '../components/ConflictDetails'
 import { CountdownCard } from '../components/CountdownCard'
+import { HeroKpiCard } from '../components/HeroKpiCard'
 import { KpiCard } from '../components/KpiCard'
 import { NavCard } from '../components/NavCard'
-import { type DashboardKind, filtersToSearch, useScopeDashboard } from '../dashboard'
-import { type EntryCard, entryCards, formatToday, upcomingDue, upcomingRange } from '../home'
-import { byUrgency, DASHBOARD_TITLE, DEPARTMENT_KIND_LABEL, formatDate, formatPct, formatRatio } from '../labels'
+import { type DashboardKind, filtersToSearch, type ScopeDashboard, useScopeDashboard } from '../dashboard'
+import { useScopeEvolution } from '../evolution'
+import {
+  actionRef,
+  type EntryCard,
+  entryCards,
+  formatToday,
+  heroLink,
+  roleChip,
+  upcomingDue,
+  upcomingRange,
+  weekDeltaText,
+} from '../home'
+import {
+  ACTION_STATUS_COLOR,
+  byUrgency,
+  CONDITION_COLOR,
+  CONTRACTOR_TOPIC_LABEL,
+  DASHBOARD_TITLE,
+  DEPARTMENT_KIND_LABEL,
+  formatDate,
+  formatPct,
+  formatRatio,
+} from '../labels'
 import {
   type ActionWithPlan,
   type DepartmentIndicators,
@@ -38,21 +71,24 @@ function ActionSection({
   query,
   empty,
   sortByUrgency = false,
+  cols = 2,
 }: {
   title: string
   query: { isPending: boolean; isError: boolean; error: unknown; data?: ActionWithPlan[] }
   empty: string
   /** Vencidas primero; si no, el orden de la API. */
   sortByUrgency?: boolean
+  /** Columnas en escritorio (1 dentro de un panel). */
+  cols?: number
 }) {
   const items = sortByUrgency && query.data ? [...query.data].sort(byUrgency) : query.data
   return (
     <Section title={`${title}${query.data && query.data.length > 0 ? ` (${query.data.length})` : ''}`}>
-      {query.isPending && <Loader size="sm" aria-label="Cargando" />}
+      {query.isPending && <Skeleton h={120} radius="md" aria-label="Cargando" />}
       {query.isError && <ErrorAlert error={query.error} />}
       {query.data && query.data.length === 0 && <Text c="dimmed">{empty}</Text>}
       {query.data && query.data.length > 0 && (
-        <SimpleGrid cols={{ base: 1, md: 2 }} spacing="sm">
+        <SimpleGrid cols={{ base: 1, md: cols }} spacing="sm">
           {(items ?? []).map((a) => (
             <ActionCard key={a.id} action={a} />
           ))}
@@ -92,7 +128,7 @@ function EntryRow({ tipo, showTitle }: { tipo: DashboardKind; showTitle: boolean
           {title}
         </Title>
       )}
-      {dash.isPending && <Loader size="sm" aria-label="Cargando" />}
+      {dash.isPending && <Skeleton h={82} radius="md" aria-label="Cargando" />}
       {dash.isError && <ErrorAlert error={dash.error} />}
       {total && (
         <SimpleGrid cols={{ base: 2, sm: 3, lg: 6 }} spacing="xs">
@@ -159,7 +195,7 @@ function Upcoming({ hoy }: { hoy: string }) {
   const items = cal.data ? upcomingDue(cal.data.entradas, hoy) : []
   return (
     <Section title="Próximos vencimientos (7 días)">
-      {cal.isPending && <Loader size="sm" aria-label="Cargando" />}
+      {cal.isPending && <Skeleton h={160} radius="md" aria-label="Cargando" />}
       {cal.isError && <ErrorAlert error={cal.error} />}
       {cal.data && items.length === 0 && <Text c="dimmed">Nada vence en los próximos 7 días.</Text>}
       {items.length > 0 && (
@@ -176,10 +212,13 @@ function Upcoming({ hoy }: { hoy: string }) {
               >
                 <Stack gap={2} miw={0} style={{ flex: '1 1 14rem' }}>
                   <Anchor component={Link} to={`/planes/${e.plan_id}?accion=${e.accion_id}`} size="sm" fw={600}>
-                    N.º {e.seq} · {e.departamento.codigo} · {e.plan_titulo}
+                    {actionRef(e)}
                   </Anchor>
                   <Text size="sm" lineClamp={1}>
                     {e.accion}
+                  </Text>
+                  <Text size="xs" c="dimmed" lineClamp={1}>
+                    {e.plan_titulo}
                   </Text>
                 </Stack>
                 <Group gap="xs" wrap="nowrap">
@@ -194,6 +233,153 @@ function Upcoming({ hoy }: { hoy: string }) {
         </Card>
       )}
     </Section>
+  )
+}
+
+/** Las cuatro tarjetas del encabezado (fase 11, ref. 02), del alcance de la persona (`/tablero` sin departamento: todo
+ * lo que ve). La cuarta, «Documentos por revisar» para quien recibe el aviso de contratistas; si no, «Completadas». */
+function HeroCards({ me, scope, kinds }: { me: Me; scope: ScopeDashboard; kinds: DashboardKind[] }) {
+  const reviews = me.permisos.revisa_contratistas_inicio
+  const evolution = useScopeEvolution({}, true)
+  const pending = useMyContractorPending(reviews)
+  const r = scope.resumen
+  const ratio = r.indicadores.cumplimiento_a_la_fecha
+  const delta = evolution.data ? weekDeltaText(evolution.data.puntos, evolution.data.hoy_planta) : null
+  const vencidas = r.por_condicion.vencida ?? 0
+  const porVencer = r.por_condicion.por_vencer ?? 0
+  const completadas = r.por_estado.completada ?? 0
+  return (
+    <SimpleGrid cols={{ base: 2, lg: 4 }} spacing={{ base: 'xs', sm: 'md' }} component="section" aria-label="Resumen de hoy">
+      <HeroKpiCard
+        eyebrow="Métrica global"
+        title="Cumplimiento a la fecha"
+        value={formatRatio(ratio)}
+        side={delta}
+        progress={ratio}
+        icon={<IconTargetArrow size={20} />}
+        color="verde"
+        foot="Completadas sobre el total, sin canceladas"
+        to={heroLink(kinds, {})}
+        linkLabel={`Cumplimiento a la fecha: ${formatRatio(ratio)}. Ver en el tablero`}
+      />
+      <HeroKpiCard
+        eyebrow="Alerta"
+        title="Acciones vencidas"
+        value={vencidas}
+        side="acciones"
+        icon={<IconAlertTriangle size={20} />}
+        color={CONDITION_COLOR.vencida}
+        foot={vencidas > 0 ? 'Requieren acción inmediata' : 'Nada vencido'}
+        to={heroLink(kinds, { condicion: 'vencida' })}
+        linkLabel={`Acciones vencidas: ${vencidas}. Ver en el tablero`}
+      />
+      <HeroKpiCard
+        eyebrow="Próximas"
+        title="Por vencer"
+        value={porVencer}
+        side="acciones"
+        icon={<IconClockHour4 size={20} />}
+        color={CONDITION_COLOR.por_vencer}
+        foot="Dentro del aviso de su plan"
+        to={heroLink(kinds, { condicion: 'por_vencer' })}
+        linkLabel={`Acciones por vencer: ${porVencer}. Ver en el tablero`}
+      />
+      {reviews ? (
+        <HeroKpiCard
+          eyebrow="Contratistas"
+          title="Documentos por revisar"
+          value={pending.data ? pending.data.total : '—'}
+          side="documentos"
+          icon={<IconFileSearch size={20} />}
+          color="yellow"
+          foot={
+            pending.data?.incluye_temas_sin_revisor ? 'De tus temas y los temas sin revisor' : 'De tus temas de revisión'
+          }
+          to="/contratistas/revisar"
+          linkLabel={`Documentos de contratistas por revisar: ${pending.data?.total ?? 'cargando'}. Abrir la bandeja`}
+        />
+      ) : (
+        <HeroKpiCard
+          eyebrow="Avance"
+          title="Completadas"
+          value={completadas}
+          side={`de ${r.indicadores.total}`}
+          icon={<IconCircleCheck size={20} />}
+          color={ACTION_STATUS_COLOR.completada}
+          foot="Marcadas cumplidas por un Aprobador"
+          to={heroLink(kinds, { estado: 'completada' })}
+          linkLabel={`Acciones completadas: ${completadas}. Ver en el tablero`}
+        />
+      )}
+    </SimpleGrid>
+  )
+}
+
+const PENDING_LISTED = 5
+
+/** Panel «Documentos por revisar» (contratistas): la misma regla que el aviso diario; los primeros, lo más antiguo
+ * primero, y el botón a la bandeja. */
+function ContractorPendingPanel() {
+  const pending = useMyContractorPending(true)
+  const items = pending.data?.items ?? []
+  const total = pending.data?.total ?? 0
+  return (
+    <Section title={`Documentos por revisar${total ? ` (${total})` : ''}`}>
+      {pending.isPending && <Skeleton h={160} radius="md" aria-label="Cargando" />}
+      {pending.isError && <ErrorAlert error={pending.error} />}
+      {pending.data && total === 0 && <Text c="dimmed">No tienes documentos de contratistas por revisar.</Text>}
+      {items.length > 0 && (
+        <Card withBorder padding={0} radius="md">
+          <Stack gap={0}>
+            {items.slice(0, PENDING_LISTED).map((it, i) => (
+              <PendingRow key={it.envio_id} it={it} first={i === 0} />
+            ))}
+          </Stack>
+        </Card>
+      )}
+      {total > 0 && (
+        <Group justify="flex-end">
+          <Anchor component={Link} to="/contratistas/revisar" size="sm">
+            {total > PENDING_LISTED ? `Ver los ${total} en la bandeja` : 'Abrir la bandeja'}
+          </Anchor>
+        </Group>
+      )}
+    </Section>
+  )
+}
+
+function PendingRow({ it, first }: { it: MyPending['items'][number]; first: boolean }) {
+  return (
+    <Group
+      justify="space-between"
+      wrap="nowrap"
+      gap="sm"
+      p="sm"
+      style={first ? undefined : { borderTop: '1px solid var(--mantine-color-gray-2)' }}
+    >
+      <Stack gap={2} miw={0}>
+        <Group gap={6} wrap="nowrap" miw={0}>
+          <Badge variant="light" color="gray" size="sm" style={{ flexShrink: 0 }}>
+            {CONTRACTOR_TOPIC_LABEL[it.requisito.tema] ?? it.requisito.tema}
+          </Badge>
+          <Text size="sm" fw={600} truncate="end">
+            {it.requisito.nombre}
+          </Text>
+        </Group>
+        <Text size="xs" c="dimmed" truncate="end">
+          {it.contratista.nombre}
+        </Text>
+      </Stack>
+      <Button
+        component={Link}
+        to="/contratistas/revisar"
+        size="xs"
+        style={{ flexShrink: 0 }}
+        aria-label={`Revisar ${it.requisito.nombre} de ${it.contratista.nombre}`}
+      >
+        Revisar
+      </Button>
+    </Group>
   )
 }
 
@@ -237,20 +423,44 @@ export function HomePage() {
     },
   ].filter((x) => !!x)
 
+  const reviewsContractors = me.permisos.revisa_contratistas_inicio
+  const showMine = mine.isPending || (mine.data?.length ?? 0) > 0 || !me.permisos.gestionar_planes
+  const minePanel = (
+    <ActionSection
+      title="Mis acciones abiertas"
+      query={mine}
+      empty="No tienes acciones abiertas."
+      sortByUrgency
+      cols={1}
+    />
+  )
+  // Panel izquierdo: los documentos por revisar (quien recibe ese aviso) o, si no, las acciones propias
+  const left = reviewsContractors ? <ContractorPendingPanel /> : showMine ? minePanel : null
+  const right = sees && hoy ? <Upcoming hoy={hoy} /> : null
+
   return (
     <Stack gap="xl">
       <Grid gap="md" align="stretch">
         <Grid.Col span={{ base: 12, md: scope.data?.conteo_regresivo ? 7 : 12 }}>
-          <Stack gap={4} justify="center" h="100%">
-            <Title order={1} size="h2" fw={700}>
-              Bienvenido, {me.nombre}
-            </Title>
-            {hoy && (
-              <Text c="dimmed" size="sm">
-                {formatToday(hoy)}
-              </Text>
-            )}
-          </Stack>
+          <Card withBorder radius="md" padding="lg" h="100%" style={{ display: 'flex', justifyContent: 'center' }}>
+            <Stack gap={6}>
+              <Title order={1} size="h2" fw={700}>
+                Bienvenido, {me.nombre}
+              </Title>
+              <Group gap="xs">
+                <Badge variant="light" color="azul" radius="sm">
+                  {roleChip(me)}
+                </Badge>
+                {hoy ? (
+                  <Text c="dimmed" size="sm">
+                    {formatToday(hoy)}
+                  </Text>
+                ) : (
+                  sees && <Skeleton h={16} w={220} aria-label="Cargando" />
+                )}
+              </Group>
+            </Stack>
+          </Card>
         </Grid.Col>
         {scope.data?.conteo_regresivo && (
           <Grid.Col span={{ base: 12, md: 5 }}>
@@ -258,6 +468,10 @@ export function HomePage() {
           </Grid.Col>
         )}
       </Grid>
+
+      {sees && scope.isPending && <Skeleton h={180} radius="md" aria-label="Cargando" />}
+      {scope.isError && <ErrorAlert error={scope.error} />}
+      {scope.data && <HeroCards me={me} scope={scope.data} kinds={kinds} />}
 
       {kinds.length > 0 && (
         <Stack gap="md">
@@ -281,9 +495,16 @@ export function HomePage() {
         <ActionSection title="Por revisar" query={toReview} empty="" />
       )}
 
+      {(left || right) && (
+        <Grid gap="md" align="flex-start">
+          {left && <Grid.Col span={{ base: 12, md: right ? 7 : 12 }}>{left}</Grid.Col>}
+          {right && <Grid.Col span={{ base: 12, md: left ? 5 : 12 }}>{right}</Grid.Col>}
+        </Grid>
+      )}
+
       {sees && (
         <Section title="Cumplimiento por departamento">
-          {indicators.isPending && <Loader size="sm" aria-label="Cargando" />}
+          {indicators.isPending && <Skeleton h={96} radius="md" aria-label="Cargando" />}
           {indicators.isError && <ErrorAlert error={indicators.error} />}
           {indicators.data && indicators.data.departamentos.length === 0 && (
             <Text c="dimmed">No hay departamentos para mostrar.</Text>
@@ -298,9 +519,7 @@ export function HomePage() {
         </Section>
       )}
 
-      {sees && hoy && <Upcoming hoy={hoy} />}
-
-      {(mine.isPending || (mine.data?.length ?? 0) > 0 || !me.permisos.gestionar_planes) && (
+      {reviewsContractors && showMine && (
         <ActionSection
           title="Mis acciones abiertas"
           query={mine}

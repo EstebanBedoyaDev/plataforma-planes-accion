@@ -1,9 +1,11 @@
 // Inicio (rediseño pedido por el cliente, 2026-11-29). Solo da forma a lo que entrega la API para el alcance del
 // usuario (planta o sus departamentos): no decide permisos ni calcula condiciones.
+import type { DepartmentRole, GlobalRole } from './auth'
 import type { CalendarEntry } from './calendarEvents'
-import type { DashboardFilters } from './dashboard'
+import { type DashboardFilters, type DashboardKind, filtersToSearch } from './dashboard'
 import { toDay, toIso, weekday } from './dates'
-import { MONTHS } from './labels'
+import { type EvolutionPoint, formatDelta, weeklyBars } from './evolution'
+import { DEPT_ROLE_LABEL, GLOBAL_ROLE_LABEL, MONTHS } from './labels'
 
 export interface EntryCard {
   key: string
@@ -72,4 +74,42 @@ const WEEKDAYS = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado
 export function formatToday(hoy: string): string {
   const [y, m, d] = hoy.split('-').map(Number)
   return `Hoy, ${WEEKDAYS[weekday(toDay(hoy))]} ${d} de ${MONTHS[m - 1]} de ${y}`
+}
+
+// ---------- inicio con más impacto (fase 11, ref. 02) ----------
+
+const DEPT_ROLE_RANK = ['jefe', 'responsable', 'consulta'] as const
+
+/** Chip del encabezado: el rol global («Aprobador», «Gerencia»…) o, para un usuario, su rol de departamento más alto
+ * con los códigos («Jefe de departamento · RH»). Solo una etiqueta: no decide permisos. */
+export function roleChip(me: { rol_global: GlobalRole; departamentos: DepartmentRole[] }): string {
+  if (me.rol_global !== 'usuario') return GLOBAL_ROLE_LABEL[me.rol_global]
+  for (const rol of DEPT_ROLE_RANK) {
+    const codes = me.departamentos.filter((d) => d.rol === rol).map((d) => d.codigo)
+    if (codes.length) return `${DEPT_ROLE_LABEL[rol]} · ${codes.join(', ')}`
+  }
+  return GLOBAL_ROLE_LABEL.usuario
+}
+
+/** «+3,2 pts vs. semana anterior» de la tarjeta de cumplimiento: la semana en curso frente a la anterior, con las
+ * mismas semanas que «Cumplimiento semana a semana» (`weeklyBars`). Sin semana anterior con dato, null. */
+export function weekDeltaText(points: EvolutionPoint[], hoy: string): string | null {
+  const last = weeklyBars(points, hoy).at(-1)
+  if (!last?.enCurso) return null
+  const delta = formatDelta(last.delta)
+  return delta && `${delta} vs. semana anterior`
+}
+
+/** Enlace de una tarjeta del encabezado: el tablero con su filtro si la persona ve un solo tipo de tablero (sus
+ * números son los de ese tablero); con los dos, sin enlace: las filas de Áreas e Infraestructura de abajo enlazan cada
+ * una al suyo. */
+export function heroLink(kinds: readonly DashboardKind[], filter: DashboardFilters): string | undefined {
+  if (kinds.length !== 1) return undefined
+  const qs = filtersToSearch(filter).toString()
+  return `/indicadores/${kinds[0]}${qs ? `?${qs}` : ''}`
+}
+
+/** «#7 · Recursos Humanos» de una acción en las listas del inicio (N.º dentro de su plan). */
+export function actionRef(a: { seq: number; departamento: { nombre: string } }): string {
+  return `#${a.seq} · ${a.departamento.nombre}`
 }

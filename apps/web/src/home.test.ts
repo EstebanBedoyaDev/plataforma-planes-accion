@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
 import type { CalendarEntry } from './calendarEvents'
-import { entryCards, formatToday, upcomingDue } from './home'
+import type { EvolutionPoint } from './evolution'
+import { actionRef, entryCards, formatToday, heroLink, roleChip, upcomingDue, weekDeltaText } from './home'
 
 const summary = {
   por_estado: { pendiente: 4, en_progreso: 3, en_revision: 1, completada: 5, cancelada: 2 },
@@ -64,5 +65,66 @@ describe('fecha de hoy', () => {
   it('con el día de la semana, sin usar la zona del navegador', () => {
     expect(formatToday('2026-11-28')).toBe('Hoy, sábado 28 de noviembre de 2026')
     expect(formatToday('2026-11-30')).toBe('Hoy, lunes 30 de noviembre de 2026')
+  })
+})
+
+const dept = (codigo: string, rol: 'jefe' | 'responsable' | 'consulta') => ({ id: 1, codigo, nombre: codigo, rol })
+
+describe('chip de rol del encabezado', () => {
+  it('rol global con su etiqueta', () => {
+    expect(roleChip({ rol_global: 'coordinador_planta', departamentos: [] })).toBe('Aprobador')
+    expect(roleChip({ rol_global: 'gerencia', departamentos: [] })).toBe('Gerencia')
+  })
+  it('usuario: su rol de departamento más alto, con los códigos', () => {
+    expect(roleChip({ rol_global: 'usuario', departamentos: [dept('RH', 'responsable'), dept('SSO', 'jefe')] })).toBe(
+      'Jefe de departamento · SSO',
+    )
+    expect(roleChip({ rol_global: 'usuario', departamentos: [dept('RH', 'responsable'), dept('CAL', 'responsable')] })).toBe(
+      'Responsable · RH, CAL',
+    )
+    expect(roleChip({ rol_global: 'usuario', departamentos: [dept('CAL', 'consulta')] })).toBe('Consulta · CAL')
+    expect(roleChip({ rol_global: 'usuario', departamentos: [] })).toBe('Usuario')
+    expect(roleChip({ rol_global: 'admin', departamentos: [] })).toBe('Administrador')
+  })
+})
+
+const pt = (fecha: string, cumplimiento: number | null): EvolutionPoint =>
+  ({ fecha, cumplimiento }) as EvolutionPoint
+
+describe('diferencia semanal de la tarjeta de cumplimiento', () => {
+  it('semana en curso frente a la anterior, en puntos', () => {
+    // hoy domingo 13/12: la semana en curso es la del 07/12; la anterior cerró el 06/12 en 20 %
+    expect(weekDeltaText([pt('2026-12-06', 0.2), pt('2026-12-13', 0.232)], '2026-12-13')).toBe(
+      '+3,2 pts vs. semana anterior',
+    )
+    expect(weekDeltaText([pt('2026-12-06', 0.3), pt('2026-12-07', 0.3)], '2026-12-07')).toBe(
+      'sin cambio vs. semana anterior',
+    )
+  })
+  it('baja en puntos con signo menos', () => {
+    expect(weekDeltaText([pt('2026-12-06', 0.3), pt('2026-12-13', 0.285)], '2026-12-13')).toBe(
+      '−1,5 pts vs. semana anterior',
+    )
+  })
+  it('sin la semana justo anterior (hueco) o sin datos de la semana de hoy, nada', () => {
+    expect(weekDeltaText([pt('2026-11-29', 0.2), pt('2026-12-13', 0.3)], '2026-12-13')).toBeNull()
+    expect(weekDeltaText([pt('2026-11-30', 0.2), pt('2026-12-06', 0.3)], '2026-12-13')).toBeNull()
+  })
+  it('sin semana anterior, o sin base, nada', () => {
+    expect(weekDeltaText([pt('2026-12-13', 0.2)], '2026-12-13')).toBeNull()
+    expect(weekDeltaText([pt('2026-12-06', null), pt('2026-12-13', 0.2)], '2026-12-13')).toBeNull()
+    expect(weekDeltaText([], '2026-12-13')).toBeNull()
+  })
+})
+
+describe('enlaces y referencias del inicio', () => {
+  it('con un solo tablero, enlaza con su filtro; con los dos, sin enlace', () => {
+    expect(heroLink(['areas'], { condicion: 'vencida' })).toBe('/indicadores/areas?condicion=vencida')
+    expect(heroLink(['infraestructura'], {})).toBe('/indicadores/infraestructura')
+    expect(heroLink(['areas', 'infraestructura'], { condicion: 'vencida' })).toBeUndefined()
+    expect(heroLink([], {})).toBeUndefined()
+  })
+  it('«#N · Departamento»', () => {
+    expect(actionRef({ seq: 7, departamento: { nombre: 'Recursos Humanos' } })).toBe('#7 · Recursos Humanos')
   })
 })
