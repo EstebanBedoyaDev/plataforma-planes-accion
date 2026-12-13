@@ -1,6 +1,7 @@
 import '@mantine/dropzone/styles.css'
 
 import {
+  ActionIcon,
   Anchor,
   Badge,
   Button,
@@ -19,11 +20,11 @@ import {
 } from '@mantine/core'
 import { Dropzone } from '@mantine/dropzone'
 import { useMediaQuery } from '@mantine/hooks'
-import { IconBrandWhatsapp, IconCamera, IconChevronRight, IconMail, IconUpload } from '@tabler/icons-react'
+import { IconBrandWhatsapp, IconCamera, IconChevronRight, IconMail, IconTrash, IconUpload } from '@tabler/icons-react'
 import { type FormEvent, useState } from 'react'
 
 import { downloadFile } from '../api'
-import { mailtoLink, whatsappLink } from '../contractorMessages'
+import { isRequestable, mailtoLink, mailtoLinkFor, whatsappLink, whatsappLinkFor } from '../contractorMessages'
 import {
   type Answer,
   type Contractor,
@@ -34,11 +35,14 @@ import {
   type QuestionnaireView,
   questionnaireViewCounts,
   type Requirement,
+  type RequirementFile,
   requirementChip,
   requirementFilePath,
   useAnswerRequirement,
   useReopenSubmission,
   useUploadRequirementFile,
+  useWithdrawRequirementFile,
+  useWithdrawSubmission,
 } from '../contractors'
 import { fieldErrors } from '../fieldErrors'
 import {
@@ -144,7 +148,95 @@ export function RequestButtons({ contractor }: { contractor: Contractor }) {
   )
 }
 
-type Dialog = { kind: Answer | 'reabrir'; req: Requirement } | null
+/** Pedir solo este documento (fase 11): botones compactos de WhatsApp y correo con un mensaje de ese requisito. */
+function RequestOne({ contractor, req }: { contractor: Contractor; req: Requirement }) {
+  const wa = whatsappLinkFor(contractor, req.nombre)
+  const mail = mailtoLinkFor(contractor, req.nombre)
+  if (!wa && !mail) return null
+  return (
+    <Group gap={4} wrap="nowrap">
+      {wa && (
+        <ActionIcon
+          component="a"
+          href={wa}
+          target="_blank"
+          rel="noopener noreferrer"
+          size="sm"
+          variant="light"
+          color="green"
+          aria-label={`Pedir por WhatsApp: ${req.nombre}`}
+          title="Pedir este documento por WhatsApp"
+        >
+          <IconBrandWhatsapp size={14} />
+        </ActionIcon>
+      )}
+      {mail && (
+        <ActionIcon
+          component="a"
+          href={mail}
+          size="sm"
+          variant="light"
+          aria-label={`Pedir por correo: ${req.nombre}`}
+          title="Pedir este documento por correo"
+        >
+          <IconMail size={14} />
+        </ActionIcon>
+      )}
+    </Group>
+  )
+}
+
+type Dialog =
+  | { kind: Answer | 'reabrir' | 'retirar'; req: Requirement }
+  | { kind: 'quitar'; req: Requirement; file: RequirementFile }
+  | null
+
+/** Confirmar «Quitar» un archivo o «Retirar respuesta» (fase 11): lo subido por error, antes de revisarlo. */
+function WithdrawConfirm({
+  dialog,
+  onDone,
+}: {
+  dialog: { kind: 'retirar'; req: Requirement } | { kind: 'quitar'; req: Requirement; file: RequirementFile }
+  onDone: () => void
+}) {
+  const removeFile = useWithdrawRequirementFile()
+  const withdraw = useWithdrawSubmission()
+  const m = dialog.kind === 'quitar' ? removeFile : withdraw
+  const last = dialog.kind === 'quitar' && (dialog.req.envio?.archivos.length ?? 0) <= 1
+  function confirm() {
+    if (dialog.kind === 'quitar') removeFile.mutate({ fileId: dialog.file.id }, { onSuccess: onDone })
+    else if (dialog.req.envio) withdraw.mutate({ id: dialog.req.envio.id }, { onSuccess: onDone })
+  }
+  return (
+    <Stack gap="sm">
+      <Text size="sm" fw={600}>
+        {dialog.req.nombre}
+      </Text>
+      <ErrorAlert
+        error={m.error}
+        title={dialog.kind === 'quitar' ? 'No se pudo quitar el archivo' : 'No se pudo retirar'}
+      />
+      <Text size="sm">
+        {dialog.kind === 'quitar' ? (
+          <>
+            Se quitará «{dialog.file.nombre}» y se borrará el archivo.
+            {last && ' Es el único: el requisito vuelve a «Lo que falta».'}
+          </>
+        ) : (
+          'Se retirará la respuesta y el requisito vuelve a como estaba antes de enviarla.'
+        )}
+      </Text>
+      <Group justify="flex-end">
+        <Button variant="default" onClick={onDone}>
+          Cancelar
+        </Button>
+        <Button color="red" loading={m.isPending} onClick={confirm}>
+          {dialog.kind === 'quitar' ? 'Quitar archivo' : 'Retirar respuesta'}
+        </Button>
+      </Group>
+    </Stack>
+  )
+}
 
 /** Reabrir un requisito aceptado (Aprobador): motivo obligatorio; vuelve a «falta». */
 function ReopenForm({ req, onDone }: { req: Requirement; onDone: () => void }) {
@@ -255,7 +347,7 @@ function AnswerForm({
   )
 }
 
-function SubmissionDetail({ req }: { req: Requirement }) {
+function SubmissionDetail({ req, onRemove }: { req: Requirement; onRemove: (f: RequirementFile) => void }) {
   const [error, setError] = useState<unknown>(null)
   const s = req.envio
   if (!s || req.aplica !== 'aplica') return null
@@ -297,6 +389,20 @@ function SubmissionDetail({ req }: { req: Requirement }) {
             {f.nombre}
           </Anchor>{' '}
           ({formatSize(f.tamano)})
+          {f.retirable && (
+            <ActionIcon
+              size="xs"
+              variant="subtle"
+              color="red"
+              ml={4}
+              style={{ verticalAlign: 'middle' }}
+              aria-label={`Quitar ${f.nombre}`}
+              title="Quitar (subido por error)"
+              onClick={() => onRemove(f)}
+            >
+              <IconTrash size={12} />
+            </ActionIcon>
+          )}
         </Text>
       ))}
     </Stack>
@@ -341,10 +447,11 @@ function RequirementRow({
   const chip = requirementChip(req)
   const allows = (a: Answer) => req.respuestas_permitidas.includes(a)
   const expanded = !collapsible || open
-  const ask = (kind: Answer | 'reabrir') => {
+  const ask = (kind: Answer | 'reabrir' | 'retirar') => {
     onTouch(req.clave)
     onDialog({ kind, req })
   }
+  const requestable = contractor.editable && req.aplica === 'aplica' && isRequestable(chip)
 
   async function send(files: File[]) {
     onTouch(req.clave)
@@ -394,7 +501,10 @@ function RequirementRow({
               {req.texto}
             </Text>
           </Stack>
-          <RequirementBadges req={req} chip={chip} />
+          <Group gap={6} wrap="nowrap" style={{ flexShrink: 0 }}>
+            {requestable && <RequestOne contractor={contractor} req={req} />}
+            <RequirementBadges req={req} chip={chip} />
+          </Group>
         </Group>
       )}
       {collapsible && open && (
@@ -402,12 +512,28 @@ function RequirementRow({
           {req.texto}
         </Text>
       )}
-      {expanded && <SubmissionDetail req={req} />}
-      {expanded && req.reabrible && (
+      {collapsible && open && requestable && <RequestOne contractor={contractor} req={req} />}
+      {expanded && (
+        <SubmissionDetail
+          req={req}
+          onRemove={(file) => {
+            onTouch(req.clave)
+            onDialog({ kind: 'quitar', req, file })
+          }}
+        />
+      )}
+      {expanded && (req.reabrible || req.retirable) && (
         <Group gap="xs">
-          <Button size="compact-xs" variant="subtle" color="red" onClick={() => ask('reabrir')}>
-            Reabrir
-          </Button>
+          {req.reabrible && (
+            <Button size="compact-xs" variant="subtle" color="red" onClick={() => ask('reabrir')}>
+              Reabrir
+            </Button>
+          )}
+          {req.retirable && (
+            <Button size="compact-xs" variant="subtle" color="red" onClick={() => ask('retirar')}>
+              Retirar respuesta
+            </Button>
+          )}
         </Group>
       )}
       {expanded && req.respondible && (
@@ -499,11 +625,15 @@ export function ContractorQuestionnaire({ contractor, reviews }: { contractor: C
     dialog &&
     (dialog.kind === 'reabrir'
       ? 'Reabrir requisito'
-      : dialog.kind === 'no'
-        ? 'No lo tiene'
-        : dialog.kind === 'na'
-          ? 'No aplica'
-          : 'Sí, sin archivo')
+      : dialog.kind === 'quitar'
+        ? 'Quitar archivo'
+        : dialog.kind === 'retirar'
+          ? 'Retirar respuesta'
+          : dialog.kind === 'no'
+            ? 'No lo tiene'
+            : dialog.kind === 'na'
+              ? 'No aplica'
+              : 'Sí, sin archivo')
 
   return (
     <Card withBorder padding="md" radius="md">
@@ -565,8 +695,16 @@ export function ContractorQuestionnaire({ contractor, reviews }: { contractor: C
       </Stack>
       <Modal opened={dialog !== null} onClose={() => setDialog(null)} title={title} fullScreen={mobile}>
         {dialog?.kind === 'reabrir' && <ReopenForm req={dialog.req} onDone={() => setDialog(null)} />}
-        {dialog && dialog.kind !== 'reabrir' && (
-          <AnswerForm contractor={contractor} dialog={{ kind: dialog.kind, req: dialog.req }} onDone={() => setDialog(null)} />
+        {dialog?.kind === 'quitar' && <WithdrawConfirm dialog={dialog} onDone={() => setDialog(null)} />}
+        {dialog?.kind === 'retirar' && (
+          <WithdrawConfirm dialog={{ kind: 'retirar', req: dialog.req }} onDone={() => setDialog(null)} />
+        )}
+        {dialog && dialog.kind !== 'reabrir' && dialog.kind !== 'quitar' && dialog.kind !== 'retirar' && (
+          <AnswerForm
+            contractor={contractor}
+            dialog={{ kind: dialog.kind, req: dialog.req }}
+            onDone={() => setDialog(null)}
+          />
         )}
       </Modal>
     </Card>

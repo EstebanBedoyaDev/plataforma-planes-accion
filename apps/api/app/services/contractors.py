@@ -151,6 +151,18 @@ def _ensure_active(c: Contractor) -> None:
         raise Conflict(INACTIVE)
 
 
+def lock_id(db: Session, contractor_id: int) -> Contractor:
+    """Cerrojo del contratista como **primera** lectura tras un `rollback`: en REPEATABLE READ la foto de la
+    transacción se toma en la primera lectura sin bloqueo, así que todo lo que se lea después ya ve lo que otro confirmó
+    mientras se esperaba el cerrojo (archivos subidos, envíos nuevos)."""
+    return db.scalars(
+        select(Contractor)
+        .where(Contractor.id == contractor_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).one()
+
+
 # Para el cuestionario (contractor_answers): mismo cerrojo y misma regla de «activo».
 lock = _lock
 ensure_active = _ensure_active

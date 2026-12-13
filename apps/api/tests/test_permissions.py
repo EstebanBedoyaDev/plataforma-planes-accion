@@ -379,6 +379,8 @@ BOOL_CHECKS = {
     # Alerta de correos (2026-12-08)
     "can_view_mail_health": p.can_view_mail_health,
     "can_reopen_requirement": lambda a: p.can_reopen_requirement(a, actor_took_part=False),
+    # Quitar lo subido por error (fase 11)
+    "can_withdraw_requirement": lambda a: p.can_withdraw_requirement(a, actor_is_author=True),
 }
 STRONG_ACTORS = {
     "admin": Actor(GlobalRole.ADMIN, {SSO: DeptRole.JEFE}),

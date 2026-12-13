@@ -140,10 +140,12 @@ class FileOut(BaseModel):
     previsualizable: bool  # PDF o imagen: la bandeja lo muestra; Word y Excel se descargan
     subido_por: PersonRefOut
     subido_en: datetime
+    retirable: bool = False  # «Quitar» (subido por error, envío por revisar): quien lo subió o un Aprobador
 
     @classmethod
-    def of(cls, f: ContractorFile, uploader: User) -> "FileOut":
+    def of(cls, f: ContractorFile, uploader: User, *, retirable: bool = False) -> "FileOut":
         return cls(
+            retirable=retirable,
             id=f.id,
             nombre=f.file_name,
             tipo=f.mime_type,
@@ -176,8 +178,14 @@ class SubmissionOut(BaseModel):
     archivos: list[FileOut]
 
     @classmethod
-    def of(cls, db: Session, s: ContractorSubmission, *, with_files: bool) -> "SubmissionOut":
-        files = [FileOut.of(f, db.get(User, f.uploaded_by)) for f in s.files] if with_files else []
+    def of(
+        cls, db: Session, s: ContractorSubmission, *, with_files: bool, retirable_files: frozenset[int] = frozenset()
+    ) -> "SubmissionOut":
+        files = (
+            [FileOut.of(f, db.get(User, f.uploaded_by), retirable=f.id in retirable_files) for f in s.files]
+            if with_files
+            else []
+        )
         return cls(
             id=s.id,
             respuesta=q.Answer(s.answer),
@@ -210,6 +218,7 @@ class RequirementOut(BaseModel):
     revisable: bool
     descargable: bool
     reabrible: bool
+    retirable: bool  # «Retirar respuesta» (por revisar, sin archivo): quien la envió o un Aprobador
     vencimiento: q.Expiry | None  # aceptado con «Vence el»: vence_pronto (0–30 días) o vencido
 
 
@@ -242,11 +251,16 @@ class QuestionnaireOut(BaseModel):
                     aplica=rv.applies,
                     respuestas_permitidas=[a for a in q.Answer if a in r.answers],
                     exige_archivo=r.file_required,
-                    envio=SubmissionOut.of(db, s, with_files=rv.descargable) if s is not None else None,
+                    envio=(
+                        SubmissionOut.of(db, s, with_files=rv.descargable, retirable_files=rv.retirable_files)
+                        if s is not None
+                        else None
+                    ),
                     respondible=rv.respondible,
                     revisable=rv.revisable,
                     descargable=rv.descargable,
                     reabrible=rv.reabrible,
+                    retirable=rv.retirable,
                     vencimiento=rv.expiry,
                 )
             )
@@ -688,6 +702,19 @@ def requirement_file(
     return file_download(d.path, d.mime_type, d.file_name)
 
 
+@router.delete("/archivos/{archivo_id}")
+def withdraw_requirement_file(
+    archivo_id: int,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+    today: date = Depends(plant_today_dep),
+) -> ContractorOut:
+    """Quitar un archivo subido por error (envío por revisar; fase 11). Si era el último, el requisito vuelve a «Lo que
+    falta». Devuelve la ficha."""
+    cid = answers_service.withdraw_file(db, user, archivo_id)
+    return ContractorOut.of_detail(db, service.get(db, user, cid), user, today)
+
+
 class RejectIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     motivo: str = Field(max_length=2000)
@@ -739,6 +766,18 @@ def reopen(
     """Reabrir un requisito aceptado (Aprobador, con motivo): vuelve a «falta» (etapa 2, 2026-12-08)."""
     s = answers_service.reopen(db, user, envio_id, reason=body.motivo, today=today)
     return SubmissionOut.of(db, s, with_files=True)
+
+
+@router.post("/envios/{envio_id}/retirar")
+def withdraw_submission(
+    envio_id: int,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+    today: date = Depends(plant_today_dep),
+) -> ContractorOut:
+    """Retirar una respuesta por revisar sin archivo («Sí» sin archivo, «No», «N/A»; fase 11). Devuelve la ficha."""
+    cid = answers_service.withdraw_submission(db, user, envio_id)
+    return ContractorOut.of_detail(db, service.get(db, user, cid), user, today)
 
 
 class AnswerIn(BaseModel):
