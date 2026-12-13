@@ -1,7 +1,7 @@
 /** Tableros (fase 8, 8b, rediseño y ajustes del cliente 2026-11-29 y 2026-12-05): «Indicadores – Áreas» solo con el
  * filtro Área y el avance por departamento (sin «completadas y sin completar»), «Indicadores – Infraestructura» con distrito, finca, categoría y prioridad; N.º de
  * actividades y cumplimiento a la fecha (sin «Avance»); tarjetas por estado sin Total y por condición Vencida · Por
- * vencer · Cumplida; cuenta regresiva solo con círculos; estado y condición, siempre visibles como chip. */
+ * vencer · Cumplida; cuenta regresiva flip (casillas); estado y condición, siempre visibles como chip. */
 import type { Page } from '@playwright/test'
 
 import { expect, planId, test } from '../fixtures.ts'
@@ -97,7 +97,7 @@ test('Indicadores – Áreas: tarjetas por condición, cuenta regresiva y sin di
   await expect(page.getByText(/^Área: /)).toBeVisible()
   await page.getByRole('button', { name: /^Quitar área / }).click()
   await expect(page).not.toHaveURL(/areas=/)
-  // Cuenta regresiva: círculos ocultos al lector y «Faltan N días» como texto
+  // Cuenta regresiva: casillas ocultas al lector y «Faltan N días» como texto
   const countdown = page.locator('[data-countdown-card]')
   await expect(countdown.locator('[data-countdown]')).toBeVisible()
   await expect(countdown.locator('[data-countdown]')).toHaveAttribute('aria-hidden', 'true')
@@ -158,7 +158,7 @@ test('evolución del cumplimiento en el tablero del plan y en Áreas, sin estado
 
   const page = await pageAs('aprobador')
   await page.goto(`/planes/${plan}?vista=tablero`)
-  await expect(page.getByRole('heading', { name: 'Evolución del cumplimiento' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Cumplimiento semana a semana' })).toBeVisible()
   // Sin el job en este entorno no hay fotos: el gráfico lo dice en vez de quedar vacío
   await expect(page.getByText(/^La evolución empieza hoy/)).toBeVisible()
 

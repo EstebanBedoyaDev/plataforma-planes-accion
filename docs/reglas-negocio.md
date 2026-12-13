@@ -391,6 +391,24 @@ evolución, §4.2, que escribe el job, nunca una consulta).
   sin acciones). Clic en un departamento = filtro «Área» con ese departamento. El gráfico «Por departamento:
   completadas y sin completar» (barras apiladas) lo quitó el cliente el 2026-12-05.
 
+**Ajustes del cliente (fase 11, 2026-12-13; prevalecen sobre lo de abajo):**
+- **Fila superior sin huecos:** en el tablero del plan, Áreas e Infraestructura, la cuenta regresiva va a la
+  izquierda y «N.º de actividades» y «Cumplimiento a la fecha» apiladas a la derecha, estiradas a la misma altura (el
+  contenido de cada tarjeta, centrado). En el celular, la cuenta regresiva a todo el ancho y las dos tarjetas lado a
+  lado debajo. Se comprueba con Playwright a 1280, 1440, 1920 y 390 px (`e2e/tests/dashboard-layout.spec.ts`).
+- **Cuenta regresiva «flip»** (`components/CountdownFlip.tsx`, el mismo en el inicio y los tableros): casillas
+  grandes DÍAS · HORAS · MINUTOS · SEGUNDOS en el azul de la marca (#001A71) con números blancos, en rojo cuando es
+  urgente (como antes). La casilla que cambia voltea, sin animación con `prefers-reduced-motion`. Conserva «Faltan N
+  días · fecha» y sigue **sin** nombre del plan (v0.14). El tic de 1 s vive solo en ese componente.
+- **«Avance por departamento» en velocímetros** (Áreas): uno por departamento, semicírculo con bandas de color y
+  aguja en el % de completadas (completadas / total sin canceladas); debajo, el nombre, el % en un recuadro azul de
+  la marca y «N de M». **Cortes:** rojo < 50 %, amarillo 50–79 %, verde ≥ 80 % (`GAUGE_BANDS` en `src/gauge.ts`, una
+  sola constante; la banda se decide sobre el % entero que se muestra: un «80 %» siempre va en verde). Son colores con
+  significado, explícitos (rojo 7, amarillo 6, verde 7 de Mantine), nunca la marca;
+  el % y «N de M» siempre van escritos (el color nunca es la única señal). Sin acciones: «—» y sin aguja. Clic =
+  filtro «Área» como antes; «Ver como tabla» con departamento, avance, completadas y total; 2 por fila en el
+  celular; la aguja entra con una animación corta (sin ella con reduced-motion).
+
 **Rediseño (decidido por el cliente, 2026-11-29):**
 - **Dos tableros por tipo de departamento:** «Indicadores – Áreas» (RH, SSO, RSE, Agronomía…: sin filtros ni
   gráficas de distrito, finca y categoría) e «Indicadores – Infraestructura» (con ellos). El tipo es un atributo del
@@ -468,6 +486,16 @@ evolución, §4.2, que escribe el job, nunca una consulta).
   fecha de cierre cuentan desde la primera semana). Las semanas futuras no tienen cumplidas.
 
 ### 4.2 Evolución del cumplimiento (decidido por el cliente, 2026-12-05)
+**Fase 11 (2026-12-13), prevalece sobre la presentación de abajo:** la web lo muestra como **«Cumplimiento semana a
+semana»**: una barra por semana (lunes a domingo, fechas de la planta) con **una sola variable**, el cumplimiento a
+la fecha al cierre de cada semana (su último día con base; un día sin acciones no la borra). La semana en curso
+usa el valor de hoy y se marca «en
+curso» (verde más claro). Cada barra lleva su %; el tooltip, la semana y la diferencia en puntos con la anterior (sin
+diferencia en la primera, si falta la anterior o si alguna no tiene base). El gráfico muestra las últimas 26
+semanas; «Ver como tabla» las lista todas. La web ya no muestra «Esperado» ni «Avance promedio reportado»; la API no
+cambia (sigue entregando la serie diaria con las tres series) y la agrupación vive en `weeklyBars`
+(`src/evolution.ts`). «Cumplidas frente a planeadas, por semana» no cambia.
+
 "El día 10 íbamos en 20 %, al otro día en 22 %…": gráfico de líneas «Evolución del cumplimiento» en «Indicadores –
 Áreas», «Indicadores – Infraestructura» y el tablero de cada plan (`app/domain/progress_history.py`,
 `app/services/progress_history.py`; `GET /api/v1/plans/{id}/tablero/evolucion` y `GET /api/v1/tablero/evolucion`,

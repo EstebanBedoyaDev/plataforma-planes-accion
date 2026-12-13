@@ -6,6 +6,7 @@ import '@mantine/charts/styles.css'
 import { BarChart, LineChart } from '@mantine/charts'
 import {
   Accordion,
+  Anchor,
   Badge,
   Button,
   Card,
@@ -46,6 +47,7 @@ import {
   pctLabelPlacement,
   type ProgressRow,
   progressRows,
+  departmentGauges,
   type ScopeOption,
   showAreaFilter,
   statusCards,
@@ -53,6 +55,7 @@ import {
 } from '../dashboard'
 import { formatDate, formatPct, formatRatio, labelOf, PRIORITY_LABEL } from '../labels'
 import { CountdownCard } from './CountdownCard'
+import { DepartmentGauges } from './GaugeChart'
 import { KpiCard } from './KpiCard'
 
 const DONE = '#1e5b45' // verde con significado: completadas (no es el color de marca)
@@ -176,7 +179,16 @@ function FilterBar({
 function Kpis({ s }: { s: DashboardSummary }) {
   const ind = s.indicadores
   return (
-    <SimpleGrid cols={{ base: 2 }} spacing="xs" component="section" aria-label="Indicadores principales">
+    // Escritorio: una columna que se estira a la altura de la cuenta regresiva (sin huecos, fase 11); celular: dos
+    // tarjetas lado a lado bajo la cuenta regresiva.
+    <SimpleGrid
+      cols={{ base: 2, md: 1 }}
+      spacing="xs"
+      h="100%"
+      style={{ gridAutoRows: '1fr' }}
+      component="section"
+      aria-label="Indicadores principales"
+    >
       <KpiCard label="N.º de actividades" value={ind.total} />
       <KpiCard
         label="Cumplimiento a la fecha"
@@ -612,8 +624,38 @@ export function DashboardView({
   // Áreas: avance por departamento (como distrito/finca de Infraestructura), sin «Avance por prioridad»
   if (!infra && departments.length > 0)
     charts.push(
-      <ChartCard key="dep-avance" title="Avance por departamento" subtitle="Completadas sobre el total (sin canceladas)">
-        <PlaceProgress groups={departments} label="departamento" onPick={pickDepartment} />
+      <ChartCard
+        key="dep-avance"
+        title="Avance por departamento"
+        subtitle="Completadas sobre el total (sin canceladas). Rojo menos de 50 %, amarillo de 50 a 79 %, verde 80 % o más."
+      >
+        <DepartmentGauges rows={departmentGauges(departments)} onPick={pickDepartment} />
+        <DataTable label="Ver como tabla">
+          <Table striped fz="sm" verticalSpacing={4}>
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>Departamento</Table.Th>
+                <Table.Th ta="right">Avance</Table.Th>
+                <Table.Th ta="right">Completadas</Table.Th>
+                <Table.Th ta="right">Total</Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {departmentGauges(departments).map((r) => (
+                <Table.Tr key={r.valor}>
+                  <Table.Td>
+                    <Anchor component="button" type="button" size="sm" onClick={() => pickDepartment(r.valor)}>
+                      {r.nombre}
+                    </Anchor>
+                  </Table.Td>
+                  <Table.Td ta="right">{formatRatio(r.avance)}</Table.Td>
+                  <Table.Td ta="right">{r.completadas}</Table.Td>
+                  <Table.Td ta="right">{r.total}</Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </DataTable>
       </ChartCard>,
     )
   if (infra)
@@ -654,11 +696,11 @@ export function DashboardView({
         keys={filterSelects(kind, scope)}
         onChange={onFilters}
       />
-      <Grid gap="xs">
-        <Grid.Col span={{ base: 12, md: 4 }}>
+      <Grid gap="xs" align="stretch" data-top-row>
+        <Grid.Col span={{ base: 12, md: 7, xl: 8 }}>
           <CountdownCard c={conteo} />
         </Grid.Col>
-        <Grid.Col span={{ base: 12, md: 8 }}>
+        <Grid.Col span={{ base: 12, md: 5, xl: 4 }}>
           <Kpis s={resumen} />
         </Grid.Col>
       </Grid>
@@ -672,7 +714,7 @@ export function DashboardView({
         Calculado al {formatDate(hoy)} (hoy en la planta). Clic en una tarjeta, barra o tabla para ver esas acciones.
       </Text>
       {charts.length > 0 && (
-        <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
+        <SimpleGrid cols={{ base: 1, md: charts.length > 1 ? 2 : 1 }} spacing="md">
           {charts}
         </SimpleGrid>
       )}

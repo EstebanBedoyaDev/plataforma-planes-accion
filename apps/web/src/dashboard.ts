@@ -350,6 +350,28 @@ export function progressRows(groups: Group[]): ProgressRow[] {
     }))
 }
 
+/** Velocímetro de un departamento (Áreas, fase 11): `avance` null si no tiene acciones (se ve «—» y sin aguja). */
+export interface GaugeRow {
+  valor: string
+  nombre: string
+  avance: number | null
+  completadas: number
+  total: number
+}
+
+/** Un velocímetro por departamento, en el orden de la API (de mayor a menor avance). */
+export function departmentGauges(groups: Group[]): GaugeRow[] {
+  return groups
+    .filter((g): g is Group & { valor: string } => g.valor !== null)
+    .map((g) => ({
+      valor: g.valor,
+      nombre: g.nombre ?? g.valor,
+      avance: g.total > 0 ? g.avance : null, // el de la API: la web no recalcula el KPI
+      completadas: g.completadas,
+      total: g.total,
+    }))
+}
+
 /** Opciones del filtro "Área": cada departamento visible y, debajo, sus áreas ("Infraestructura · Ingeniería"). */
 export function areaOptions(alcances: ScopeOption[]): { value: string; label: string }[] {
   return alcances.flatMap(({ departamento: d, areas }) => [

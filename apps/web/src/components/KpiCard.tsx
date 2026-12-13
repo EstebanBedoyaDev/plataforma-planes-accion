@@ -4,6 +4,9 @@ import { Link } from 'react-router'
 
 import classes from './cards.module.css'
 
+/** Contenido centrado en vertical: en una fila que se estira (cuenta regresiva al lado) no queda un hueco abajo. */
+const CENTER = { display: 'flex', flexDirection: 'column', justifyContent: 'center' } as const
+
 /**
  * Tarjeta de indicador (inicio y tableros): etiqueta, valor y pista; con `to`, toda la tarjeta enlaza a la vista
  * filtrada. `progress` (0..1) dibuja la barra del cumplimiento en verde con significado (no sigue a la marca).
@@ -47,7 +50,7 @@ export function KpiCard({
   )
   if (!to) {
     return (
-      <Card withBorder padding="sm" radius="md" h="100%">
+      <Card withBorder padding="sm" radius="md" h="100%" style={CENTER}>
         {body}
       </Card>
     )
@@ -60,6 +63,7 @@ export function KpiCard({
       padding="sm"
       radius="md"
       className={classes.interactive}
+      style={CENTER}
       aria-label={linkLabel ?? `${label}: ${typeof value === 'string' || typeof value === 'number' ? value : ''}`}
     >
       {body}

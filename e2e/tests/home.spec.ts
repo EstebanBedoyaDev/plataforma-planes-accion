@@ -18,7 +18,7 @@ test('aprobador: dos filas de tarjetas, accesos con Importar y sin «Por revisar
   await page.goto('/')
   await expect(page.getByRole('heading', { level: 1, name: /^Bienvenido/ })).toBeVisible()
   await expect(page.getByText(/^Hoy, \S+ \d+ de \S+ de \d{4}$/)).toBeVisible()
-  // Cuenta regresiva mínima (ajustes del cliente, 2026-11-29): círculos y «Faltan N días · fecha», sin título ni plan
+  // Cuenta regresiva mínima (ajustes del cliente, 2026-11-29): casillas flip y «Faltan N días · fecha», sin título ni plan
   const countdown = page.getByRole('region', { name: 'Cuenta regresiva' })
   await expect(countdown.locator('[data-countdown]')).toBeVisible()
   await expect(countdown).not.toContainText('Hasta la finalización')

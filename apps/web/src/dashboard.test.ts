@@ -5,6 +5,7 @@ import {
   conditionCards,
   type Countdown,
   countdownText,
+  departmentGauges,
   departmentGroups,
   daysLeftText,
   filterSelects,
@@ -119,6 +120,19 @@ describe('tablero', () => {
     // El N.º de actividades va arriba (KPI): ningún número se repite en pantalla
     expect(cards.reduce((n, c) => n + c.value, 0)).toBe(s.indicadores.total)
     expect(statusCards({ por_estado: {}, en_proceso: 0, indicadores: { total: 0 } })[0].pct).toBeNull()
+  })
+
+  it('velocímetros por departamento: orden de la API; sin acciones, avance null (se ve «—» sin aguja)', () => {
+    expect(
+      departmentGauges([
+        { valor: '2', nombre: 'Seguridad y Salud Ocupacional', total: 23, completadas: 12, avance: 0.5217 },
+        { valor: '5', nombre: 'Agronomía', total: 0, completadas: 0, avance: null },
+        { valor: null, total: 1, completadas: 0, avance: 0 },
+      ]),
+    ).toEqual([
+      { valor: '2', nombre: 'Seguridad y Salud Ocupacional', avance: 0.5217, completadas: 12, total: 23 }, // el de la API
+      { valor: '5', nombre: 'Agronomía', avance: null, completadas: 0, total: 0 },
+    ])
   })
 
   it('barras de avance de distrito y finca: orden de la API, sin grupos sin dato', () => {
