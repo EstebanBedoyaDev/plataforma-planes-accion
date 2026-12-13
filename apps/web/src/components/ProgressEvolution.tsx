@@ -24,15 +24,19 @@ import { ChartCard, DataTable } from './Dashboard'
 const CLOSED = '#1e5b45' // verde de "completadas" (como la curva semanal)
 const CURRENT = '#7fb39d' // el mismo verde, más claro: la semana en curso todavía puede cambiar
 
-const SERIES = [
-  { name: 'cerrada', label: 'Cumplimiento al cierre de la semana', color: CLOSED },
-  { name: 'en_curso', label: 'Semana en curso (valor de hoy)', color: CURRENT },
+const LEGEND = [
+  { label: 'Cumplimiento al cierre de la semana', color: CLOSED },
+  { label: 'Semana en curso (valor de hoy)', color: CURRENT },
 ]
+// una sola serie; el color de cada barra va en la fila (`color`), así la semana en curso no suma otra serie apilada
+const SERIES = [{ name: 'cumplimiento', label: 'Cumplimiento a la fecha', color: CLOSED }]
 
-type Row = WeekBar & { eje: string; cerrada: number | null; en_curso: number | null }
+type Row = WeekBar & { eje: string; color: string }
 
 const fmt = (v: number | null | undefined) =>
   v === null || v === undefined ? '' : `${v.toLocaleString('es', { maximumFractionDigits: 1 })} %`
+// sobre la barra, el % entero (cabe en barras angostas); el decimal va en el tooltip y en la tabla
+const fmtShort = (v: number | null | undefined) => (v === null || v === undefined ? '' : `${Math.round(v)} %`)
 
 export function ProgressEvolution({ query }: { query: UseQueryResult<Evolution> }) {
   const note = query.data ? evolutionNote(query.data.filtros_ignorados, query.data.completa) : null
@@ -49,6 +53,19 @@ export function ProgressEvolution({ query }: { query: UseQueryResult<Evolution> 
       {query.isError && <ErrorAlert error={query.error} />}
       {query.data && <EvolutionBody e={query.data} />}
     </ChartCard>
+  )
+}
+
+/** % sobre la barra en una sola línea: la etiqueta por defecto de recharts lo parte en barras angostas (celular). */
+function BarLabel(props: { x?: number | string; y?: number | string; width?: number | string; value?: unknown }) {
+  const x = Number(props.x ?? 0) + Number(props.width ?? 0) / 2
+  const y = Number(props.y ?? 0) - 6
+  const v = typeof props.value === 'number' ? props.value : null
+  if (v === null) return null
+  return (
+    <text x={x} y={y} textAnchor="middle" fontSize={11} fill="var(--mantine-color-dimmed)">
+      {fmtShort(v)}
+    </text>
   )
 }
 
@@ -84,8 +101,7 @@ function EvolutionBody({ e }: { e: Evolution }) {
   const rows: Row[] = bars.slice(-MAX_WEEKS).map((b) => ({
     ...b,
     eje: b.enCurso ? 'En curso' : b.etiqueta,
-    cerrada: b.enCurso ? null : b.cumplimiento,
-    en_curso: b.enCurso ? b.cumplimiento : null,
+    color: b.enCurso ? CURRENT : CLOSED,
   }))
   return (
     <>
@@ -93,13 +109,12 @@ function EvolutionBody({ e }: { e: Evolution }) {
         h={260}
         data={rows}
         dataKey="eje"
-        type="stacked"
         series={SERIES}
         withBarValueLabel
-        valueFormatter={(v) => fmt(v)}
+        valueLabelProps={{ content: BarLabel }}
+        valueFormatter={(v) => fmtShort(v)}
         gridAxis="y"
-        yAxisProps={{ domain: [0, 100] }}
-        unit=" %"
+        yAxisProps={{ domain: [0, 100], ticks: [0, 25, 50, 75, 100] }}
         maxBarWidth={48}
         tooltipAnimationDuration={0}
         tooltipProps={{
@@ -111,8 +126,8 @@ function EvolutionBody({ e }: { e: Evolution }) {
         aria-label="Cumplimiento a la fecha al cierre de cada semana"
       />
       <Group gap="md" justify="center">
-        {SERIES.map((s) => (
-          <Group key={s.name} gap={6} wrap="nowrap">
+        {LEGEND.map((s) => (
+          <Group key={s.label} gap={6} wrap="nowrap">
             <span aria-hidden style={{ width: 12, height: 12, borderRadius: 2, background: s.color }} />
             <Text size="xs">{s.label}</Text>
           </Group>
