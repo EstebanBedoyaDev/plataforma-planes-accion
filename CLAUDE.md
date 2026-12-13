@@ -128,7 +128,7 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
   `components/CompleteActionModal.tsx`); tests del flujo con evidencias con la fixture `evidences_on`. Rediseño
   (2026-11-29): `departments.kind` (API `tipo`, admin) y `GET /tablero?tipo=`; rutas `/indicadores/areas` e
   `/indicadores/infraestructura`; `permisos.ver_tablero_*`; `CountdownOut.fin`/`plan`; componentes reutilizables
-  `KpiCard`, `NavCard`, `PlanCard`, `CountdownCard`, `CountdownCircles` (el tic de 1 s solo ahí) con
+  `KpiCard`, `NavCard`, `PlanCard`, `CountdownCard`, `CountdownFlip` (el tic de 1 s solo ahí) con
   `cards.module.css`; lógica pura en `src/home.ts` y `src/countdown.ts`; íconos `@tabler/icons-react` y fuentes
   `@fontsource/inter`/`public-sans` (versión exacta); `users.get_user` oculta cuentas admin a quien no es admin. Fase 9: pruebas de punta a punta (`e2e/`, `@playwright/test`
   versión exacta; escenarios en `e2e/tests/`, fixtures con la guardia de consola/5xx en `e2e/fixtures.ts`, entorno
@@ -180,7 +180,10 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
   hallazgo ni la acción. Exportación para auditoría (§11.11): `app/domain/contractor_export.py` (celdas, códigos,
   `safe` contra fórmulas), `app/services/contractor_exports.py` (`GET /contratistas/exportar`,
   `GET /contratistas/{id}/expediente`), `permissions.can_export_contractors`/`can_download_dossier`,
-  `permisos.exportar_contratistas` y `expediente_descargable`; web `components/DownloadButton.tsx`.
+  `permisos.exportar_contratistas` y `expediente_descargable`; web `components/DownloadButton.tsx`. Fase 11, tableros:
+  cuenta regresiva flip (`components/CountdownFlip.tsx`; el tic de 1 s solo ahí), velocímetros por departamento
+  (`src/gauge.ts` con `GAUGE_BANDS`, `components/GaugeChart.tsx`, `dashboard.departmentGauges`) y «Cumplimiento
+  semana a semana» (`evolution.weeklyBars`).
   `sql/schema_mysql.sql` es solo
   referencia.
 - El rol `coordinador_planta` se muestra al usuario como **"Aprobador"** (`labels.ts` y mensajes de la API); el

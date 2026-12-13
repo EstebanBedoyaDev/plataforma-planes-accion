@@ -58,7 +58,10 @@ export async function apiSession(role: Role): Promise<APIRequestContext> {
 
 interface Fixtures {
   problems: string[]
-  pageAs: (role: Role, opts?: { viewport?: { width: number; height: number } }) => Promise<Page>
+  pageAs: (
+    role: Role,
+    opts?: { viewport?: { width: number; height: number }; reducedMotion?: 'reduce' | 'no-preference' },
+  ) => Promise<Page>
   apiAs: (role: Role) => Promise<APIRequestContext>
 }
 
@@ -78,7 +81,7 @@ export const test = base.extend<Fixtures>({
   pageAs: async ({ browser, problems }, use) => {
     const contexts: BrowserContext[] = []
     await use(async (role, opts) => {
-      const context = await browser.newContext({ viewport: opts?.viewport })
+      const context = await browser.newContext({ viewport: opts?.viewport, reducedMotion: opts?.reducedMotion })
       contexts.push(context)
       watch(context, problems)
       const page = await context.newPage()
