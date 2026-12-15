@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { CalendarEntry } from './calendarEvents'
 import type { EvolutionPoint } from './evolution'
-import { actionRef, entryCards, formatToday, heroLink, roleChip, upcomingDue, weekDeltaText } from './home'
+import { actionRef, entryCards, formatToday, heroLink, heroUnit, roleChip, upcomingDue, weekDeltaText } from './home'
 
 const summary = {
   por_estado: { pendiente: 4, en_progreso: 3, en_revision: 1, completada: 5, cancelada: 2 },
@@ -126,5 +126,19 @@ describe('enlaces y referencias del inicio', () => {
   })
   it('«#N · Departamento»', () => {
     expect(actionRef({ seq: 7, departamento: { nombre: 'Recursos Humanos' } })).toBe('#7 · Recursos Humanos')
+  })
+})
+
+describe('unidad de las tarjetas del encabezado', () => {
+  it('singular solo con 1', () => {
+    expect(heroUnit(1, 'acción', 'acciones')).toBe('acción')
+    expect(heroUnit(1, 'documento', 'documentos')).toBe('documento')
+    expect(heroUnit(0, 'acción', 'acciones')).toBe('acciones')
+    expect(heroUnit(2, 'acción', 'acciones')).toBe('acciones')
+    expect(heroUnit(12, 'documento', 'documentos')).toBe('documentos')
+  })
+  it('sin número (cargando), el plural', () => {
+    expect(heroUnit(undefined, 'documento', 'documentos')).toBe('documentos')
+    expect(heroUnit(null, 'documento', 'documentos')).toBe('documentos')
   })
 })

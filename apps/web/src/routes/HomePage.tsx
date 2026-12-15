@@ -31,6 +31,7 @@ import {
   entryCards,
   formatToday,
   heroLink,
+  heroUnit,
   roleChip,
   upcomingDue,
   upcomingRange,
@@ -266,7 +267,7 @@ function HeroCards({ me, scope, kinds }: { me: Me; scope: ScopeDashboard; kinds:
         eyebrow="Alerta"
         title="Acciones vencidas"
         value={vencidas}
-        side="acciones"
+        side={heroUnit(vencidas, 'acción', 'acciones')}
         icon={<IconAlertTriangle size={20} />}
         color={CONDITION_COLOR.vencida}
         foot={vencidas > 0 ? 'Requieren acción inmediata' : 'Nada vencido'}
@@ -277,7 +278,7 @@ function HeroCards({ me, scope, kinds }: { me: Me; scope: ScopeDashboard; kinds:
         eyebrow="Próximas"
         title="Por vencer"
         value={porVencer}
-        side="acciones"
+        side={heroUnit(porVencer, 'acción', 'acciones')}
         icon={<IconClockHour4 size={20} />}
         color={CONDITION_COLOR.por_vencer}
         foot="Dentro del aviso de su plan"
@@ -289,7 +290,7 @@ function HeroCards({ me, scope, kinds }: { me: Me; scope: ScopeDashboard; kinds:
           eyebrow="Contratistas"
           title="Documentos por revisar"
           value={pending.data ? pending.data.total : '—'}
-          side="documentos"
+          side={heroUnit(pending.data?.total, 'documento', 'documentos')}
           icon={<IconFileSearch size={20} />}
           color="yellow"
           foot={

@@ -113,3 +113,9 @@ export function heroLink(kinds: readonly DashboardKind[], filter: DashboardFilte
 export function actionRef(a: { seq: number; departamento: { nombre: string } }): string {
   return `#${a.seq} · ${a.departamento.nombre}`
 }
+
+/** Unidad junto al número de una tarjeta del encabezado: «acción» con 1 y «acciones» con cualquier otro (0 incluido);
+ * sin número todavía (cargando), el plural. */
+export function heroUnit(n: number | null | undefined, singular: string, plural: string): string {
+  return n === 1 ? singular : plural
+}
