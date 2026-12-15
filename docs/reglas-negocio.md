@@ -436,6 +436,18 @@ evolución, §4.2, que escribe el job, nunca una consulta).
 - **Inicio:** tarjetas de entrada del alcance de cada usuario (N.º de actividades sin canceladas, completadas, en
   proceso, sin empezar y atrasadas = condición vencida), una fila por tipo de tablero que ve, cada una enlazada a su
   tablero con el filtro; cumplimiento a la fecha como KPI principal. Sin semáforo por departamento.
+  **Fase 11 (ref. 02 del cliente), sin quitar nada de lo anterior:** encabezado con «Bienvenido», chip del rol
+  (global, o el rol de departamento más alto con sus códigos) y la fecha de la planta, junto a la cuenta regresiva;
+  cuatro tarjetas del alcance de la persona: «Cumplimiento a la fecha» (con la diferencia en puntos de la semana en
+  curso frente a la anterior, las mismas semanas de §4.2), «Acciones vencidas», «Por vencer» y, para quien recibe el
+  aviso `contratistas_por_revisar`, «Documentos por revisar» (§11.8; si no, «Completadas»; el admin, que no recibe
+  avisos, ve «Completadas»). Con un solo tipo de tablero
+  visible, cada tarjeta enlaza a ese tablero con su filtro; con los dos, sin enlace (lo hacen las filas por tablero).
+  «Documentos por revisar» enlaza siempre a la bandeja `/contratistas/revisar`. Debajo de los accesos rápidos, dos
+  paneles: «Documentos por revisar» (los 5 más antiguos, sin archivos ni textos, y la bandeja) o «Mis acciones
+  abiertas», y «Próximos vencimientos (7 días)» con «#N · Departamento» y el plan debajo. Quien revisa contratistas
+  no pierde «Mis acciones abiertas»: va al final, con la misma condición de antes. Menú lateral con íconos, avatar con
+  iniciales (sin fotos) y esqueletos de carga.
 - **Por plan** (`GET /api/v1/plans/{id}/tablero`, quien ve el plan): totales por estado y por condición, indicadores
   (cumplimiento a la fecha = completadas / total y oportunidad), conteo regresivo, desgloses por prioridad, categoría, distrito, finca y área
   (cantidad, completadas y % de avance; canceladas fuera) y la **curva semanal** acumulada de cumplidas frente a
@@ -1055,6 +1067,11 @@ Con el sistema de §5, **solo conteos y enlaces** (nunca nombres de contratistas
   recalcula N: si llegó a 0 (revisado o el tema ya tiene revisor), se descarta; el correo dice «Tienes N documentos
   por revisar» con enlace a `/contratistas/revisar`. En «Revisores por tema», cada tema sin revisor lo avisa: «Este
   tema no tiene revisor: lo revisa el Aprobador» (ajuste del 2026-12-08, tras la prueba exploratoria).
+  **El «Por revisar» del inicio** (fase 11; `GET /contratistas/por-revisar/mios`, `permisos.revisa_contratistas_inicio`)
+  usa **esta misma regla** (`contractor_answers.pending_items_for`, que también da N al aviso; desde la fase 11 un
+  tema asignado sin la marca de revisor no cuenta, como en la bandeja): un Aprobador no ve
+  como suyos los documentos de un tema que tiene revisor (Legal, Laboral, SSO…), y nadie ve lo que envió o subió. La
+  bandeja `/contratistas/revisar` no cambia (el Aprobador sigue viendo todo lo que puede revisar).
 - **`contratista_rechazado`**: evento en la transacción del rechazo, a cada gestor activo menos quien rechazó, con
   enlace a `/contratistas/{id}` (en `data` solo los ids). Se descarta si el requisito ya tiene un envío nuevo, el
   contratista está inactivo o el destinatario ya no gestiona contratistas.

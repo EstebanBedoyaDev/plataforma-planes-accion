@@ -381,6 +381,7 @@ BOOL_CHECKS = {
     "can_reopen_requirement": lambda a: p.can_reopen_requirement(a, actor_took_part=False),
     # Quitar lo subido por error (fase 11)
     "can_withdraw_requirement": lambda a: p.can_withdraw_requirement(a, actor_is_author=True),
+    "can_review_contractors_on_home": p.can_review_contractors_on_home,
 }
 STRONG_ACTORS = {
     "admin": Actor(GlobalRole.ADMIN, {SSO: DeptRole.JEFE}),

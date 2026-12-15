@@ -1,5 +1,6 @@
 /** Administrador con acceso total (decisión del cliente, 2026-12-05; reglas-negocio §2.1): sin membresías ve los
- * planes, su inicio es el del Aprobador y marca cumplida la acción de otro; nunca es responsable posible. */
+ * planes, su inicio es el del Aprobador (sin «Documentos por revisar»: no recibe avisos) y marca cumplida la acción
+ * de otro; nunca es responsable posible. */
 import { addDays, EVIDENCES, plantToday, unique } from '../env.ts'
 import { createAction, expect, planId, responsibleId, test } from '../fixtures.ts'
 import { PLANS, USERS } from '../helpers/users.ts'
@@ -21,7 +22,14 @@ test('el admin ve los planes y su inicio es el del Aprobador', async ({ apiAs, p
       quick: await quick.getByRole('link').allTextContents(),
     }
   }
-  expect(await home('admin')).toEqual(await home('aprobador'))
+  // Única diferencia (fase 11): «Documentos por revisar» sigue la regla del aviso de contratistas, y el admin no recibe
+  // avisos (§2.1): su cuarta tarjeta es «Completadas» y no tiene ese panel
+  const [admin, approver] = [await home('admin'), await home('aprobador')]
+  expect(approver.sections).toContainEqual(expect.stringMatching(/^Documentos por revisar/))
+  expect(admin).toEqual({
+    ...approver,
+    sections: approver.sections.filter((s) => !s?.startsWith('Documentos por revisar')),
+  })
 })
 
 test('el admin marca cumplida la acción de otro y nunca es responsable posible', async ({ apiAs, pageAs }) => {

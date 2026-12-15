@@ -1,7 +1,8 @@
 /** Inicio por rol (rediseño pedido por el cliente, 2026-11-29): saludo con «Hoy, …», cuenta regresiva, tarjetas de
  * entrada del alcance de cada uno (una fila por tipo de tablero que ve) enlazadas a la vista filtrada, accesos rápidos
- * según permisos, cumplimiento por departamento, próximos vencimientos y «Mis acciones abiertas». Sin «Por revisar».
- * Capturas en escritorio y 390 px. */
+ * según permisos, cumplimiento por departamento, próximos vencimientos y «Mis acciones abiertas». Sin «Por revisar» de
+ * evidencias. Fase 11: chip de rol, cuatro tarjetas, «Documentos por revisar» con la regla del aviso de contratistas,
+ * menú con íconos y avatar. Capturas en escritorio y 390 px. */
 import path from 'node:path'
 
 import type { Page } from '@playwright/test'
@@ -78,6 +79,73 @@ test('responsable: «Mis acciones abiertas» con los chips completos a 390 px', 
     els.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent),
   )
   expect(clipped).toEqual([])
+})
+
+// ---------- inicio con más impacto (fase 11, ref. 02) ----------
+
+const hero = (page: Page) => page.getByRole('region', { name: 'Resumen de hoy' })
+
+test('aprobador: chip de rol, cuatro tarjetas y «Documentos por revisar» con la regla del aviso', async ({
+  pageAs,
+  apiAs,
+}) => {
+  const page = await pageAs('aprobador')
+  await page.goto('/')
+  await expect(page.getByText('Aprobador', { exact: true })).toBeVisible()
+  const cards = hero(page)
+  for (const name of ['Cumplimiento a la fecha', 'Acciones vencidas', 'Por vencer', 'Documentos por revisar']) {
+    await expect(cards.getByText(name, { exact: true })).toBeVisible()
+  }
+  await expect(cards.getByText('Completadas', { exact: true })).toHaveCount(0)
+  // El conteo es el de la API (la regla del aviso `contratistas_por_revisar`), no el de la bandeja completa
+  const mine = (await (await (await apiAs('aprobador')).get('/api/v1/contratistas/por-revisar/mios')).json()) as {
+    total: number
+  }
+  await expect(cards.getByRole('link', { name: /^Documentos de contratistas por revisar/ })).toContainText(
+    String(mine.total),
+  )
+  await expect(page.getByRole('heading', { name: /^Documentos por revisar/ })).toBeVisible()
+  // Lo de hoy se conserva: filas por tablero, accesos, cumplimiento por departamento y vencimientos
+  await expect(page.getByRole('region', { name: 'Resumen de Áreas' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Próximos vencimientos (7 días)' })).toBeVisible()
+  // Menú con íconos y avatar con iniciales
+  await expect(page.getByRole('navigation', { name: 'Menú principal' }).locator('svg').first()).toBeVisible()
+  await expect(page.locator('header').getByText('CT', { exact: true })).toBeVisible()
+})
+
+test('jefe: «Completadas» en lugar de «Documentos por revisar» y sus acciones en el panel', async ({ pageAs }) => {
+  const page = await pageAs('jefe')
+  await page.goto('/')
+  await expect(page.getByText(/^Jefe de departamento · RH/)).toBeVisible()
+  const cards = hero(page)
+  await expect(cards.getByText('Completadas', { exact: true })).toBeVisible()
+  await expect(cards.getByText('Documentos por revisar', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: /^Documentos por revisar/ })).toHaveCount(0)
+  // Con un solo tablero, «Acciones vencidas» abre ese tablero filtrado
+  await cards.getByRole('link', { name: /^Acciones vencidas/ }).click()
+  await expect(page).toHaveURL(/\/indicadores\/areas\?condicion=vencida$/)
+})
+
+test('próximos vencimientos como «#N · Departamento»', async ({ pageAs }) => {
+  const page = await pageAs('aprobador')
+  await page.goto('/')
+  const upcoming = page.getByRole('region', { name: 'Próximos vencimientos (7 días)' })
+  // el seed deja acciones que vencen en los próximos días
+  await expect(upcoming.getByRole('link').first()).toHaveText(/^#\d+ · \S/)
+})
+
+test('revisor de Legal: su tarjeta y su panel de documentos por revisar, sin tableros', async ({ pageAs, apiAs }) => {
+  const page = await pageAs('revisorLegal')
+  await page.goto('/')
+  const mine = (await (await (await apiAs('revisorLegal')).get('/api/v1/contratistas/por-revisar/mios')).json()) as {
+    total: number
+  }
+  await expect(page.getByRole('heading', { name: /^Documentos por revisar/ })).toBeVisible()
+  if (mine.total === 0) {
+    await expect(page.getByText('No tienes documentos de contratistas por revisar.')).toBeVisible()
+  } else {
+    await expect(page.getByRole('link', { name: /^Revisar / }).first()).toBeVisible() // abre la bandeja
+  }
 })
 
 const VIEWPORTS = [

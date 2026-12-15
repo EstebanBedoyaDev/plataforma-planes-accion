@@ -186,7 +186,10 @@ correctiva**, no una tarea genérica. Lee `docs/reglas-negocio.md` antes de toca
   (`contractorMessages.whatsappLinkFor`/`mailtoLinkFor`). Fase 11, tableros: cuenta regresiva flip
   (`components/CountdownFlip.tsx`; el tic de 1 s solo ahí), velocímetros por departamento (`src/gauge.ts` con
   `GAUGE_BANDS`, `components/GaugeChart.tsx`, `dashboard.departmentGauges`) y «Cumplimiento semana a semana»
-  (`evolution.weeklyBars`).
+  (`evolution.weeklyBars`). Fase 11, inicio: `components/HeroKpiCard.tsx`, `home.roleChip`/`weekDeltaText`/
+  `heroLink`/`actionRef`, avatar `src/initials.ts` y «Documentos por revisar» con la regla del aviso
+  (`contractor_answers.pending_items_for`, `GET /contratistas/por-revisar/mios`,
+  `permissions.can_review_contractors_on_home` → `permisos.revisa_contratistas_inicio`).
   `sql/schema_mysql.sql` es solo
   referencia.
 - El rol `coordinador_planta` se muestra al usuario como **"Aprobador"** (`labels.ts` y mensajes de la API); el

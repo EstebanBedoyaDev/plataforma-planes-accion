@@ -171,6 +171,7 @@ PERMISOS = {
         "gestionar_revisores": True,
         "ver_estado_correos": True,
         "exportar_contratistas": True,
+        "revisa_contratistas_inicio": False,
     },
     "coord": {
         "ver_planes": True,
@@ -187,6 +188,7 @@ PERMISOS = {
         "ver_contratos": True,
         "gestionar_revisores": True,
         "ver_estado_correos": True,
+        "revisa_contratistas_inicio": True,  # coordinador de planta: recibe el aviso
         "exportar_contratistas": True,
     },
     "gerencia": {
@@ -205,6 +207,7 @@ PERMISOS = {
         "gestionar_revisores": False,
         "ver_estado_correos": False,
         "exportar_contratistas": False,
+        "revisa_contratistas_inicio": False,
     },
     "resp": {
         "ver_planes": True,
@@ -222,6 +225,7 @@ PERMISOS = {
         "gestionar_revisores": False,
         "ver_estado_correos": False,
         "exportar_contratistas": False,
+        "revisa_contratistas_inicio": False,
     },
 }
 

@@ -284,6 +284,24 @@ export function useReviewInbox(enabled = true) {
   })
 }
 
+/** «Por revisar» del inicio (fase 11): la regla del aviso diario, no la bandeja completa (un Aprobador no ve como
+ * suyo lo de un tema que tiene revisor; nunca lo que la persona envió o subió). */
+export interface MyPending {
+  total: number
+  /** Los primeros 5, lo más antiguo primero; sin archivos ni textos (el resto, en la bandeja). */
+  items: { envio_id: number; contratista: PersonRef; requisito: { clave: string; nombre: string; tema: ContractorTopic } }[]
+  /** Coordinador de planta: también lo que ningún revisor asignado puede revisar. */
+  incluye_temas_sin_revisor: boolean
+}
+
+export function useMyContractorPending(enabled: boolean) {
+  return useQuery({
+    queryKey: [...KEY, 'inbox', 'mios'],
+    queryFn: () => api<MyPending>('/api/v1/contratistas/por-revisar/mios'),
+    enabled,
+  })
+}
+
 export function useReviewSubmission() {
   return useContractorMutation(
     ({ id, accept, motivo, vence }: { id: number; accept: boolean; motivo?: string; vence?: string }) =>

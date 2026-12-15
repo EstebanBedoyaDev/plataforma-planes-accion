@@ -601,6 +601,50 @@ def inbox(user: User = Depends(current_user), db: Session = Depends(get_db)) -> 
     ]
 
 
+class MyPendingRequirementOut(BaseModel):
+    clave: str
+    nombre: str
+    tema: Topic
+
+
+class MyPendingItemOut(BaseModel):
+    envio_id: int
+    contratista: ContractorRefOut
+    requisito: MyPendingRequirementOut
+
+
+class MyPendingOut(BaseModel):
+    total: int
+    # Los primeros (lo más antiguo primero), sin archivos ni textos: el inicio solo muestra el tema, el requisito y el
+    # contratista (mínimo necesario); el resto está en la bandeja
+    items: list[MyPendingItemOut]
+    incluye_temas_sin_revisor: bool  # coordinador de planta: también lo que ningún revisor asignado puede revisar
+
+
+MY_PENDING_LISTED = 5
+
+
+@router.get("/por-revisar/mios")
+def my_pending(user: User = Depends(current_user), db: Session = Depends(get_db)) -> MyPendingOut:
+    """«Por revisar» del inicio (fase 11): la regla del aviso diario (`pending_items_for`), solo lectura. Sin el
+    permiso, vacío (no 403): la web solo lo pide con `permisos.revisa_contratistas_inicio`."""
+    items = answers_service.pending_items_for(db, user)
+    return MyPendingOut(
+        total=len(items),
+        items=[
+            MyPendingItemOut(
+                envio_id=it.submission.id,
+                contratista=ContractorRefOut(id=it.contractor.id, nombre=it.contractor.name),
+                requisito=MyPendingRequirementOut(
+                    clave=it.requirement.key, nombre=it.requirement.short_name, tema=it.requirement.topic
+                ),
+            )
+            for it in items[:MY_PENDING_LISTED]
+        ],
+        incluye_temas_sin_revisor=p.is_plant_coordinator(actor_of(user)),
+    )
+
+
 class CategorySummaryOut(BaseModel):
     categoria: Category
     completos: int

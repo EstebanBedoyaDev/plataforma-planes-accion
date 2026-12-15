@@ -1,10 +1,25 @@
-import { ActionIcon, Alert, AppShell, Burger, Button, Group, NavLink, Stack, Text } from '@mantine/core'
+import { ActionIcon, Alert, AppShell, Avatar, Burger, Button, Group, NavLink, Stack, Text } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
-import { IconLogout, IconMailOff } from '@tabler/icons-react'
+import {
+  IconBuildingFactory2,
+  IconCalendarEvent,
+  IconChartBar,
+  IconFileImport,
+  IconHome,
+  IconListCheck,
+  IconLogout,
+  IconMailOff,
+  IconSitemap,
+  IconTruck,
+  IconUserCircle,
+  IconUsers,
+} from '@tabler/icons-react'
+import type { ReactNode } from 'react'
 import { Link, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router'
 
 import { type Me, useLogout } from '../auth'
 import { APP_NAME, LOGO_WHITE } from '../brand'
+import { initials } from '../initials'
 import { DASHBOARD_TITLE } from '../labels'
 import { NotificationBell } from '../components/NotificationBell'
 import { mailAlertText, useMailHealth } from '../mailHealth'
@@ -12,26 +27,40 @@ import { mailAlertText, useMailHealth } from '../mailHealth'
 interface MenuItem {
   to: string
   label: string
+  icon: ReactNode
   visible: boolean
 }
+
+const icon = (Icon: typeof IconHome) => <Icon size={18} stroke={1.8} aria-hidden />
 
 /** El menú sale de `me.permisos` (calculados por la API), no del rol: la UI no decide permisos. */
 function menuFor(me: Me): MenuItem[] {
   return [
-    { to: '/', label: 'Inicio', visible: true },
-    { to: '/planes', label: 'Gestión de actividades', visible: me.permisos.ver_planes },
-    { to: '/indicadores/areas', label: DASHBOARD_TITLE.areas, visible: me.permisos.ver_tablero_areas },
+    { to: '/', label: 'Inicio', icon: icon(IconHome), visible: true },
+    { to: '/planes', label: 'Gestión de actividades', icon: icon(IconListCheck), visible: me.permisos.ver_planes },
+    {
+      to: '/indicadores/areas',
+      label: DASHBOARD_TITLE.areas,
+      icon: icon(IconChartBar),
+      visible: me.permisos.ver_tablero_areas,
+    },
     {
       to: '/indicadores/infraestructura',
       label: DASHBOARD_TITLE.infraestructura,
+      icon: icon(IconBuildingFactory2),
       visible: me.permisos.ver_tablero_infraestructura,
     },
-    { to: '/calendario', label: 'Calendario', visible: me.permisos.ver_planes },
-    { to: '/importar', label: 'Importar', visible: me.permisos.gestionar_planes },
-    { to: '/contratistas', label: 'Contratistas', visible: me.permisos.ver_contratistas },
-    { to: '/departamentos', label: 'Departamentos', visible: me.permisos.gestionar_departamentos },
-    { to: '/usuarios', label: 'Usuarios', visible: me.permisos.gestionar_usuarios },
-    { to: '/mi-cuenta', label: 'Mi cuenta', visible: true },
+    { to: '/calendario', label: 'Calendario', icon: icon(IconCalendarEvent), visible: me.permisos.ver_planes },
+    { to: '/importar', label: 'Importar', icon: icon(IconFileImport), visible: me.permisos.gestionar_planes },
+    { to: '/contratistas', label: 'Contratistas', icon: icon(IconTruck), visible: me.permisos.ver_contratistas },
+    {
+      to: '/departamentos',
+      label: 'Departamentos',
+      icon: icon(IconSitemap),
+      visible: me.permisos.gestionar_departamentos,
+    },
+    { to: '/usuarios', label: 'Usuarios', icon: icon(IconUsers), visible: me.permisos.gestionar_usuarios },
+    { to: '/mi-cuenta', label: 'Mi cuenta', icon: icon(IconUserCircle), visible: true },
   ].filter((item) => item.visible)
 }
 
@@ -71,6 +100,12 @@ export function AppLayout() {
           </Group>
           <Group gap="sm" wrap="nowrap" miw={0}>
             <NotificationBell />
+            {/* Avatar con iniciales (sin fotos): solo diseño, del color de la marca */}
+            <Avatar color="white" variant="white" radius="xl" size={30} visibleFrom="xs" aria-hidden>
+              <Text span fz={12} fw={700} c="azul.7">
+                {initials(me.nombre)}
+              </Text>
+            </Avatar>
             <Text size="sm" truncate="end" miw={0} title={me.nombre} visibleFrom="xs">
               {me.nombre}
             </Text>
@@ -113,6 +148,7 @@ export function AppLayout() {
                 active={active}
                 aria-current={active ? 'page' : undefined}
                 label={item.label}
+                leftSection={item.icon}
                 onClick={close}
               />
             )
